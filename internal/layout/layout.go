@@ -1315,7 +1315,7 @@ func countCommands(n *Node, r *Result) (c counts) {
 	if s.BackgroundColor.A > 0 {
 		total++
 	}
-	if r.BorderWidths != (Edges{}) || radiiOf(&s, r.Border.W) != ([4]float64{}) {
+	if r.BorderWidths != (Edges{}) {
 		total++
 	}
 	if hasOutline(&s, r) {
@@ -1389,7 +1389,7 @@ func (c context) paint(n *Node, r *Result, out *[]Command) {
 	cmd.Widths = r.BorderWidths
 	cmd.Colors = s.BorderColor
 	cmd.Radii = borderRadii
-	if cmd.Widths != (Edges{}) || cmd.Radii != ([4]float64{}) {
+	if cmd.Widths != (Edges{}) { // radius-only borders paint nothing
 		cmd.Color = s.BorderColor.Top
 		*out = append(*out, cmd)
 	}

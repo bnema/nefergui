@@ -678,3 +678,17 @@ func TestFlexStretchRespectsItemCross(t *testing.T) {
 		t.Fatalf("row %v, item %v", r.Border.H, r.Children[0].Border.H)
 	}
 }
+
+func TestRadiusOnlyBorderEmitsNoCommand(t *testing.T) {
+	r := css.Length{Value: 4, Unit: "px"}
+	box := node("b", Box, css.Style{Display: css.KeywordBlock, Width: px(20), Height: px(10), BorderRadius: css.Radii{TopLeft: r, TopRight: r, BottomRight: r, BottomLeft: r}})
+	out, err := Layout(box, Options{Width: 100, Height: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range out.Display {
+		if c.Op == "border" {
+			t.Fatalf("radius-only border emitted: %+v", c)
+		}
+	}
+}

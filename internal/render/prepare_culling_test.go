@@ -1,6 +1,7 @@
 package render
 
 import (
+	"math"
 	"testing"
 
 	"bnema.dev/nefergui/internal/css"
@@ -78,6 +79,7 @@ func TestPrepareSkipsBorderWithoutWidth(t *testing.T) {
 	color := css.Color{A: 1}
 	cmds := []layout.Command{
 		{Op: "border", Rect: layout.Rect{W: 20, H: 10}, Radii: radii, Color: color, Opacity: 1},
+		{Op: "border", Rect: layout.Rect{W: 20, H: 10}, Radii: radii, Color: color, Opacity: 1, Widths: layout.Edges{Top: math.NaN()}},
 		{Op: "border", Rect: layout.Rect{W: 20, H: 10}, Radii: radii, Color: color, Opacity: 1, Widths: layout.Edges{Bottom: 1}},
 	}
 	f, err := p.Prepare(cmds, 1, 100, 100)

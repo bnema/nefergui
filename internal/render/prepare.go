@@ -182,9 +182,9 @@ func (p *Preparer) PrepareInto(quads []Quad, commands []layout.Command, scale fl
 		default:
 			return Frame{}, fmt.Errorf("render: unknown display operation %q", cmd.Op)
 		}
-		if cmd.Op == "border" && cmd.Widths.Top <= 0 && cmd.Widths.Right <= 0 && cmd.Widths.Bottom <= 0 && cmd.Widths.Left <= 0 {
-			// Layout emits radius-only borders; drawn, their outer and inner
-			// edges coincide and leave antialiased corner traces.
+		if cmd.Op == "border" && !(cmd.Widths.Top > 0 || cmd.Widths.Right > 0 || cmd.Widths.Bottom > 0 || cmd.Widths.Left > 0) {
+			// A border without a positive width (zero or NaN) paints only
+			// antialiased corner traces where its outer and inner edges meet.
 			continue
 		}
 		r := physical(cmd.Rect, scale)
