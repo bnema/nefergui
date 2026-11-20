@@ -299,14 +299,11 @@ func (r Rows) Row(i int, options ...ContainerOption) Node {
 
 // inert returns a detached row: usable, but never laid out or routed to.
 func (r Rows) inert(i int) Node {
-	f := r.content.frame
-	if f == nil || !f.active {
-		return Node{}
+	n := detached(r.content.frame, "vlrow")
+	if n.element != nil {
+		n.element.index = i
 	}
-	e := f.arena.newElement()
-	e.typ, e.index = "vlrow", i
-	e.identity = &identity{typ: "inert", path: "inert"}
-	return Node{f, e, f.generation}
+	return n
 }
 
 // VirtualList adds a focusable list box of count rows of rowHeight logical

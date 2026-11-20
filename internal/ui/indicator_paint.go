@@ -23,7 +23,8 @@ func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 		if e.typ == "treetoggle" && e.computed != nil {
 			id := idKey(e.identity)
 			if n := resultByID(out.Tree, id); n != nil {
-				insertOwnCommands(out, id, chevronCommands(e, n, e.computed.Style))
+				var buf [16]layout.Command // a 16px toggle needs 5 strips; stays on the stack
+				insertOwnCommands(out, id, chevronCommands(buf[:0], e, n, e.computed.Style))
 			}
 		}
 		if (e.typ == "checkbox" || e.typ == "radio" || e.typ == "slider" || e.typ == "switch" || e.typ == "progress") && e.computed != nil {
@@ -51,8 +52,9 @@ func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 
 // chevronCommands paints the disclosure triangle of a tree branch, centered
 // in the content box: pointing right when collapsed, down when expanded. The
-// renderer paints rectangles, so the triangle is stacked one-pixel strips.
-func chevronCommands(e *element, n *layout.Result, s *css.Style) []layout.Command {
+// renderer paints rectangles, so the triangle is stacked one-pixel strips,
+// appended to dst.
+func chevronCommands(dst []layout.Command, e *element, n *layout.Result, s *css.Style) []layout.Command {
 	size := math.Floor(math.Min(n.Content.W, n.Content.H) / 2)
 	if size < 2 {
 		return nil
@@ -61,7 +63,7 @@ func chevronCommands(e *element, n *layout.Result, s *css.Style) []layout.Comman
 	cx := n.Content.X + math.Floor((n.Content.W-size)/2)
 	cy := n.Content.Y + math.Floor((n.Content.H-size)/2)
 	base := layout.Command{ID: n.ID, Op: "rect", Color: s.Color, Opacity: math.Min(1, math.Max(0, s.Opacity))}
-	commands := make([]layout.Command, 0, int(half)+1)
+	commands := dst
 	for k := 0.0; k <= half; k++ {
 		cmd := base
 		length := size - 2*k

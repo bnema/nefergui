@@ -146,7 +146,7 @@ func TestTreeCollapsedNotBuilt(t *testing.T) {
 	if h.find("b", "treetoggle").expanded || len(h.diagnostic) != 0 {
 		t.Fatalf("chevron expanded, diagnostics %v", h.diagnostic)
 	}
-	cmds := chevronCommands(h.find("b", "treetoggle"), resultByID(h.r.output.Tree, idKey(h.find("b", "treetoggle").identity)), h.find("b", "treetoggle").computed.Style)
+	cmds := chevronCommands(nil, h.find("b", "treetoggle"), resultByID(h.r.output.Tree, idKey(h.find("b", "treetoggle").identity)), h.find("b", "treetoggle").computed.Style)
 	if len(cmds) == 0 || cmds[0].Rect.W != 1 {
 		t.Fatalf("collapsed chevron %v", cmds)
 	}
@@ -157,7 +157,7 @@ func TestTreeCollapsedNotBuilt(t *testing.T) {
 	h.open["b"] = true
 	h.build()
 	open = h.find("b", "treetoggle")
-	cmds = chevronCommands(open, resultByID(h.r.output.Tree, idKey(open.identity)), open.computed.Style)
+	cmds = chevronCommands(nil, open, resultByID(h.r.output.Tree, idKey(open.identity)), open.computed.Style)
 	if len(cmds) == 0 || cmds[0].Rect.H != 1 || cmds[0].Rect.W <= 1 {
 		t.Fatalf("expanded chevron %v", cmds)
 	}
@@ -215,5 +215,42 @@ func TestTreeItemOutsideTreeInert(t *testing.T) {
 	}
 	if selectContainer(h.r.committed.children[1].children[0].children[0]) != nil {
 		t.Fatal("outside row has a container")
+	}
+}
+
+func TestTreeCollapsedAllocs(t *testing.T) {
+	if raceEnabled {
+		t.Skip("allocation counts differ under the race detector")
+	}
+	names := make([]string, 20)
+	for i := range names {
+		names[i] = string(rune('a' + i))
+	}
+	// A frame of collapsed branches costs no more than the same frame of
+	// leaves: the detached groups live in the arena.
+	measure := func(branches bool) float64 {
+		r := newRuntime()
+		r.width, r.height = 400, 400
+		sel := &Selection{}
+		view := func(f *Frame) {
+			tree, _ := f.Root().Tree(sel)
+			for _, v := range names {
+				if branches {
+					tree.TreeBranch(v, v, false)
+				} else {
+					tree.TreeItem(v, v)
+				}
+			}
+		}
+		for range 3 {
+			r.Redraw()
+			r.Build(view)
+		}
+		return testing.AllocsPerRun(50, func() { r.Redraw(); r.Build(view) })
+	}
+	leaves, collapsed := measure(false), measure(true)
+	t.Logf("leaves %g, collapsed branches %g", leaves, collapsed)
+	if collapsed > leaves {
+		t.Fatalf("collapsed branches %g allocs, leaves %g", collapsed, leaves)
 	}
 }

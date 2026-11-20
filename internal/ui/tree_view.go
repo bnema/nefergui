@@ -87,7 +87,7 @@ func (n Node) treeNode(label, value string, branch, expanded bool, options []Ite
 		return Node{}, ev
 	}
 	if !expanded {
-		return n.detachedGroup(), ev
+		return detached(n.frame, "treegroup"), ev
 	}
 	return item.child("treegroup", "group", nil), ev
 }
@@ -95,18 +95,24 @@ func (n Node) treeNode(label, value string, branch, expanded bool, options []Ite
 // inert reports whether n sits in a detached subtree.
 func (n Node) inert() bool {
 	for p := n.element; p != nil; p = p.parent {
-		if p.identity != nil && p.identity.typ == "inert" {
+		if p.identity == inertIdentity {
 			return true
 		}
 	}
 	return false
 }
 
-// detachedGroup returns a treegroup that is never laid out or routed to.
-func (n Node) detachedGroup() Node {
-	f := n.frame
+// inertIdentity marks detached nodes. It is shared and never mutated.
+var inertIdentity = &identity{typ: "inert", path: "inert"}
+
+// detached returns a usable element of type typ that is never laid out or
+// routed to: its only cost is the arena element. It returns Node{} outside an
+// active frame.
+func detached(f *Frame, typ string) Node {
+	if f == nil || !f.active {
+		return Node{}
+	}
 	e := f.arena.newElement()
-	e.typ = "treegroup"
-	e.identity = &identity{typ: "inert", path: "inert"}
+	e.typ, e.identity = typ, inertIdentity
 	return Node{f, e, f.generation}
 }
