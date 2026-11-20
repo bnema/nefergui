@@ -105,3 +105,24 @@ func (o FocusableOption) press(e *element) { e.focusable = o.focusable }
 
 // Focusable makes a pressable container reachable by keyboard traversal.
 func Focusable(v bool) FocusableOption { return FocusableOption{v} }
+
+// MenuOption accepts common CSS options, Disabled and Open for menu triggers.
+type MenuOption interface{ menu(*element) }
+
+// ItemOption accepts common CSS options and Disabled for menu items.
+type ItemOption interface{ item(*element) }
+
+func (o CommonOption) menu(e *element)   { o.apply(e) }
+func (o CommonOption) item(e *element)   { o.apply(e) }
+func (o DisabledOption) menu(e *element) { e.disabled = o.disabled }
+func (o DisabledOption) item(e *element) { e.disabled = o.disabled }
+
+// OpenOption is the concrete type of Open. Exported only so the root facade
+// can return it.
+type OpenOption struct{ p *bool }
+
+func (OpenOption) menu(*element) {}
+
+// Open hands the open state of a menu to the application: the menu reads *p
+// every frame and writes it back when it opens or closes itself.
+func Open(p *bool) OpenOption { return OpenOption{p} }

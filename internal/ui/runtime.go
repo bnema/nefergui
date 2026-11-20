@@ -45,6 +45,7 @@ type runtime struct {
 	textEngine           *text.Engine
 	edits                map[string]*edit.State
 	widgets              map[string]*widgetState // component state by owner idKey
+	menus                []menuRef               // Frame.menus storage, reused every build
 	// deadline is the earliest wakeAt of the last committed frame; zero when
 	// none. Build runs without input once it has passed.
 	deadline              time.Time
@@ -143,7 +144,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	next := 1 - r.committedArena
 	arena := &r.arenas[next]
 	arena.reset()
-	r.frame = Frame{arena: arena, layers: arena.layers[:0], width: width, height: height, generation: gen, now: time.Now(), active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
+	r.frame = Frame{arena: arena, layers: arena.layers[:0], width: width, height: height, menus: r.menus[:0], generation: gen, now: time.Now(), active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
 	f := &r.frame
 	defer func() {
 		f.active = false
@@ -161,6 +162,8 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	}()
 	view(f)
 	arena.layers = f.layers // keep the grown storage for reuse
+	r.menus = f.menus
+	f.paintHighlights()
 	if f.root != nil {
 		// Layers are always the trailing root children, in call order.
 		f.root.children = append(f.root.children, f.layers...)
@@ -186,7 +189,8 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		// Re-layout at most once after moving a focused caret into its editor
 		// viewport; the offset is per frame identity and bounded by measured extent.
 		// Reusing the arena is safe: out is not read after scrollCaret returns.
-		if r.scrollCaret(f.root, &out) {
+		caret := r.scrollCaret(f.root, &out)
+		if highlight := r.scrollHighlights(f.menus, &out); caret || highlight {
 			input = r.layoutTree(f.root)
 			out, err = layout.Layout(input, opts)
 			if err != nil {

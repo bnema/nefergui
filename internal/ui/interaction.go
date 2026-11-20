@@ -54,7 +54,12 @@ type interactionState struct {
 
 func (s interactionState) flags(e *element) css.StateFlags {
 	var flags css.StateFlags
-	if e.identity.same(s.hover) || (s.pressHover != nil && e.identity.same(s.pressHover)) {
+	if e.typ == "menuitem" {
+		// Pointer and keyboard share one highlight, painted after the view.
+		if e.highlighted {
+			flags |= css.Hover
+		}
+	} else if e.identity.same(s.hover) || (s.pressHover != nil && e.identity.same(s.pressHover)) {
 		flags |= css.Hover
 	}
 	if (e.identity.same(s.capture) && s.down && s.button == pointerPrimary) || (s.space != nil && e.identity.same(s.space)) {
@@ -353,6 +358,9 @@ func (r *runtime) route(in platformInput) {
 		if ph := pressHover(target); !s.pressHover.same(ph) {
 			s.pressHover = ph
 			changed = true
+			if t := interactive(target); t != nil && t.typ == "menuitem" {
+				r.pending = append(r.pending, inputEvent{Target: t.identity, Kind: "highlight", Text: "pointer"})
+			}
 		}
 		// Presses, capture and activation go to the owning control.
 		hit := target // wheel scrolling bubbles from the deepest element
@@ -485,6 +493,7 @@ func (r *runtime) route(in platformInput) {
 			if s.space != nil {
 				if e := r.lookup(idKey(s.space)); e != nil && e.identity.same(s.focus) && focusable(e) && resultByID(r.output.Tree, idKey(s.space)) != nil {
 					queue(e, "activate")
+					keyOpen(r.pending, e)
 				}
 				s.space = nil
 				changed = true
@@ -500,6 +509,18 @@ func (r *runtime) route(in platformInput) {
 				s.space = nil
 				break
 			}
+		}
+		if top := r.topLayer(); top != nil && top.layerKind == layerMenu && len(top.children) > 0 && !r.composing(s.focus) {
+			if r.menuKey(top, name, in.Key.Repeat) {
+				changed = true
+				break
+			}
+		}
+		if e := r.lookup(idKey(s.focus)); (name == "down" || name == "up") && focusable(e) && (e.typ == "menubutton" || e.typ == "select") && resultByID(r.output.Tree, idKey(s.focus)) != nil {
+			// A menu open on top took the key above, so this trigger is closed.
+			r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "activate", Text: "key"})
+			changed = true
+			break
 		}
 		if e := r.lookup(idKey(s.focus)); focusable(e) && (e.typ == "input" || e.typ == "textarea" || e.typ == "slider") {
 			if name == "tab" || name == "iso_left_tab" {
@@ -561,6 +582,7 @@ func (r *runtime) route(in platformInput) {
 		case "return", "kp_enter":
 			if e := r.lookup(idKey(s.focus)); focusable(e) && resultByID(r.output.Tree, idKey(s.focus)) != nil && (e.typ == "button" || e.typ == "checkbox" || e.typ == "radio" || (pressLike(e.typ) && e.typ != "menuitem")) {
 				queue(e, "activate")
+				keyOpen(r.pending, e)
 			}
 		case "space":
 			if e := r.lookup(idKey(s.focus)); s.space == nil && focusable(e) && resultByID(r.output.Tree, idKey(s.focus)) != nil && (e.typ == "button" || e.typ == "checkbox" || e.typ == "radio" || (pressLike(e.typ) && e.typ != "menuitem")) {

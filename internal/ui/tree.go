@@ -49,6 +49,7 @@ type Frame struct {
 	layout        layout.Output
 	diagnostics   []string
 	layers        []*element // Frame.Layer calls, appended to root children after the view
+	menus         []menuRef  // menu panels built this frame
 	appLayers     int        // Frame.Layer calls so far; unkeyed app layer index
 	now           time.Time  // frame clock, read once at the start of Build
 	wake          time.Time  // earliest wakeAt request; zero when none
@@ -79,6 +80,9 @@ type element struct {
 	layer         bool // a Frame.Layer; never set by Element("layer")
 	layerKind     layerKind
 	opener        *element // owner of an internal layer
+	menuLevel     int      // menu layer nesting depth, 0 for a root menu
+	submenu       bool     // a menuitem that opens a submenu
+	highlighted   bool     // the highlighted menuitem of its panel
 	anchor        layout.Anchor
 	hasAnchor     bool
 	checked       bool
