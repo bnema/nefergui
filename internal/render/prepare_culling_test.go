@@ -3,6 +3,7 @@ package render
 import (
 	"testing"
 
+	"bnema.dev/nefergui/internal/css"
 	"bnema.dev/nefergui/internal/layout"
 )
 
@@ -65,5 +66,25 @@ func TestPrepareTextInUnboundedAxisClip(t *testing.T) {
 	}
 	if len(f.Quads) == 0 {
 		t.Fatal("text inside an unbounded-axis clip produced no quads")
+	}
+}
+
+func TestPrepareSkipsBorderWithoutWidth(t *testing.T) {
+	p, err := NewPreparer(256, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	radii := [4]float64{4, 4, 4, 4}
+	color := css.Color{A: 1}
+	cmds := []layout.Command{
+		{Op: "border", Rect: layout.Rect{W: 20, H: 10}, Radii: radii, Color: color, Opacity: 1},
+		{Op: "border", Rect: layout.Rect{W: 20, H: 10}, Radii: radii, Color: color, Opacity: 1, Widths: layout.Edges{Bottom: 1}},
+	}
+	f, err := p.Prepare(cmds, 1, 100, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Quads) != 1 || f.Quads[0].Op != "border" || f.Quads[0].Widths.Bottom != 1 {
+		t.Fatalf("quads: %+v", f.Quads)
 	}
 }
