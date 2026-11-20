@@ -592,6 +592,17 @@ func (r *runtime) route(in platformInput) {
 			} else if e.numeric && (name == "up" || name == "down" || name == "page_up" || name == "page_down") {
 				r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "number-step", Text: name})
 				changed = true
+			} else if in.Ctrl && (name == "z" || name == "y") {
+				// Key repeat may undo repeatedly; nothing is queued while composing.
+				// Without Ctrl, z and y type text through the default case.
+				if !r.composing(e.identity) {
+					kind := "undo"
+					if name == "y" || in.Shift {
+						kind = "redo"
+					}
+					r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: kind})
+					changed = true
+				}
 			} else {
 				switch name {
 				case "left", "right", "up", "down", "home", "end", "backspace", "delete":
@@ -602,21 +613,6 @@ func (r *runtime) route(in platformInput) {
 						r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "edit-key", Text: name, Ctrl: true, Shift: in.Shift})
 						changed = true
 					} else if !in.Ctrl && typable(in.Key.Text) && !r.composing(e.identity) {
-						r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "text", Text: in.Key.Text})
-						changed = true
-					}
-				case "z", "y":
-					if in.Ctrl {
-						// Key repeat may undo repeatedly; nothing is queued while composing.
-						if !r.composing(e.identity) {
-							kind := "undo"
-							if name == "y" || in.Shift {
-								kind = "redo"
-							}
-							r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: kind})
-							changed = true
-						}
-					} else if typable(in.Key.Text) && !r.composing(e.identity) {
 						r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "text", Text: in.Key.Text})
 						changed = true
 					}
