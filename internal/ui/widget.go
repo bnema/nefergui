@@ -19,6 +19,11 @@ type widgetState struct {
 	shown           bool   // dialog panel laid out and focused
 	restoreSet      bool   // restore was captured on the first show
 	seen            uint64 // last frame generation that used the state
+	numDraft        string // Number: text bound to the editor
+	numText         string // Number: formatted committed value, cached
+	numShown        uint64 // Number: float bits numText was formatted from
+	numFormatted    bool   // Number: numText is valid
+	numEditing      bool   // Number: the input had focus last frame
 }
 
 // widget returns the state owned by owner, creating it on first use, and

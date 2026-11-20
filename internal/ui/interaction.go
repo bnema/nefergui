@@ -125,7 +125,7 @@ func layoutKind(e *element) layout.Kind {
 	case "scroll":
 		return layout.Scroll
 	// Labelled controls measure and paint their label like text.
-	case "text", "heading", "input", "textarea", "button", "checkbox", "radio", "slider", "menuarrow", "switch", "progress", "tab":
+	case "text", "heading", "input", "textarea", "button", "checkbox", "radio", "slider", "menuarrow", "switch", "progress", "tab", "stepper":
 		return layout.Text
 	case "image":
 		return layout.Image
@@ -469,7 +469,8 @@ func (r *runtime) route(in platformInput) {
 					s.capture = target.identity
 				}
 				// A press inside a menu keeps focus on its trigger, so Down reopens it.
-				if in.Button == pointerPrimary && !inMenu(hit) && r.setFocus(target, false) {
+				// A Number stepper press keeps focus in its field.
+				if in.Button == pointerPrimary && !inMenu(hit) && (target == nil || target.typ != "stepper") && r.setFocus(target, false) {
 					changed = true
 				}
 				if in.Button == pointerPrimary && focusable(target) && (target.typ == "input" || target.typ == "textarea") {
@@ -588,6 +589,9 @@ func (r *runtime) route(in platformInput) {
 					queue(e, "slider-key")
 					r.pending[len(r.pending)-1].Text = name
 				}
+			} else if e.numeric && (name == "up" || name == "down" || name == "page_up" || name == "page_down") {
+				r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "number-step", Text: name})
+				changed = true
 			} else {
 				switch name {
 				case "left", "right", "up", "down", "home", "end", "backspace", "delete":
