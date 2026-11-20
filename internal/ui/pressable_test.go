@@ -437,3 +437,37 @@ func TestPressableHoverClearedOnFocusOut(t *testing.T) {
 		t.Fatal("focus-out must clear pressable hover")
 	}
 }
+
+// Build re-hits the stationary pointer, so a pressable that moves under it
+// is hovered without new input.
+func TestPressableHoverAfterLayoutMove(t *testing.T) {
+	r := pressRuntime(`.spacer{height:40px}`)
+	shifted := false
+	var ev PressEvent
+	view := func(f *Frame) {
+		root := f.Root()
+		if shifted {
+			root.Box(Key("spacer"), Class("spacer"))
+		}
+		row, e := root.Pressable(Key("row"))
+		row.Text("label")
+		ev = e
+	}
+	r.Build(view)
+	b := r.output.Tree.Children[0].Border
+	r.route(platformInput{Kind: "motion", X: b.X + 5, Y: b.Y + 45})
+	r.Build(view)
+	if ev.Hovered() {
+		t.Fatal("hovered before the move")
+	}
+	shifted = true
+	r.Redraw()
+	r.Build(view) // commits the moved layout and re-hits the pointer
+	if r.state.pressHover == nil {
+		t.Fatal("re-hit did not update pressHover")
+	}
+	r.Build(view) // the follow-up frame reports it
+	if !ev.Hovered() {
+		t.Fatal("moved pressable not hovered")
+	}
+}

@@ -122,8 +122,8 @@ func (n Node) anchorable() bool {
 }
 
 // visibleLayers returns the committed layers that are laid out (not
-// display:none) and hold at least one child, in call order. Only these take
-// part in dismissal. The slice is runtime scratch storage, valid until the
+// display:none) and hold at least one laid-out child, in call order. Only
+// these take part in dismissal. The slice is runtime scratch storage, valid until the
 // next call.
 func (r *runtime) visibleLayers() []*element {
 	r.layerScratch = r.layerScratch[:0]
@@ -136,7 +136,7 @@ func (r *runtime) visibleLayers() []*element {
 		first--
 	}
 	for _, l := range children[first:] {
-		if len(l.children) > 0 && resultByID(r.output.Tree, idKey(l.identity)) != nil {
+		if res := resultByID(r.output.Tree, idKey(l.identity)); res != nil && len(res.Children) > 0 {
 			r.layerScratch = append(r.layerScratch, l)
 		}
 	}

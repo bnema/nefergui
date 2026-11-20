@@ -325,7 +325,12 @@ func TestLayerEscapeSkipsHiddenLayers(t *testing.T) {
 		l0.Box(Key("menu")).Rect(0, 0, 60, 20)
 		l1, e1 := f.Layer(Class("hidden"))
 		l1.Box(Key("x")).Rect(100, 100, 60, 20)
-		_, e2 := f.Layer() // empty
+		l2, e2 := f.Layer() // only a display:none child
+		l2.Box(Key("gone"), Class("hidden")).Rect(0, 0, 60, 20)
+		_, e3 := f.Layer() // empty
+		if e3.Dismissed() {
+			t.Error("empty layer dismissed")
+		}
 		for _, c := range []struct {
 			ev LayerEvent
 			n  *int
