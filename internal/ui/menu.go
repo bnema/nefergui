@@ -21,6 +21,7 @@ type Menu struct {
 	panel      *element
 	st         *widgetState // state of this menu level
 	root       *widgetState // state of the outermost menu of the chain
+	parent     *widgetState // state of the menu holding this submenu, or nil
 	open       *bool        // Open option of the root trigger, or nil
 	generation uint64
 }
@@ -273,6 +274,11 @@ func (m Menu) item(label string, options []ItemOption) (Node, int, ItemEvent, bo
 			switch in.Text {
 			case "pointer":
 				m.st.hoverItem, m.st.hoverAt = i, m.frame.now
+				if p := m.parent; p != nil && p.sub >= 0 {
+					// The pointer reached the submenu: a parent item crossed on
+					// the way must not close it.
+					p.hoverItem, p.highlight = p.sub, p.sub
+				}
 			case "key":
 				m.st.hoverItem = -1 // the keyboard took over: no hover delay applies
 			}
@@ -343,6 +349,7 @@ func (m Menu) Submenu(label string, options ...ItemOption) (Menu, bool) {
 	if !open {
 		st.sub, st.hoverItem = -1, -1 // dismissed: no hover reopen until the pointer moves
 	}
+	sub.parent = st
 	return sub, open
 }
 

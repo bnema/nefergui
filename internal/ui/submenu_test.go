@@ -219,3 +219,32 @@ func TestSubmenuRestThenKeyNoAutoOpen(t *testing.T) {
 		}
 	})
 }
+
+// The pointer goes from More diagonally over Quit into the submenu within
+// the delay: the submenu stays open.
+func TestSubmenuDiagonalPath(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := submenuRuntime("")
+		var open bool
+		var deep int
+		view := submenuView(&open, &deep)
+		r.Build(view)
+		openFile(r, view)
+		hover(t, r, view, 1)
+		time.Sleep(300 * time.Millisecond)
+		settle(r, view)
+		if menuLayers(r) != 2 {
+			t.Fatal("submenu not open")
+		}
+		hover(t, r, view, 2) // crossing Quit
+		time.Sleep(100 * time.Millisecond)
+		x, y := menuItemBox(t, r, 0) // first item of the submenu (top layer)
+		r.route(platformInput{Kind: "motion", X: x, Y: y})
+		settle(r, view)
+		time.Sleep(time.Second)
+		settle(r, view)
+		if menuLayers(r) != 2 {
+			t.Fatal("submenu closed after the pointer reached it")
+		}
+	})
+}
