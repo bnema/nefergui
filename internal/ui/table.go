@@ -31,8 +31,9 @@ func columnWidth(c TableColumn) float64 {
 
 // Table is the frame-scoped result of Node.Table. Do not retain it.
 type Table struct {
-	rows    Rows
-	columns []TableColumn
+	rows        Rows
+	columns     []TableColumn
+	sortChanged bool
 }
 
 // First is the first built row.
@@ -48,8 +49,9 @@ func (t Table) Changed() bool { return t.rows.changed }
 func (t Table) Activated() (int, bool) { return t.rows.activated, t.rows.hasActivated }
 
 // SortChanged reports that a header changed the sort this frame; the
-// application re-sorts its data.
-func (t Table) SortChanged() bool { return false }
+// application re-sorts its data. The IndexSelection keeps its indexes: it is
+// not remapped to follow the rows, so clear or remap it when that matters.
+func (t Table) SortChanged() bool { return t.sortChanged }
 
 // Resized reports that a column width changed this frame.
 func (t Table) Resized() bool { return false }
@@ -96,6 +98,7 @@ func (n Node) Table(columns []TableColumn, sort *TableSort, count int, rowHeight
 		return Table{}
 	}
 	head := box.child("tablehead", "row", nil)
+	t := Table{columns: columns}
 	for i, c := range columns {
 		class := ""
 		if i == len(columns)-1 {
@@ -105,12 +108,39 @@ func (n Node) Table(columns []TableColumn, sort *TableSort, count int, rowHeight
 		if class == "" {
 			h.element.fixedW, h.element.hasFixedW = columnWidth(c), true
 		}
+		sortable := c.Sortable && sort != nil
+		h.element.focusable = sortable
+		if sortable {
+			h.element.classes = append(h.element.classes, "sortable")
+		}
+		if sortable {
+			for _, in := range h.element.events {
+				if in.Kind != "activate" {
+					continue
+				}
+				if sort.Column == i {
+					sort.Descending = !sort.Descending
+				} else {
+					sort.Column, sort.Descending = i, false
+				}
+				t.sortChanged = true
+			}
+		}
 		h.Text(c.Title)
 		h.child("sortindicator", "", nil)
 		h.child("colresizer", "", nil)
 	}
+	if sort != nil {
+		// Set after every header ran, so an activation updates them all.
+		for k, h := range head.element.children {
+			for _, c := range h.children {
+				if c.typ == "sortindicator" && sort.Column == k {
+					c.sortDir = 1 + boolDir(sort.Descending)
+				}
+			}
+		}
+	}
 	body := box.child("tablebody", "rowgroup", nil)
-	t := Table{columns: columns}
 	if count < 0 || !(rowHeight > 0) || math.IsInf(rowHeight, 0) {
 		t.rows = Rows{content: body, rowType: "tablerow"}
 		return t
@@ -118,4 +148,11 @@ func (n Node) Table(columns []TableColumn, sort *TableSort, count int, rowHeight
 	t.rows = body.indexRows(count, rowHeight, sel)
 	t.rows.rowType, t.rows.rowRole = "tablerow", "row"
 	return t
+}
+
+func boolDir(descending bool) uint8 {
+	if descending {
+		return 1
+	}
+	return 0
 }

@@ -83,6 +83,9 @@ tablehead { display: flex; flex-direction: row; flex-shrink: 0; background: #f3f
 columnheader { display: flex; flex-direction: row; align-items: center; flex-shrink: 0; overflow: hidden; padding-left: 8px; }
 columnheader.last { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; }
 columnheader > text { flex-grow: 1; flex-shrink: 1; min-width: 0; }
+columnheader.sortable { cursor: pointer; }
+columnheader.sortable:hover { background: #e6e6e6; }
+columnheader.sortable:focus-visible { background: #e6e6e6; outline: 2px solid #3584e4; }
 sortindicator { display: block; flex-shrink: 0; width: 1em; height: 1em; }
 colresizer { display: block; flex-shrink: 0; width: 6px; align-self: stretch; cursor: col-resize; }
 tablebody { display: block; flex-grow: 1; flex-shrink: 1; min-height: 0; overflow-y: auto; }

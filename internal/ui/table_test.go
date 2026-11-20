@@ -2,6 +2,8 @@ package ui
 
 import (
 	"slices"
+
+	"bnema.dev/nefergui/internal/layout"
 	"testing"
 )
 
@@ -9,6 +11,8 @@ type tableHarness struct {
 	r         *runtime
 	columns   []TableColumn
 	sel       *IndexSelection
+	sort      *TableSort
+	sorted    int
 	count     int
 	extra     Node
 	changed   int
@@ -31,7 +35,7 @@ func newTable(sel *IndexSelection) *tableHarness {
 }
 
 func (h *tableHarness) view(f *Frame) {
-	t := f.Root().Table(h.columns, nil, h.count, 20, h.sel, Inline("height:300px"))
+	t := f.Root().Table(h.columns, h.sort, h.count, 20, h.sel, Inline("height:300px"))
 	h.first, h.last = t.First(), t.Last()
 	for i := t.First(); i < t.Last(); i++ {
 		row := t.Row(i)
@@ -42,6 +46,9 @@ func (h *tableHarness) view(f *Frame) {
 			h.extra = row.Cell()
 			h.extra.Text("extra")
 		}
+	}
+	if t.SortChanged() {
+		h.sorted++
 	}
 	if t.Changed() {
 		h.changed++
@@ -152,5 +159,149 @@ func TestTableSelectionAndKeys(t *testing.T) {
 	key("return", false)
 	if !slices.Equal(h.activated, []int{999}) {
 		t.Fatalf("activated %v", h.activated)
+	}
+}
+
+func newSortTable(sort *TableSort) *tableHarness {
+	h := newTable(nil)
+	h.columns[0].Sortable, h.columns[2].Sortable = true, true
+	h.sort = sort
+	h.build()
+	h.build()
+	return h
+}
+
+func (h *tableHarness) header(k int) *element { return h.head().children[k] }
+
+func (h *tableHarness) clickOn(e *element) {
+	b := resultByID(h.r.output.Tree, idKey(e.identity)).Border
+	x, y := b.X+b.W/2, b.Y+b.H/2
+	h.r.route(platformInput{Kind: "motion", X: x, Y: y})
+	h.r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary})
+	h.r.route(platformInput{Kind: "release", X: x, Y: y, Button: pointerPrimary})
+	h.build()
+}
+
+func (h *tableHarness) indicator(k int) *element {
+	for _, c := range h.header(k).children {
+		if c.typ == "sortindicator" {
+			return c
+		}
+	}
+	return nil
+}
+
+func TestTableSortClick(t *testing.T) {
+	sort := &TableSort{Column: -1}
+	h := newSortTable(sort)
+	for k, want := range []bool{true, false, true, false} {
+		if focusable(h.header(k)) != want {
+			t.Fatalf("header %d focusable %v", k, !want)
+		}
+	}
+	steps := []struct {
+		col  int
+		want TableSort
+		dirs [3]uint8
+	}{
+		{0, TableSort{0, false}, [3]uint8{1, 0, 0}},
+		{0, TableSort{0, true}, [3]uint8{2, 0, 0}},
+		{2, TableSort{2, false}, [3]uint8{0, 0, 1}},
+		{2, TableSort{2, true}, [3]uint8{0, 0, 2}},
+		{0, TableSort{0, false}, [3]uint8{1, 0, 0}},
+	}
+	for n, st := range steps {
+		h.clickOn(h.header(st.col))
+		if *sort != st.want || h.sorted != n+1 {
+			t.Fatalf("step %d: sort %+v sorted %d", n, *sort, h.sorted)
+		}
+		for k, d := range st.dirs {
+			if got := h.indicator(k).sortDir; got != d {
+				t.Fatalf("step %d: indicator %d dir %d, want %d", n, k, got, d)
+			}
+		}
+		if !h.r.state.focus.same(h.header(st.col).identity) {
+			t.Fatalf("step %d: focus %v", n, h.r.state.focus)
+		}
+	}
+	h.clickOn(h.header(1)) // not sortable
+	h.clickOn(h.header(3))
+	if *sort != (TableSort{0, false}) || h.sorted != len(steps) {
+		t.Fatalf("non-sortable header sorted: %+v %d", *sort, h.sorted)
+	}
+}
+
+func TestTableSortNil(t *testing.T) {
+	h := newSortTable(nil)
+	for k := range h.columns {
+		if focusable(h.header(k)) || h.indicator(k).sortDir != 0 {
+			t.Fatalf("header %d active without a sort", k)
+		}
+	}
+	h.clickOn(h.header(0))
+	if h.sorted != 0 {
+		t.Fatalf("sorted %d", h.sorted)
+	}
+}
+
+func TestTableSortKeys(t *testing.T) {
+	sort := &TableSort{Column: -1}
+	h := newSortTable(sort)
+	h.r.state.focus, h.r.state.visible = h.header(2).identity, true
+	h.r.route(platformInput{Kind: "key", Key: keyEvent{Name: "return", Pressed: true}})
+	h.build()
+	if *sort != (TableSort{2, false}) || h.sorted != 1 {
+		t.Fatalf("enter: %+v %d", *sort, h.sorted)
+	}
+	h.r.route(platformInput{Kind: "key", Key: keyEvent{Name: "space", Pressed: true}})
+	h.r.route(platformInput{Kind: "key", Key: keyEvent{Name: "space"}})
+	h.build()
+	if *sort != (TableSort{2, true}) || h.sorted != 2 {
+		t.Fatalf("space: %+v %d", *sort, h.sorted)
+	}
+}
+
+func TestTableResizerPressDoesNotSort(t *testing.T) {
+	sort := &TableSort{Column: -1}
+	h := newSortTable(sort)
+	var resizer *element
+	for _, c := range h.header(0).children {
+		if c.typ == "colresizer" {
+			resizer = c
+		}
+	}
+	h.clickOn(resizer)
+	if *sort != (TableSort{Column: -1}) || h.sorted != 0 {
+		t.Fatalf("resizer press sorted: %+v %d", *sort, h.sorted)
+	}
+}
+
+func TestTableSortIndicatorCommands(t *testing.T) {
+	h := newSortTable(&TableSort{Column: -1})
+	e := h.indicator(0)
+	n := resultByID(h.r.output.Tree, idKey(e.identity))
+	if n == nil || n.Content.W != 16 || n.Content.H != 16 {
+		t.Fatalf("indicator box %+v", n)
+	}
+	var buf [16]layout.Command
+	if cmds := sortCommands(buf[:0], e, n, e.computed.Style); len(cmds) != 0 {
+		t.Fatalf("unsorted painted %d commands", len(cmds))
+	}
+	for _, dir := range []uint8{1, 2} {
+		e.sortDir = dir
+		cmds := sortCommands(buf[:0], e, n, e.computed.Style)
+		if len(cmds) != 4 {
+			t.Fatalf("dir %d: %d commands", dir, len(cmds))
+		}
+		first, last := cmds[0].Rect, cmds[len(cmds)-1].Rect
+		if first.W != 8 || last.W >= first.W || first.H != 1 || cmds[0].Color != e.computed.Style.Color {
+			t.Fatalf("dir %d: rows %+v %+v", dir, first, last)
+		}
+		if up := last.Y < first.Y; up != (dir == 1) {
+			t.Fatalf("dir %d: widest row %g, narrowest %g", dir, first.Y, last.Y)
+		}
+	}
+	if a := testing.AllocsPerRun(10, func() { sortCommands(buf[:0], e, n, e.computed.Style) }); a != 0 {
+		t.Fatalf("allocs %g", a)
 	}
 }

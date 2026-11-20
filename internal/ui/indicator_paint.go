@@ -27,6 +27,13 @@ func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 				insertOwnCommands(out, id, chevronCommands(buf[:0], e, n, e.computed.Style))
 			}
 		}
+		if e.typ == "sortindicator" && e.sortDir != 0 && e.computed != nil {
+			id := idKey(e.identity)
+			if n := resultByID(out.Tree, id); n != nil {
+				var buf [16]layout.Command // a 1em indicator needs a few strips; stays on the stack
+				insertOwnCommands(out, id, sortCommands(buf[:0], e, n, e.computed.Style))
+			}
+		}
 		if (e.typ == "checkbox" || e.typ == "radio" || e.typ == "slider" || e.typ == "switch" || e.typ == "progress") && e.computed != nil {
 			id := idKey(e.identity)
 			if n := resultByID(out.Tree, id); n != nil {
@@ -75,6 +82,38 @@ func chevronCommands(dst []layout.Command, e *element, n *layout.Result, s *css.
 		} else { // columns shrinking rightwards
 			cmd.Rect = layout.Rect{X: cx + half/2 + k, Y: cy + k, W: 1, H: length}
 		}
+		commands = append(commands, cmd)
+	}
+	return commands
+}
+
+// sortCommands paints the sort direction of a table column, centered in the
+// content box: a triangle pointing up when ascending, down when descending,
+// nothing when unsorted. It appends 1px rows to dst.
+func sortCommands(dst []layout.Command, e *element, n *layout.Result, s *css.Style) []layout.Command {
+	if e.sortDir == 0 {
+		return dst
+	}
+	size := math.Floor(math.Min(n.Content.W, n.Content.H) / 2)
+	if size < 2 {
+		return dst
+	}
+	half := math.Floor(size / 2)
+	cx := n.Content.X + math.Floor((n.Content.W-size)/2)
+	cy := n.Content.Y + math.Floor((n.Content.H-size)/2) + half/2
+	base := layout.Command{ID: n.ID, Op: "rect", Color: s.Color, Opacity: math.Min(1, math.Max(0, s.Opacity))}
+	commands := dst
+	for k := 0.0; k <= half; k++ {
+		length := size - 2*k
+		if length <= 0 {
+			break
+		}
+		cmd := base
+		y := cy + k // descending: rows shrinking downwards
+		if e.sortDir == 1 {
+			y = cy + half - k // ascending: rows shrinking upwards
+		}
+		cmd.Rect = layout.Rect{X: cx + k, Y: y, W: length, H: 1}
 		commands = append(commands, cmd)
 	}
 	return commands

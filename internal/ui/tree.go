@@ -81,7 +81,7 @@ type element struct {
 	usedKeys      map[string]bool // debug builds only
 	events        []inputEvent
 	disabled      bool
-	focusable     bool // Focusable option, pressable only
+	focusable     bool // Focusable option, pressable only; sortable columnheader
 	layer         bool // a Frame.Layer; never set by Element("layer")
 	layerKind     layerKind
 	opener        *element // owner of an internal layer
@@ -103,10 +103,11 @@ type element struct {
 	level         int
 	rect          layout.Rect // absolute geometry, see Node.Rect
 	hasRect       bool
-	value         string     // listitem value
-	index         int        // vlrow data index
-	expanded      bool       // treetoggle: the branch is expanded
-	branchToggle  string     // tree: the branch a Right or Left key toggles this frame
+	value         string // listitem value
+	index         int    // vlrow data index
+	expanded      bool   // treetoggle: the branch is expanded
+	sortDir       uint8  // sortindicator: 0 unsorted, 1 ascending, 2 descending
+	branchToggle  string // tree: the branch a Right or Left key toggles this frame
 	hasToggle     bool
 	listSel       *Selection // list: the app selection, read by its items
 	// fixedW and fixedH, when hasFixedW or hasFixedH is set, are border-box

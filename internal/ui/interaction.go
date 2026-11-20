@@ -205,7 +205,7 @@ func focusable(e *element) bool {
 		return false
 	}
 	switch e.typ {
-	case "pressable":
+	case "pressable", "columnheader":
 		return e.focusable
 	case "select", "menubutton", "splitter", "list", "virtuallist", "tree", "tablebody":
 		return true
