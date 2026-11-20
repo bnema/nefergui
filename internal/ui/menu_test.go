@@ -310,3 +310,35 @@ func TestMenuHighlightScroll(t *testing.T) {
 		t.Fatalf("last item %+v outside clip %+v", last.Border, panel.Clip)
 	}
 }
+
+// Items and separators stretch to the panel content width, with real text,
+// both when the panel min-width and when the longest label sets its width.
+func TestMenuItemsFillPanel(t *testing.T) {
+	for _, long := range []string{"Open", "A much longer item label than min-width"} {
+		r := demoRuntime(t)
+		r.width, r.height = 800, 600
+		open := true
+		view := func(f *Frame) {
+			m, _ := f.Root().MenuButton("File", Open(&open))
+			m.Item("New")
+			m.Separator()
+			m.Item(long)
+			m.Item("Quit")
+		}
+		r.Redraw()
+		if !r.Build(view) {
+			t.Fatal("build failed")
+		}
+		l := r.topLayer()
+		if l == nil || l.layerKind != layerMenu {
+			t.Fatal("menu not open")
+		}
+		panel := resultByID(r.output.Tree, idKey(l.children[0].identity))
+		for _, c := range l.children[0].children {
+			res := resultByID(r.output.Tree, idKey(c.identity))
+			if res.Border.X != panel.Content.X || res.Border.W != panel.Content.W {
+				t.Fatalf("%q: %s border %+v, panel content %+v", long, c.typ, res.Border, panel.Content)
+			}
+		}
+	}
+}
