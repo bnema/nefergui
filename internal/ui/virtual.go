@@ -19,6 +19,65 @@ func virtualRange(count int, rowHeight, viewport, offset float64) (first, last i
 	return first, max(first, last)
 }
 
+// virtualCap is the largest content height a virtual body lays out. The
+// layout clamps coordinates to 1<<24; half of it leaves headroom.
+const virtualCap = 1 << 23
+
+// virtualExtent returns the virtual total T = count·rowHeight and the laid
+// out content height H = min(T, virtualCap).
+func virtualExtent(count int, rowHeight float64) (total, height float64) {
+	total = float64(max(0, count)) * rowHeight
+	return total, math.Min(total, virtualCap)
+}
+
+// virtualOffset maps a layout scroll s to the virtual offset o. When the
+// content is capped, the scroll range [0, H−V] maps proportionally onto
+// [0, T−V].
+func virtualOffset(count int, rowHeight, viewport, s float64) float64 {
+	total, height := virtualExtent(count, rowHeight)
+	viewport = math.Max(0, viewport)
+	s = math.Max(0, math.Min(s, math.Max(0, height-viewport)))
+	if total <= height {
+		return s
+	}
+	if height <= viewport {
+		return 0
+	}
+	return s * (total - viewport) / (height - viewport)
+}
+
+// virtualScroll is the inverse of virtualOffset: the layout scroll that
+// shows virtual offset o.
+func virtualScroll(count int, rowHeight, viewport, o float64) float64 {
+	total, height := virtualExtent(count, rowHeight)
+	viewport = math.Max(0, viewport)
+	o = math.Max(0, math.Min(o, math.Max(0, total-viewport)))
+	if total <= height {
+		return o
+	}
+	if height <= viewport {
+		return 0
+	}
+	return o * (height - viewport) / (total - viewport)
+}
+
+// virtualWindow returns, for layout scroll s, the virtual offset, the row
+// range to build, and the spacer height placing row i at layout y
+// s + i·rowHeight − o. Rows whose spacer would be negative are dropped
+// from the front; they lie above the viewport.
+func virtualWindow(count int, rowHeight, viewport, s float64) (o float64, first, last int, spacer float64) {
+	o = virtualOffset(count, rowHeight, viewport, s)
+	first, last = virtualRange(count, rowHeight, viewport, o)
+	_, height := virtualExtent(count, rowHeight)
+	s = math.Max(0, math.Min(s, math.Max(0, height-math.Max(0, viewport))))
+	spacer = s + float64(first)*rowHeight - o
+	if spacer < 0 {
+		first = min(last, int(math.Ceil((o-s)/rowHeight)))
+		spacer = math.Max(0, s+float64(first)*rowHeight-o)
+	}
+	return o, first, last, spacer
+}
+
 // virtualRef records a virtual body built this frame, so the post-layout
 // pass can request a follow-up frame when the laid-out viewport needs rows
 // outside the built range.
@@ -38,7 +97,7 @@ func (r *runtime) virtualsShort(refs []virtualRef) bool {
 		if n == nil {
 			continue
 		}
-		first, last := virtualRange(v.count, v.rowHeight, n.Content.H, r.state.scroll[id].H)
+		_, first, last, _ := virtualWindow(v.count, v.rowHeight, n.Content.H, r.state.scroll[id].H)
 		if first < v.first || last > v.last {
 			return true
 		}
@@ -47,8 +106,8 @@ func (r *runtime) virtualsShort(refs []virtualRef) bool {
 }
 
 // virtualBody builds the shared structure of index-addressed containers:
-// scroll (the given element) → vlcontent (fixed count·rowHeight) → vlspacer
-// (fixed first·rowHeight), and returns the content node and the row range.
+// scroll (the given element) → vlcontent (fixed min(count·rowHeight,
+// virtualCap)) → vlspacer (see virtualWindow), and returns the content node and the row range.
 // Rows are appended to content by the caller with childIndexed. VirtualList
 // uses it; Table reuses it for its body.
 func (n Node) virtualBody(scroll Node, count int, rowHeight float64) (content Node, first, last int) {
@@ -58,11 +117,12 @@ func (n Node) virtualBody(scroll Node, count int, rowHeight float64) (content No
 	if r := resultByID(f.layout.Tree, id); r != nil {
 		viewport = r.Content.H
 	}
-	first, last = virtualRange(count, rowHeight, viewport, f.state.scroll[id].H)
+	_, first, last, gap := virtualWindow(count, rowHeight, viewport, f.state.scroll[id].H)
+	_, height := virtualExtent(count, rowHeight)
 	content = scroll.child("vlcontent", "", nil)
-	content.element.fixedH, content.element.hasFixedH = float64(count)*rowHeight, true
+	content.element.fixedH, content.element.hasFixedH = height, true
 	spacer := content.child("vlspacer", "", nil)
-	spacer.element.fixedH, spacer.element.hasFixedH = float64(first)*rowHeight, true
+	spacer.element.fixedH, spacer.element.hasFixedH = gap, true
 	f.virtuals = append(f.virtuals, virtualRef{scroll: scroll.element, count: count, rowHeight: rowHeight, first: first, last: last})
 	return content, first, last
 }
@@ -129,7 +189,8 @@ func (r Rows) inert(i int) Node {
 // pixels and builds only the rows near its viewport. The caller builds rows
 // with Rows.Row(i) for i in [First, Last). Rows outside the range are not
 // built, so their widget state (focus, edits) is dropped. sel is clamped to
-// count every build. Invalid rowHeight (≤ 0, NaN, Inf) or count < 0 give an
+// count every build. Lists taller than 1<<23 logical pixels scroll
+// proportionally, so one wheel step covers more rows. Invalid rowHeight (≤ 0, NaN, Inf) or count < 0 give an
 // inert empty list.
 func (n Node) VirtualList(count int, rowHeight float64, sel *IndexSelection, options ...ContainerOption) Rows {
 	box := childOf(n, "virtuallist", "listbox", options)

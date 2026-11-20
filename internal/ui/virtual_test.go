@@ -60,20 +60,19 @@ func TestVirtualRange(t *testing.T) {
 }
 
 func TestVirtualBuildsViewportRows(t *testing.T) {
-	// 16px rows keep the content (16e6 px) under the layout coordinate limit (2^24).
-	h := newVirtual(1_000_000, 16)
-	if h.first != 0 || h.last != 15 || h.built > 200/16+5 {
+	h := newVirtual(1_000_000, 20)
+	if h.first != 0 || h.last != 12 || h.built > 200/20+5 {
 		t.Fatalf("range [%d,%d) built %d", h.first, h.last, h.built)
 	}
 	content := h.list().children[0]
 	if len(content.children) != 1+h.built {
 		t.Fatalf("content children %d", len(content.children))
 	}
-	if r := resultByID(h.r.output.Tree, idKey(content.identity)); r.Border.H != 16_000_000 {
+	if r := resultByID(h.r.output.Tree, idKey(content.identity)); r.Border.H != virtualCap {
 		t.Fatalf("content height %g", r.Border.H)
 	}
 	row := content.children[1]
-	if r := resultByID(h.r.output.Tree, idKey(row.identity)); r.Border.H != 16 || row.index != 0 || !row.identity.indexed {
+	if r := resultByID(h.r.output.Tree, idKey(row.identity)); r.Border.H != 20 || row.index != 0 || !row.identity.indexed {
 		t.Fatalf("row %+v", r.Border)
 	}
 }
@@ -156,5 +155,69 @@ func TestVirtualCheckedAndClamp(t *testing.T) {
 		if !row.checked {
 			t.Fatalf("row %d not checked", row.index)
 		}
+	}
+}
+
+func TestVirtualWindowCapped(t *testing.T) {
+	const count, rh, v = 1_000_000, 20.0, 200.0
+	total, height := virtualExtent(count, rh)
+	if total != 2e7 || height != virtualCap {
+		t.Fatalf("extent %g %g", total, height)
+	}
+	if o, first, _, spacer := virtualWindow(count, rh, v, 0); o != 0 || first != 0 || spacer != 0 {
+		t.Fatalf("top o %g first %d spacer %g", o, first, spacer)
+	}
+	end := height - v
+	o, first, last, spacer := virtualWindow(count, rh, v, end)
+	if last != count || o != total-v {
+		t.Fatalf("end o %g range [%d,%d)", o, first, last)
+	}
+	// Bottom of the last row, in layout space, meets the viewport bottom.
+	if y := spacer + float64(last-first)*rh; math.Abs(y-(end+v)) > 1e-6 {
+		t.Fatalf("last row bottom %g, viewport bottom %g", y, end+v)
+	}
+	mid := end / 2
+	o, first, _, spacer = virtualWindow(count, rh, v, mid)
+	if math.Abs(o-(total-v)/2) > 1e-6 || spacer < 0 || first > int(o/rh) {
+		t.Fatalf("middle o %g first %d spacer %g", o, first, spacer)
+	}
+	// Row floor(o/rh) sits at layout y = s + i·rh − o, which is within one row of the viewport top.
+	i := int(o / rh)
+	if y := spacer + float64(i-first)*rh; y > mid || y <= mid-rh {
+		t.Fatalf("row %d at %g, viewport top %g", i, y, mid)
+	}
+	for _, s := range []float64{0, 1234.5, mid, end} {
+		if back := virtualScroll(count, rh, v, virtualOffset(count, rh, v, s)); math.Abs(back-s) > 1e-6 {
+			t.Fatalf("round trip %g -> %g", s, back)
+		}
+	}
+}
+
+func TestVirtualWindowUncapped(t *testing.T) {
+	for _, s := range []float64{0, 5000, 5010, 1e9} {
+		o, first, last, spacer := virtualWindow(1000, 20, 200, s)
+		f, l := virtualRange(1000, 20, 200, s)
+		if o != math.Min(s, 19800) || first != f || last != l || spacer != float64(f)*20 {
+			t.Fatalf("s %g: o %g [%d,%d) spacer %g", s, o, first, last, spacer)
+		}
+		if virtualScroll(1000, 20, 200, o) != o {
+			t.Fatalf("inverse %g", o)
+		}
+	}
+}
+
+func TestVirtualReachesLastRow(t *testing.T) {
+	h := newVirtual(1_000_000, 20)
+	h.r.route(platformInput{Kind: "motion", X: 10, Y: 10})
+	h.r.route(platformInput{Kind: "axis", X: 10, Y: 10, DY: 1e9})
+	h.r.Build(h.view)
+	if h.last != 1_000_000 {
+		t.Fatalf("range at end [%d,%d)", h.first, h.last)
+	}
+	content := h.list().children[0]
+	last := resultByID(h.r.output.Tree, idKey(content.children[len(content.children)-1].identity))
+	list := resultByID(h.r.output.Tree, idKey(h.list().identity))
+	if math.Abs(last.Border.Y+last.Border.H-(list.Content.Y+list.Content.H)) > 1e-3 {
+		t.Fatalf("last row bottom %g, viewport bottom %g", last.Border.Y+last.Border.H, list.Content.Y+list.Content.H)
 	}
 }
