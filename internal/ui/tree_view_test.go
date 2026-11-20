@@ -2,7 +2,10 @@ package ui
 
 import (
 	"slices"
+	"strings"
 	"testing"
+
+	"bnema.dev/nefergui/internal/css"
 )
 
 // treeHarness builds:
@@ -355,5 +358,30 @@ func TestTreePageStepIsVisibleRows(t *testing.T) {
 	order := []string{"a", "b", "b1", "c", "c1", "d"}
 	if lead, _ := h.sel.Lead(); lead != order[min(page, len(order)-1)] || page < 2 {
 		t.Fatalf("page %d (row %g) lead %q", page, rowH, lead)
+	}
+}
+
+// A chevron too small to paint must not drop the chevrons deferred before it.
+func TestTinyChevronKeepsEarlierChevrons(t *testing.T) {
+	r := newRuntime()
+	r.width, r.height = 300, 300
+	r.styles = css.Compile(css.UA(), css.Parse(`treerow.tiny treetoggle { width: 2px; height: 2px; }`))
+	view := func(f *Frame) {
+		tree, _ := f.Root().Tree(nil)
+		tree.TreeBranch("a", "a", false)
+		tree.TreeBranch("b", "b", false)
+		tree.TreeBranch("c", "c", false, Class("tiny"))
+	}
+	r.Build(view)
+	r.Redraw()
+	r.Build(view)
+	painted := map[string]bool{}
+	for _, c := range r.output.Display {
+		if c.Op == "rect" && strings.Contains(c.ID, "treetoggle") {
+			painted[c.ID[:strings.Index(c.ID, "/p0:7")]] = true
+		}
+	}
+	if !painted["root/p0:4:tree/k1:a"] || !painted["root/p0:4:tree/k1:b"] || painted["root/p0:4:tree/k1:c"] {
+		t.Fatalf("painted chevrons %v", painted)
 	}
 }

@@ -72,6 +72,9 @@ type paintSpan struct{ first, end, push, pop int }
 // insertDeferred once the display list is final.
 func (r *runtime) deferPaint(e *element, commands []layout.Command) {
 	start := len(r.paintCmds)
+	if len(commands) < start {
+		return // not appended to r.paintCmds: keep the earlier runs
+	}
 	r.paintCmds = commands
 	if len(commands) > start {
 		r.deferred = append(r.deferred, deferredPaint{e: e, start: start, end: len(commands)})
@@ -178,7 +181,7 @@ func (r *runtime) paintSlot(e *element, end int) int {
 func chevronCommands(dst []layout.Command, e *element, n *layout.Result, s *css.Style) []layout.Command {
 	size := math.Floor(math.Min(n.Content.W, n.Content.H) / 2)
 	if size < 2 {
-		return nil
+		return dst
 	}
 	half := math.Floor(size / 2)
 	cx := n.Content.X + math.Floor((n.Content.W-size)/2)
