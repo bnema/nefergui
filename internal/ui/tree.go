@@ -51,6 +51,7 @@ type Frame struct {
 	diagnostics   []string
 	layers        []*element // Frame.Layer calls, appended to root children after the view
 	menus         []menuRef  // menu panels built this frame
+	reveals       []reveal   // selection leads moved by a key this frame
 	dialogs       int        // Dialog calls so far; unkeyed dialog index
 	hasTooltip    bool       // an element of this frame has a Tooltip
 	appLayers     int        // Frame.Layer calls so far; unkeyed app layer index

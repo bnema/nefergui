@@ -657,6 +657,13 @@ func (r *runtime) route(in platformInput) {
 				changed = true
 			}
 		}
+		if e := r.lookup(idKey(s.focus)); focusable(e) && e.typ == "list" {
+			if selectKeyName(name, in.Ctrl) {
+				r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "select-key", Text: name, Shift: in.Shift, Ctrl: in.Ctrl, Index: r.pageRows(e)})
+				changed = true
+				break
+			}
+		}
 		if e := r.lookup(idKey(s.focus)); focusable(e) && e.typ == "tab" {
 			if next := r.tabSibling(e, name); next != nil {
 				if next != e {

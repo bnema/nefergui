@@ -1,6 +1,11 @@
 package ui
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+
+	"bnema.dev/nefergui/internal/layout"
+)
 
 // selectOp is the selection operation of a "select" inputEvent, routed to a
 // selection container (List, and later VirtualList, Tree and Table) and
@@ -80,6 +85,30 @@ func (n Node) List(sel *Selection, options ...ContainerOption) (Node, ListEvent)
 			box.applySelect(sel, in)
 		}
 	}
+	for _, in := range box.element.events {
+		if in.Kind != "select-key" || sel == nil {
+			continue
+		}
+		order := box.listOrder()
+		lead, hasLead := sel.Lead()
+		op, target, ok := selectKey(order, lead, hasLead, sel.Multiple, in.Text, in.Shift, in.Ctrl, in.Index)
+		if !ok {
+			continue
+		}
+		switch op {
+		case opActivate:
+			ev.activated, ev.hasActivated = target, true
+		case opAll:
+			lead, hasLead := sel.lead, sel.hasLead
+			sel.selectRange(order, 0, len(order)-1)
+			sel.lead, sel.hasLead = lead, hasLead
+		default:
+			box.applySelect(sel, inputEvent{Op: op, Text: target})
+			if l, _ := sel.Lead(); l != lead || !hasLead {
+				box.frame.reveals = append(box.frame.reveals, reveal{box.element, l})
+			}
+		}
+	}
 	ev.changed = sel != nil && sel.rev != rev
 	return box, ev
 }
@@ -149,4 +178,160 @@ func (n Node) ListItem(value string, options ...ItemOption) Node {
 		item.element.checked = sel.Has(value)
 	}
 	return item
+}
+
+// selectKeyName reports keys a focused selection container takes. Tab and
+// unmodified letters are left to traversal and shortcuts.
+func selectKeyName(name string, ctrl bool) bool {
+	switch name {
+	case "up", "down", "home", "end", "page_up", "page_down", "space", "return", "kp_enter":
+		return true
+	case "a":
+		return ctrl
+	}
+	return false
+}
+
+// pageRows is the number of rows of container c that fit its viewport: the
+// nearest scrollable ancestor-or-self, measured with its first laid-out row.
+// It is at least 1.
+func (r *runtime) pageRows(c *element) int {
+	var row float64
+	for _, ch := range c.children {
+		if n := resultByID(r.output.Tree, idKey(ch.identity)); n != nil && n.Border.H > 0 {
+			row = n.Border.H
+			break
+		}
+	}
+	view := 0.0
+	for e := c; e != nil && !e.layer; e = e.parent {
+		n := resultByID(r.output.Tree, idKey(e.identity))
+		if e == c && n != nil {
+			view = n.Content.H
+		}
+		if scrollable(e, n) {
+			view = n.Clip.H
+			break
+		}
+	}
+	if row <= 0 || view < row {
+		return 1
+	}
+	return int(view / row)
+}
+
+// selectKey resolves a navigation key against order, the visible enabled
+// item values, and the current lead. It returns the operation and its target;
+// ok is false when the key does nothing. Value containers (List, Tree) share
+// it.
+func selectKey(order []string, lead string, hasLead, multiple bool, name string, shift, ctrl bool, page int) (op selectOp, target string, ok bool) {
+	if len(order) == 0 {
+		return 0, "", false
+	}
+	idx := -1
+	if hasLead {
+		idx = slices.Index(order, lead)
+	}
+	last := len(order) - 1
+	switch name {
+	case "space":
+		if !hasLead {
+			return 0, "", false
+		}
+		if ctrl && multiple {
+			return opToggle, lead, true
+		}
+		return opSet, lead, true
+	case "return", "kp_enter":
+		if !hasLead {
+			return 0, "", false
+		}
+		return opActivate, lead, true
+	case "a":
+		if !ctrl || !multiple {
+			return 0, "", false
+		}
+		return opAll, "", true
+	}
+	next := idx
+	switch name {
+	case "down", "page_down":
+		step := 1
+		if name == "page_down" {
+			step = max(page, 1)
+		}
+		if idx < 0 {
+			next = 0
+		} else {
+			next = min(idx+step, last)
+		}
+	case "up", "page_up":
+		step := 1
+		if name == "page_up" {
+			step = max(page, 1)
+		}
+		if idx < 0 {
+			next = last
+		} else {
+			next = max(idx-step, 0)
+		}
+	case "home":
+		next = 0
+	case "end":
+		next = last
+	default:
+		return 0, "", false
+	}
+	switch {
+	case multiple && shift:
+		return opRange, order[next], true
+	case multiple && ctrl:
+		return opLead, order[next], true
+	}
+	return opSet, order[next], true
+}
+
+// reveal asks the post-layout pass to scroll the lead item of a selection
+// container into its nearest scrollable ancestor-or-self.
+type reveal struct {
+	container *element
+	lead      string
+}
+
+// scrollReveals scrolls each moved lead into view and reports whether any
+// scroll offset changed, so the caller re-lays out once.
+func (r *runtime) scrollReveals(reveals []reveal, out *layout.Output) bool {
+	moved := false
+	for _, rv := range reveals {
+		var item *layout.Result
+		for _, c := range rv.container.children {
+			if c.value == rv.lead && c.typ == "listitem" {
+				item = resultByID(out.Tree, idKey(c.identity))
+				break
+			}
+		}
+		if item == nil {
+			continue
+		}
+		for e := rv.container; e != nil && !e.layer; e = e.parent {
+			id := idKey(e.identity)
+			n := resultByID(out.Tree, id)
+			if !scrollable(e, n) {
+				continue
+			}
+			old := r.state.scroll[id]
+			next := old
+			start := item.Border.Y - n.Clip.Y + old.H
+			next.H = revealOffset(old.H, n.Clip.H, start, start+item.Border.H, n.ContentSize.H-n.Content.H)
+			if next != old {
+				if r.state.scroll == nil {
+					r.state.scroll = make(map[string]layout.Size)
+				}
+				r.state.scroll[id] = next
+				moved = true
+			}
+			break
+		}
+	}
+	return moved
 }

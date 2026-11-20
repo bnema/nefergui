@@ -12,6 +12,7 @@ type listHarness struct {
 	items      []string
 	disabled   string
 	checkbox   bool
+	itemHeight string
 	checked    bool
 	toggled    int
 	changed    int
@@ -29,7 +30,7 @@ func newList(sel *Selection) *listHarness {
 func (h *listHarness) view(f *Frame) {
 	list, ev := f.Root().List(h.sel, Key("list"))
 	for _, v := range h.items {
-		item := list.ListItem(v, Disabled(v == h.disabled))
+		item := list.ListItem(v, Disabled(v == h.disabled), Inline(h.itemHeight))
 		item.Text(v)
 		if h.checkbox && v == "c" {
 			if item.Checkbox("check", &h.checked, Inline("height:20px;width:40px")).Changed() {
