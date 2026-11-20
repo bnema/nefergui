@@ -161,3 +161,27 @@ func TestTooltipStableWithinOwner(t *testing.T) {
 		}
 	})
 }
+
+func TestTooltipAddedUnderRestingPointer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := tooltipRuntime()
+		tip := false
+		view := func(f *Frame) {
+			if tip {
+				f.Root().Button("Save", Tooltip("Save the file"))
+			} else {
+				f.Root().Button("Save")
+			}
+		}
+		r.Build(view)
+		move(r, view, 5, 5)
+		tip = true
+		r.Redraw()
+		settle(r, view)
+		time.Sleep(500 * time.Millisecond)
+		settle(r, view)
+		if tooltipLayer(r) == nil {
+			t.Fatal("tooltip added under a resting pointer never shows")
+		}
+	})
+}

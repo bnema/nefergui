@@ -266,6 +266,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 			r.state.hover = id
 			r.hoverChanged(time.Now())
 			r.redraw = true
+		} else if f.hasTooltip && !r.tipOwner(id).same(r.state.tipOwner) {
+			r.hoverChanged(time.Now()) // a tooltip added under a resting pointer
+			r.redraw = true
 		}
 		if ph := pressHover(hit); !r.state.pressHover.same(ph) {
 			r.state.pressHover = ph
