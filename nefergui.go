@@ -90,10 +90,6 @@ type (
 	ItemOption      = ui.ItemOption
 )
 
-// TooltipOption is the concrete type of Tooltip; it belongs to every option
-// family.
-type TooltipOption = ui.TooltipOption
-
 // commonOption belongs to every option family; disabledOption to every
 // interactive control family. Both are concrete internal types, aliased so
 // the constructors below can return them without a second implementation.
@@ -102,6 +98,7 @@ type (
 	disabledOption  = ui.DisabledOption
 	focusableOption = ui.FocusableOption
 	openOption      = ui.OpenOption
+	tooltipOption   = ui.TooltipOption
 )
 
 // Key identifies an element among its siblings across frames.
@@ -130,7 +127,8 @@ func Open(p *bool) openOption { return ui.Open(p) }
 
 // Tooltip shows text below the element after the pointer rests on it, or on
 // a descendant, for 500 ms. A press hides it until the pointer leaves.
-func Tooltip(text string) TooltipOption { return ui.Tooltip(text) }
+// It belongs to every option family.
+func Tooltip(text string) tooltipOption { return ui.Tooltip(text) }
 
 // Level sets the accessibility heading level (1 through 6).
 func Level(level int) HeadingOption { return ui.Level(level) }

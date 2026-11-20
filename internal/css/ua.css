@@ -20,7 +20,7 @@ checkbox:disabled, radio:disabled, slider:disabled { opacity: 0.5; cursor: not-a
 pressable { display: block; cursor: pointer; }
 pressable:disabled { cursor: not-allowed; }
 layer { display: block; }
-menubutton, select { display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 4px 10px; border: 1px solid #b0b0b0; border-radius: 4px; background: #ffffff; cursor: pointer; }
+menubutton, select { color: #1e1e1e; display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 4px 10px; border: 1px solid #b0b0b0; border-radius: 4px; background: #ffffff; cursor: pointer; }
 menubutton:disabled, select:disabled { opacity: 0.5; cursor: not-allowed; }
 menu { display: flex; flex-direction: column; min-width: 160px; max-height: 50%; overflow-y: auto; padding: 4px; background: #ffffff; color: #1e1e1e; border: 1px solid #c0c0c0; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,0.25); }
 menuitem { display: flex; flex-direction: row; gap: 16px; padding: 4px 12px; border-radius: 4px; cursor: pointer; }

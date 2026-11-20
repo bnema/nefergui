@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"strings"
 
 	"bnema.dev/nefergui"
 )
@@ -54,6 +53,14 @@ func home(parent nefergui.Node, m *Model) {
 }
 
 var densities = []string{"Comfortable", "Compact"}
+
+// densityClass maps a density option to its CSS class without allocating.
+func densityClass(density string) string {
+	if density == "Compact" {
+		return "compact"
+	}
+	return "comfortable"
+}
 
 func fileMenu(header nefergui.Node, m *Model) {
 	menu, open := header.MenuButton("File", nefergui.Key("file"))
@@ -121,7 +128,7 @@ func app(f *nefergui.Frame, m *Model) {
 	if m.DarkMode {
 		theme = "dark"
 	}
-	root := f.Root(nefergui.Class("app"), nefergui.Class(theme), nefergui.Class(strings.ToLower(m.Density)))
+	root := f.Root(nefergui.Class("app"), nefergui.Class(theme), nefergui.Class(densityClass(m.Density)))
 	header := root.Header(nefergui.Class("header"))
 	header.Heading("NeferGUI", nefergui.Level(1), nefergui.Class("logo"))
 	fileMenu(header, m)

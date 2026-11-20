@@ -3,6 +3,8 @@ package ui
 import (
 	"os"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"bnema.dev/nefergui/internal/css"
 
@@ -204,7 +206,7 @@ func TestAllocClosedMenus(t *testing.T) {
 		root.MenuButton("File")
 	})
 	t.Logf("closed menus %.0f, buttons %.0f", menus, buttons)
-	if menus > buttons {
+	if menus != 0 || menus > buttons {
 		t.Fatalf("closed menu allocations: %.0f > buttons %.0f", menus, buttons)
 	}
 }
@@ -239,7 +241,89 @@ func TestAllocOpenMenu(t *testing.T) {
 		}
 	})
 	t.Logf("open menu %.0f, layer pressables %.0f", menu, layered)
-	if menu > layered {
+	if menu != 0 || menu > layered {
 		t.Fatalf("open menu allocations: %.0f > layer pressables %.0f", menu, layered)
 	}
+}
+
+// steadyAllocsOn measures a steady frame of an already settled runtime.
+func steadyAllocsOn(r *runtime, view func(*Frame)) float64 {
+	return testing.AllocsPerRun(10, func() {
+		r.Redraw()
+		if !r.Build(view) {
+			panic("steady frame failed")
+		}
+	})
+}
+
+// TestAllocOpenDialog guards that an open Dialog costs no more than the same
+// content in an app Layer.
+func TestAllocOpenDialog(t *testing.T) {
+	if debugDiagnostics {
+		t.Skip("debug builds allocate a duplicate-key map per keyed parent")
+	}
+	layered := steadyAllocs(t, func(f *Frame) {
+		f.Root().Button("Open")
+		layer, _ := f.Layer()
+		w, h := f.Size()
+		backdrop := layer.Box()
+		backdrop.Rect(0, 0, w, h)
+		d := backdrop.Box()
+		d.Text("About")
+		d.Button("Close")
+	})
+	open := true
+	dialog := steadyAllocs(t, func(f *Frame) {
+		f.Root().Button("Open")
+		d, ok := f.Dialog(&open)
+		if !ok {
+			panic("dialog closed")
+		}
+		d.Text("About")
+		d.Button("Close")
+	})
+	t.Logf("open dialog %.0f, layer content %.0f", dialog, layered)
+	if dialog != 0 || dialog > layered {
+		t.Fatalf("open dialog allocations: %.0f > layer content %.0f", dialog, layered)
+	}
+}
+
+// TestAllocShownTooltip guards that a shown tooltip costs no more than the
+// same label anchored in an app Layer.
+func TestAllocShownTooltip(t *testing.T) {
+	if debugDiagnostics {
+		t.Skip("debug builds allocate a duplicate-key map per keyed parent")
+	}
+	// Any option holding a string boxes it per frame (1 allocation); the
+	// layer view pays the same with Class.
+	layered := steadyAllocs(t, func(f *Frame) {
+		box := f.Root().Box(Class("Save the file"))
+		box.Button("Save")
+		layer, _ := f.Layer()
+		tip := layer.Box()
+		tip.Anchor(box, SideBelow, 4)
+		tip.Text("Save the file")
+	})
+	synctest.Test(t, func(t *testing.T) {
+		r := demoRuntime(t)
+		view := func(f *Frame) { f.Root().Box(Tooltip("Save the file")).Button("Save") }
+		r.Redraw()
+		r.Build(view)
+		b := r.output.Tree.Children[0].Border
+		r.route(platformInput{Kind: "motion", X: b.X + 2, Y: b.Y + 2})
+		r.Build(view)
+		time.Sleep(time.Second)
+		for range 3 {
+			r.Redraw()
+			r.Build(view)
+		}
+		if tooltipLayer(r) == nil {
+			t.Fatal("tooltip not shown")
+		}
+		tip := steadyAllocsOn(r, view)
+		t.Logf("shown tooltip %.0f, layer label %.0f", tip, layered)
+		if tip > layered {
+			t.Fatalf("shown tooltip allocations: %.0f > layer label %.0f", tip, layered)
+		}
+	})
 }
