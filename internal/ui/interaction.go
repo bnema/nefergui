@@ -125,7 +125,7 @@ func layoutKind(e *element) layout.Kind {
 	case "scroll":
 		return layout.Scroll
 	// Labelled controls measure and paint their label like text.
-	case "text", "heading", "input", "textarea", "button", "checkbox", "radio", "slider", "menuarrow":
+	case "text", "heading", "input", "textarea", "button", "checkbox", "radio", "slider", "menuarrow", "switch", "progress":
 		return layout.Text
 	case "image":
 		return layout.Image
@@ -205,7 +205,7 @@ func focusable(e *element) bool {
 		return e.focusable
 	case "select", "menubutton":
 		return true
-	case "button", "checkbox", "input", "radio", "slider", "textarea":
+	case "button", "checkbox", "input", "radio", "slider", "textarea", "switch":
 		return true
 	}
 	return false
@@ -503,7 +503,7 @@ func (r *runtime) route(in platformInput) {
 						changed = true
 					}
 					if captured := r.lookup(idKey(s.capture)); captured != nil && captured == target && resultByID(r.output.Tree, idKey(s.capture)) != nil && (focusable(captured) || (pressLike(captured.typ) && !captured.disabled)) {
-						if captured.typ == "button" || captured.typ == "checkbox" || captured.typ == "radio" || pressLike(captured.typ) {
+						if captured.typ == "button" || captured.typ == "checkbox" || captured.typ == "radio" || captured.typ == "switch" || pressLike(captured.typ) {
 							queue(captured, "activate")
 						}
 					}

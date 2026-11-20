@@ -3,6 +3,7 @@ package ui
 import (
 	"math"
 	"slices"
+	"time"
 
 	"bnema.dev/nefergui/internal/css"
 	"bnema.dev/nefergui/internal/layout"
@@ -18,10 +19,18 @@ func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 		if e == nil {
 			return
 		}
-		if (e.typ == "checkbox" || e.typ == "radio" || e.typ == "slider") && e.computed != nil {
+		if (e.typ == "checkbox" || e.typ == "radio" || e.typ == "slider" || e.typ == "switch" || e.typ == "progress") && e.computed != nil {
 			id := idKey(e.identity)
 			if n := resultByID(out.Tree, id); n != nil {
-				insertOwnCommands(out, id, indicatorCommands(e, n, e.computed.Style))
+				if e.typ == "progress" {
+					insertOwnCommands(out, id, progressCommands(e, n, e.computed.Style, r.frame.now))
+					if e.indeterminate {
+						// Animate only while laid out: display:none has no result.
+						r.frame.wakeAt(r.frame.now.Add(progressFrame))
+					}
+				} else {
+					insertOwnCommands(out, id, indicatorCommands(e, n, e.computed.Style))
+				}
 			}
 		}
 		for _, child := range e.children {
@@ -43,6 +52,9 @@ func indicatorCommands(e *element, n *layout.Result, s *css.Style) []layout.Comm
 	muted.A *= 0.45
 	if e.typ == "slider" {
 		return sliderCommands(e, n, base, size, s.AccentColor, muted)
+	}
+	if e.typ == "switch" {
+		return switchCommands(e, n, base, size, s.AccentColor, muted)
 	}
 	// Center the box in the reserved left padding, and vertically on the
 	// content box so it lines up with the label.
@@ -154,4 +166,77 @@ func insertAt(out *layout.Output, at int, commands []layout.Command) {
 		return
 	}
 	out.Display = slices.Insert(out.Display, at, commands...)
+}
+
+// switchCommands paints a 2em x 1em track at the left of the reserved padding
+// with a 0.75em thumb at the left (off) or right (on).
+func switchCommands(e *element, n *layout.Result, base layout.Command, size float64, accent, muted css.Color) []layout.Command {
+	x := n.Border.X + n.BorderWidths.Left
+	y := n.Content.Y + (n.Content.H-size)/2
+	track := layout.Rect{X: x, Y: y, W: 2 * size, H: size}
+	r := size / 2
+	radii := [4]float64{r, r, r, r}
+	rail := base
+	if e.checked {
+		rail.Op, rail.Rect, rail.Radii, rail.Color = "rect", track, radii, accent
+	} else {
+		w := math.Max(1, math.Round(size/10))
+		// Keep Color opaque so the sides carry the muted alpha once.
+		opaque := muted
+		opaque.A = 1
+		rail.Op, rail.Rect, rail.Radii, rail.Color = "border", track, radii, opaque
+		rail.Widths = layout.Edges{Top: w, Right: w, Bottom: w, Left: w}
+		rail.Colors = css.ColorSides{Top: muted, Right: muted, Bottom: muted, Left: muted}
+	}
+	d, inset := size*0.75, size*0.125
+	thumb := base
+	thumb.Op, thumb.Color = "rect", muted
+	thumbX := x + inset
+	if e.checked {
+		thumbX = x + track.W - inset - d
+		thumb.Color = css.Color{R: 1, G: 1, B: 1, A: 1}
+	}
+	thumb.Rect = layout.Rect{X: thumbX, Y: y + inset, W: d, H: d}
+	thumb.Radii = [4]float64{d / 2, d / 2, d / 2, d / 2}
+	return []layout.Command{rail, thumb}
+}
+
+const (
+	progressFrame  = 16 * time.Millisecond
+	progressPeriod = 1500 * time.Millisecond
+)
+
+// progressCommands paints the rail across the content width in the bottom
+// padding and the fill: fraction x rail, or a moving 30% segment.
+func progressCommands(e *element, n *layout.Result, s *css.Style, now time.Time) []layout.Command {
+	band := n.Padding.Bottom
+	if band <= 0 {
+		return nil
+	}
+	size := s.FontSize.Value
+	if size <= 0 {
+		size = 16
+	}
+	base := layout.Command{ID: n.ID, Opacity: math.Min(1, math.Max(0, s.Opacity))}
+	h := math.Min(band, size*0.375)
+	track := layout.Rect{X: n.Content.X, Y: n.Content.Y + n.Content.H + (band-h)/2, W: n.Content.W, H: h}
+	radii := [4]float64{h / 2, h / 2, h / 2, h / 2}
+	railColor := s.Color
+	railColor.A *= 0.2
+	rail := base
+	rail.Op, rail.Rect, rail.Radii, rail.Color = "rect", track, radii, railColor
+	start, end := 0.0, e.fraction
+	if e.indeterminate {
+		phase := float64(now.UnixNano()%int64(progressPeriod)) / float64(progressPeriod)
+		start = phase*1.3 - 0.3
+		end = math.Min(1, start+0.3)
+		start = math.Max(0, start)
+	}
+	if end <= start || track.W <= 0 {
+		return []layout.Command{rail}
+	}
+	fill := base
+	fill.Op, fill.Radii, fill.Color = "rect", radii, s.AccentColor
+	fill.Rect = layout.Rect{X: track.X + start*track.W, Y: track.Y, W: (end - start) * track.W, H: track.H}
+	return []layout.Command{rail, fill}
 }

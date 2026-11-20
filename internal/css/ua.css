@@ -17,6 +17,9 @@ separator { height: 1px; background: #808080; }
 spacer { min-height: 8px; }
 icon { min-width: 16px; min-height: 16px; }
 checkbox:disabled, radio:disabled, slider:disabled { opacity: 0.5; cursor: not-allowed; }
+switch { display: block; padding-left: 2.5em; min-height: 18px; cursor: pointer; }
+switch:disabled { opacity: 0.5; cursor: not-allowed; }
+progress { display: block; padding-bottom: 0.75em; min-height: 8px; }
 pressable { display: block; cursor: pointer; }
 pressable:disabled { cursor: not-allowed; }
 layer { display: block; }

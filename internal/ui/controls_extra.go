@@ -40,6 +40,43 @@ func (n Node) Radio(label, option string, selected *string, options ...ButtonOpt
 	}
 	return ChangeEvent{}
 }
+
+// Switch is an on/off toggle bound to value, painted as a track and thumb.
+func (n Node) Switch(label string, value *bool, options ...ButtonOption) ChangeEvent {
+	child := n.buttonLike("switch", "switch", label, options)
+	if child.valid() && value != nil {
+		child.element.checked = *value
+	}
+	if activated(child) && value != nil {
+		*value = !*value
+		child.element.checked = *value
+		return ChangeEvent{true}
+	}
+	return ChangeEvent{}
+}
+
+// Progress shows a determinate bar; fraction is clamped to [0,1] and NaN is 0.
+func (n Node) Progress(label string, fraction float64, options ...ContainerOption) {
+	child := childOf(n, "progress", "progressbar", options)
+	if !child.valid() {
+		return
+	}
+	child.element.text = label
+	if math.IsNaN(fraction) {
+		fraction = 0
+	}
+	child.element.fraction = math.Max(0, math.Min(1, fraction))
+}
+
+// ProgressIndeterminate shows a bar with a moving segment while laid out.
+func (n Node) ProgressIndeterminate(label string, options ...ContainerOption) {
+	child := childOf(n, "progress", "progressbar", options)
+	if !child.valid() {
+		return
+	}
+	child.element.text = label
+	child.element.indeterminate = true
+}
 func (n Node) Slider(label string, value *float64, min, max, step float64, options ...ValueOption) ChangeEvent {
 	child := childOf(n, "slider", "slider", options)
 	if !child.valid() {

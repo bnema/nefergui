@@ -88,7 +88,7 @@ func (n Node) Pressable(options ...PressOption) (Node, PressEvent) {
 func interactive(e *element) *element {
 	for p := e; p != nil && !p.layer; p = p.parent {
 		switch p.typ {
-		case "button", "checkbox", "input", "radio", "slider", "textarea", "pressable", "select", "menubutton", "menuitem":
+		case "button", "checkbox", "input", "radio", "slider", "textarea", "switch", "pressable", "select", "menubutton", "menuitem":
 			return p
 		}
 	}
