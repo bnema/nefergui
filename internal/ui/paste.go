@@ -1,8 +1,8 @@
 package ui
 
 import (
-	"context"
 	"bnema.dev/nefergui/internal/edit"
+	"context"
 )
 
 // startPaste is invoked during Build. A worker may only queue its completion;

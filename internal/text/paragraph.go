@@ -1,8 +1,8 @@
 package text
 
 import (
-	"errors"
 	"bnema.dev/nefergui/internal/bidi"
+	"errors"
 )
 
 type paragraphRange struct{ start, end int }
