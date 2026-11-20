@@ -117,6 +117,9 @@ func (r *runtime) Target(path ...int) *identity {
 	return e.identity
 }
 
+// lockedStepHook, set by tests only, runs while Build holds r.mu.
+var lockedStepHook func()
+
 // Build drains all already queued input in one synchronous frame. A concurrent
 // or re-entrant call never waits: it requests another frame and returns false.
 // The owner completes its commit before the loop can build that next frame.
@@ -155,6 +158,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	clear(r.frame.virtuals)
 	r.frame = Frame{virtuals: virtuals, arena: arena, layers: arena.layers[:0], width: width, height: height, menus: r.menus[:0], generation: gen, now: time.Now(), active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
 	f := &r.frame
+	locked := false // r.mu is held by a commit step below
 	defer func() {
 		f.active = false
 		if !r.measuring {
@@ -165,6 +169,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		}
 		// A panicking view is not committed; the next build may retry.
 		if recovered := recover(); recovered != nil {
+			if locked {
+				r.mu.Unlock() // Redraw locks r.mu
+			}
 			r.Redraw()
 			panic(recovered)
 		}
@@ -179,6 +186,10 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		f.root.children = append(f.root.children, f.layers...)
 	}
 	r.mu.Lock()
+	locked = true
+	if lockedStepHook != nil {
+		lockedStepHook()
+	}
 	// State can change while the view runs. Schedule another frame instead of
 	// overwriting that newer input with this frame's snapshot.
 	r.layoutErr = nil
@@ -193,6 +204,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		out, err := layout.Layout(input, opts)
 		if err != nil {
 			r.layoutErr = err
+			locked = false
 			r.mu.Unlock()
 			r.Redraw()
 			return false
@@ -207,6 +219,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 			out, err = layout.Layout(input, opts)
 			if err != nil {
 				r.layoutErr = err
+				locked = false
 				r.mu.Unlock()
 				r.Redraw()
 				return false
@@ -298,6 +311,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		}
 	}
 	follow := r.redraw
+	locked = false
 	r.mu.Unlock()
 	if follow {
 		select {

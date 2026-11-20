@@ -370,3 +370,23 @@ func TestHeadingLevel(t *testing.T) {
 	}()
 	Level(7)
 }
+
+// A panic while Build holds r.mu propagates instead of deadlocking, and the
+// runtime builds again afterwards.
+func TestBuildRepanicsUnderLock(t *testing.T) {
+	r := newRuntime()
+	view := func(f *Frame) { f.Root().Text("x") }
+	lockedStepHook = func() { panic("boom") }
+	func() {
+		defer func() {
+			lockedStepHook = nil
+			if recover() != "boom" {
+				t.Error("panic not propagated")
+			}
+		}()
+		r.Build(view)
+	}()
+	if !r.Build(view) {
+		t.Fatal("build after panic failed")
+	}
+}
