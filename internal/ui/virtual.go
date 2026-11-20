@@ -356,8 +356,8 @@ func (r Rows) inert(i int) Node {
 // Page keys (the lead scrolls into view), Space, Ctrl+A and Enter or a
 // double click (Activated). A nil sel selects nothing, but a double click
 // still reports Activated. sel is clamped to count every build. Lists taller
-// than 1<<23 logical pixels scroll proportionally, so one wheel step covers
-// more rows. Give the list a bounded height: debug builds report a viewport
+// than 1<<23 logical pixels are capped: the first rows scroll exactly, then
+// the rest with a steeper slope, so one wheel step covers more rows. Give the list a bounded height: debug builds report a viewport
 // that builds more than 2000 rows in one frame. Invalid rowHeight (≤ 0, NaN, Inf) or count < 0 give an inert
 // empty list.
 func (n Node) VirtualList(count int, rowHeight float64, sel *IndexSelection, options ...ContainerOption) Rows {
