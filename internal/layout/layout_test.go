@@ -679,6 +679,26 @@ func TestFlexStretchRespectsItemCross(t *testing.T) {
 	}
 }
 
+// A single-line row with a definite height sizes its line to that height:
+// stretched content taller than the row is not grown past it.
+func TestFlexSingleLineDefiniteCross(t *testing.T) {
+	for _, tc := range []struct {
+		align css.Keyword
+		want  float64
+	}{{css.KeywordStretch, 20}, {css.KeywordFlexStart, 21.8}} {
+		item := node("item", Text, css.Style{Display: css.KeywordBlock})
+		item.Measure = func(float64) (Size, []text.Line, error) { return Size{W: 30, H: 21.8}, nil, nil }
+		row := node("row", Row, css.Style{Display: css.KeywordFlex, AlignItems: tc.align, Height: px(20)}, item)
+		out, err := Layout(row, Options{Width: 200, Height: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := out.Tree.Children[0].Border.H; got != tc.want {
+			t.Errorf("align %v: item height %v, want %v", tc.align, got, tc.want)
+		}
+	}
+}
+
 func TestRadiusOnlyBorderEmitsNoCommand(t *testing.T) {
 	r := css.Length{Value: 4, Unit: "px"}
 	box := node("b", Box, css.Style{Display: css.KeywordBlock, Width: px(20), Height: px(10), BorderRadius: css.Radii{TopLeft: r, TopRight: r, BottomRight: r, BottomLeft: r}})

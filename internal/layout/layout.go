@@ -1189,7 +1189,7 @@ func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int
 			lineCross = math.Max(lineCross, it.cross+it.marginCross)
 		}
 		if len(ends) == 1 && crossSize > 0 && (!row || definiteH) {
-			lineCross = math.Max(lineCross, crossSize)
+			lineCross = crossSize
 		}
 		resolveFlex(line, mainSize-gap*float64(len(line)-1))
 		occupied := gap * float64(len(line)-1)
