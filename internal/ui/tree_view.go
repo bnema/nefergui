@@ -1,0 +1,112 @@
+package ui
+
+import "fmt"
+
+// TreeEvent reports what happened to a Tree this frame.
+type TreeEvent struct{ ListEvent }
+
+// BranchEvent reports what happened to a TreeBranch this frame.
+type BranchEvent struct{ toggled bool }
+
+// Toggled reports that the user asked to expand or collapse the branch. The
+// application flips its expanded state.
+func (e BranchEvent) Toggled() bool { return e.toggled }
+
+// treeOf returns the tree owning e, a tree, treeitem or treegroup, or nil.
+func treeOf(e *element) *element {
+	for p := e; p != nil; p = p.parent {
+		switch p.typ {
+		case "tree":
+			return p
+		case "treeitem", "treegroup":
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+// Tree adds a focusable tree whose TreeItem and TreeBranch descendants
+// select into sel with the List gestures, in depth-first visible order. A nil
+// sel selects nothing, but Activated still reports.
+func (n Node) Tree(sel *Selection, options ...ContainerOption) (Node, TreeEvent) {
+	box := childOf(n, "tree", "tree", options)
+	if !box.valid() {
+		return box, TreeEvent{}
+	}
+	box.element.listSel = sel
+	return box, TreeEvent{box.selectEvents(sel)}
+}
+
+// TreeItem adds a leaf of a Tree or a branch group, keyed by value and
+// labelled label. Outside a Tree it is inert.
+func (n Node) TreeItem(label, value string, options ...ItemOption) {
+	n.treeNode(label, value, false, false, options)
+}
+
+// TreeBranch adds a branch keyed by value with a chevron that reports
+// Toggled. When expanded it returns the group to add children to; when
+// collapsed the children are not shown and it returns a detached group that
+// keeps calls harmless (skip building them: `if expanded`).
+func (n Node) TreeBranch(label, value string, expanded bool, options ...ItemOption) (Node, BranchEvent) {
+	return n.treeNode(label, value, true, expanded, options)
+}
+
+func (n Node) treeNode(label, value string, branch, expanded bool, options []ItemOption) (Node, BranchEvent) {
+	if !n.check() {
+		return Node{}, BranchEvent{}
+	}
+	item := childPreset[ItemOption](n, "treeitem", "treeitem", value, true, "", nil)
+	row := childOf(item, "treerow", "", options)
+	row.element.value = value
+	tree := treeOf(n.element)
+	if tree == nil {
+		if debugDiagnostics && !n.inert() {
+			n.frame.diagnostics = append(n.frame.diagnostics, fmt.Sprintf("tree item %q outside a Tree is inert", value))
+		}
+	} else if sel := tree.listSel; sel != nil {
+		row.element.checked = sel.Has(value)
+	}
+	var ev BranchEvent
+	if branch {
+		toggle := row.child("treetoggle", "", nil)
+		toggle.element.expanded = expanded
+		for _, in := range toggle.element.events {
+			if in.Kind == "activate" {
+				ev.toggled = true
+			}
+		}
+		for _, in := range item.element.events {
+			if in.Kind == "select" && in.Op == opToggleBranch {
+				ev.toggled = true
+			}
+		}
+	}
+	row.Text(label)
+	if !branch {
+		return Node{}, ev
+	}
+	if !expanded {
+		return n.detachedGroup(), ev
+	}
+	return item.child("treegroup", "group", nil), ev
+}
+
+// inert reports whether n sits in a detached subtree.
+func (n Node) inert() bool {
+	for p := n.element; p != nil; p = p.parent {
+		if p.identity != nil && p.identity.typ == "inert" {
+			return true
+		}
+	}
+	return false
+}
+
+// detachedGroup returns a treegroup that is never laid out or routed to.
+func (n Node) detachedGroup() Node {
+	f := n.frame
+	e := f.arena.newElement()
+	e.typ = "treegroup"
+	e.identity = &identity{typ: "inert", path: "inert"}
+	return Node{f, e, f.generation}
+}

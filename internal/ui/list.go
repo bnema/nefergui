@@ -42,6 +42,9 @@ func selectContainer(e *element) *element {
 	if e.typ == "listitem" && e.parent.typ == "list" {
 		return e.parent
 	}
+	if e.typ == "treerow" {
+		return treeOf(e.parent)
+	}
 	if p := e.parent; e.typ == "vlrow" && p.typ == "vlcontent" && p.parent != nil && p.parent.typ == "virtuallist" {
 		return p.parent
 	}
@@ -71,6 +74,12 @@ func (n Node) List(sel *Selection, options ...ContainerOption) (Node, ListEvent)
 		return box, ListEvent{}
 	}
 	box.element.listSel = sel
+	return box, box.selectEvents(sel)
+}
+
+// selectEvents applies the "select" and "select-key" events of a value
+// selection container (List, Tree) to sel.
+func (box Node) selectEvents(sel *Selection) ListEvent {
 	var ev ListEvent
 	var rev uint64
 	if sel != nil {
@@ -113,7 +122,7 @@ func (n Node) List(sel *Selection, options ...ContainerOption) (Node, ListEvent)
 		}
 	}
 	ev.changed = sel != nil && sel.rev != rev
-	return box, ev
+	return ev
 }
 
 func (n Node) applySelect(sel *Selection, in inputEvent) {
@@ -147,19 +156,30 @@ func (n Node) applySelect(sel *Selection, in inputEvent) {
 	}
 }
 
-// listOrder returns the values of the list's committed items that are laid
-// out and enabled, in order.
+// listOrder returns the values of the container's committed items that are
+// laid out and enabled, in visible order: the listitem children of a list,
+// or the depth-first treerows of a tree.
 func (n Node) listOrder() []string {
 	prev := n.element.prev
 	if prev == nil {
 		return nil
 	}
+	tree := n.frame.layout.Tree
 	order := make([]string, 0, len(prev.children))
-	for _, c := range prev.children {
-		if c.typ == "listitem" && !c.disabled && resultByID(n.frame.layout.Tree, idKey(c.identity)) != nil {
-			order = append(order, c.value)
+	var visit func(e *element)
+	visit = func(e *element) {
+		for _, c := range e.children {
+			switch {
+			case c.typ == "listitem" && prev.typ == "list", c.typ == "treerow" && prev.typ == "tree":
+				if !c.disabled && resultByID(tree, idKey(c.identity)) != nil {
+					order = append(order, c.value)
+				}
+			case prev.typ == "tree" && (c.typ == "treeitem" || c.typ == "treegroup"):
+				visit(c)
+			}
 		}
 	}
+	visit(prev)
 	return order
 }
 

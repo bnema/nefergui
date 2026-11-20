@@ -207,7 +207,7 @@ func focusable(e *element) bool {
 	switch e.typ {
 	case "pressable":
 		return e.focusable
-	case "select", "menubutton", "splitter", "list", "virtuallist":
+	case "select", "menubutton", "splitter", "list", "virtuallist", "tree":
 		return true
 	case "button", "checkbox", "input", "radio", "slider", "textarea", "switch", "tab":
 		return true
@@ -481,6 +481,10 @@ func (r *runtime) route(in platformInput) {
 				focusTarget := target
 				if c := selectContainer(target); c != nil {
 					focusTarget = c // a press on an item focuses its container
+				} else if target != nil && target.typ == "treetoggle" && target.parent != nil {
+					if c := treeOf(target.parent.parent); c != nil {
+						focusTarget = c // a chevron press focuses its tree
+					}
 				}
 				if in.Button == pointerPrimary && !inMenu(hit) && (target == nil || target.typ != "stepper") && r.setFocus(focusTarget, false) {
 					changed = true

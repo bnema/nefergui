@@ -20,6 +20,12 @@ func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 		if e == nil {
 			return
 		}
+		if e.typ == "treetoggle" && e.computed != nil {
+			id := idKey(e.identity)
+			if n := resultByID(out.Tree, id); n != nil {
+				insertOwnCommands(out, id, chevronCommands(e, n, e.computed.Style))
+			}
+		}
 		if (e.typ == "checkbox" || e.typ == "radio" || e.typ == "slider" || e.typ == "switch" || e.typ == "progress") && e.computed != nil {
 			id := idKey(e.identity)
 			if n := resultByID(out.Tree, id); n != nil {
@@ -41,6 +47,35 @@ func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 		}
 	}
 	visit(root)
+}
+
+// chevronCommands paints the disclosure triangle of a tree branch, centered
+// in the content box: pointing right when collapsed, down when expanded. The
+// renderer paints rectangles, so the triangle is stacked one-pixel strips.
+func chevronCommands(e *element, n *layout.Result, s *css.Style) []layout.Command {
+	size := math.Floor(math.Min(n.Content.W, n.Content.H) / 2)
+	if size < 2 {
+		return nil
+	}
+	half := math.Floor(size / 2)
+	cx := n.Content.X + math.Floor((n.Content.W-size)/2)
+	cy := n.Content.Y + math.Floor((n.Content.H-size)/2)
+	base := layout.Command{ID: n.ID, Op: "rect", Color: s.Color, Opacity: math.Min(1, math.Max(0, s.Opacity))}
+	commands := make([]layout.Command, 0, int(half)+1)
+	for k := 0.0; k <= half; k++ {
+		cmd := base
+		length := size - 2*k
+		if length <= 0 {
+			break
+		}
+		if e.expanded { // rows shrinking downwards
+			cmd.Rect = layout.Rect{X: cx + k, Y: cy + half/2 + k, W: length, H: 1}
+		} else { // columns shrinking rightwards
+			cmd.Rect = layout.Rect{X: cx + half/2 + k, Y: cy + k, W: 1, H: length}
+		}
+		commands = append(commands, cmd)
+	}
+	return commands
 }
 
 // indicatorCommands returns the paint for one control. The indicator is one

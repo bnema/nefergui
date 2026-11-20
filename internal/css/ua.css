@@ -69,6 +69,15 @@ listitem:checked { background: #d7e6f8; }
 listitem:disabled { opacity: 0.5; }
 virtuallist { display: block; overflow-y: auto; }
 virtuallist:focus-visible { outline: 2px solid #3584e4; }
+tree { display: flex; flex-direction: column; }
+tree:focus-visible { outline: 2px solid #3584e4; }
+treeitem { display: flex; flex-direction: column; flex-shrink: 0; }
+treerow { display: flex; flex-direction: row; align-items: center; flex-shrink: 0; padding: 2px 8px 2px 4px; cursor: default; }
+treerow:hover { background: #eef3fa; }
+treerow:checked { background: #d7e6f8; }
+treerow:disabled { opacity: 0.5; }
+treetoggle { display: block; flex-shrink: 0; width: 16px; height: 16px; margin-right: 4px; }
+treegroup { display: flex; flex-direction: column; padding-left: 16px; }
 vlcontent { display: flex; flex-direction: column; }
 vlspacer { display: block; flex-shrink: 0; }
 vlrow { display: block; flex-shrink: 0; padding: 0 8px; cursor: default; }

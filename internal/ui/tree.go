@@ -105,6 +105,7 @@ type element struct {
 	hasRect       bool
 	value         string     // listitem value
 	index         int        // vlrow data index
+	expanded      bool       // treetoggle: the branch is expanded
 	listSel       *Selection // list: the app selection, read by its items
 	// fixedW and fixedH, when hasFixedW or hasFixedH is set, are border-box
 	// sizes set by a component; see layout.Node.FixedW.
