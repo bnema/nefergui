@@ -155,6 +155,12 @@ type Node struct {
 	HasAnchor bool
 	// NoHit excludes the node and its subtree from hit testing.
 	NoHit bool
+	// FixedW and FixedH, when HasFixedW or HasFixedH is set, are border-box
+	// sizes set from code. A fixed axis replaces the authored size and
+	// min/max, takes no flex grow or shrink and is never stretched. NaN or
+	// negative values are 0.
+	FixedW, FixedH       float64
+	HasFixedW, HasFixedH bool
 }
 
 // Result is a detached layout snapshot. Style is deliberately not retained.
@@ -589,6 +595,12 @@ func (c context) intrinsicDepth(n *Node, w float64, depth int) (Size, []text.Lin
 		}
 		cw = boxBound(cw, cs.MinWidth, cs.MaxWidth, w, inW, cs.BoxSizing == css.KeywordBorderBox)
 		ch = boxBound(ch, cs.MinHeight, cs.MaxHeight, 0, inH, cs.BoxSizing == css.KeywordBorderBox)
+		if child.HasFixedW {
+			cw = safe(child.FixedW)
+		}
+		if child.HasFixedH {
+			ch = safe(child.FixedH)
+		}
 		// Natural measurement is an unwrapped envelope; actual placement
 		// distributes flex-basis and wraps against the definite container size.
 		margin := edges(cs.Margin, w)
@@ -654,6 +666,8 @@ func (c context) place(n *Node, x, y, availableW, availableH float64, forcedW, f
 	// Forced flex lengths are border-box; authored dimensions and constraints use box-sizing.
 	if forcedW != nil {
 		w, explicitW = *forcedW, true
+	} else if n.HasFixedW {
+		w, explicitW = safe(n.FixedW), true
 	} else if explicitW {
 		w = bounded(w, s.MinWidth, s.MaxWidth, availableW)
 		if !borderBox {
@@ -662,6 +676,8 @@ func (c context) place(n *Node, x, y, availableW, availableH float64, forcedW, f
 	}
 	if forcedH != nil {
 		h, explicitH = *forcedH, true
+	} else if n.HasFixedH {
+		h, explicitH = safe(n.FixedH), true
 	} else if explicitH {
 		h = bounded(h, s.MinHeight, s.MaxHeight, availableH)
 		if !borderBox {
@@ -1130,6 +1146,19 @@ func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int
 		it.minCross, it.maxCross, it.inCross, it.borderBox = minCross, maxCross, inCross, st.BoxSizing == css.KeywordBorderBox
 		it.min, it.max = flexBounds(st, row, mainSize, inMain)
 		it.cross = boxBound(it.cross, minCross, maxCross, crossSize, inCross, st.BoxSizing == css.KeywordBorderBox)
+		fixedMain, hasMain, fixedCross, hasCross := ch.FixedW, ch.HasFixedW, ch.FixedH, ch.HasFixedH
+		if !row {
+			fixedMain, hasMain, fixedCross, hasCross = fixedCross, hasCross, fixedMain, hasMain
+		}
+		if hasMain {
+			it.base = safe(fixedMain)
+			it.min, it.max = it.base, it.base
+			it.grow, it.shrink = 0, 0
+		}
+		if hasCross {
+			it.cross = safe(fixedCross)
+			it.autoCross = false
+		}
 		items = append(items, it)
 	}
 	// Each line is a run of consecutive items; ends holds each line's end index.
