@@ -76,6 +76,7 @@ type element struct {
 	inline        *css.Declarations
 	computed      *css.Computed
 	parent        *element
+	indexHint     int // prev position minus position of the last reused indexed child
 	children      []*element
 	prev          *element        // previous-frame counterpart while building; its identity is reused
 	usedKeys      map[string]bool // debug builds only
@@ -310,11 +311,19 @@ func (n Node) reuseIndexed(index int) (*identity, *element) {
 		old := e.identity
 		return old != nil && old.indexed && !old.layer && old.position == index && old.parent == n.element.identity
 	}
-	if position := len(n.element.children); position < len(p.children) && match(p.children[position]) {
+	// After a range shift every row moves by the same offset: try the last
+	// match's offset, then the same position, before scanning.
+	position := len(n.element.children)
+	if at := position + n.element.indexHint; at >= 0 && at < len(p.children) && match(p.children[at]) {
+		return p.children[at].identity, p.children[at]
+	}
+	if position < len(p.children) && match(p.children[position]) {
+		n.element.indexHint = 0
 		return p.children[position].identity, p.children[position]
 	}
-	for _, e := range p.children {
+	for at, e := range p.children {
 		if match(e) {
+			n.element.indexHint = at - position
 			return e.identity, e
 		}
 	}

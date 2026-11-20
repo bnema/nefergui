@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -113,5 +114,22 @@ func TestIndexedSteadyFrameAllocations(t *testing.T) {
 	}
 	if plain, indexed := measure(false), measure(true); indexed > plain {
 		t.Fatalf("indexed added allocations: %v vs %v", indexed, plain)
+	}
+}
+
+// BenchmarkIndexedShift rebuilds 2000 indexed rows whose range shifts by
+// shift rows every frame, alternating back and forth.
+func BenchmarkIndexedShift(b *testing.B) {
+	for _, shift := range []int{1, 50} {
+		b.Run(strconv.Itoa(shift), func(b *testing.B) {
+			h := &indexedHarness{r: newRuntime(), rows: 2000}
+			h.build()
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				h.start = shift * (i % 2)
+				h.build()
+			}
+		})
 	}
 }
