@@ -238,6 +238,18 @@ type Arena struct {
 	shadows   slab[css.Shadow]
 	runs      slab[Run]
 	glyphs    slab[Glyph]
+	// intrinsic memoizes container measurements for one Layout call.
+	intrinsic map[intrinsicKey]intrinsicMemo
+}
+
+type intrinsicKey struct {
+	n *Node
+	w float64
+}
+
+type intrinsicMemo struct {
+	size  Size
+	depth int
 }
 
 // Keep makes display, the Output.Display of the arena's last Layout after the
@@ -439,6 +451,10 @@ func newContext(options Options) context {
 	arena.children.reset(arena.children.need)
 	arena.flexItems.reset(arena.flexItems.need)
 	arena.flexEnds.reset(arena.flexEnds.need)
+	if arena.intrinsic == nil {
+		arena.intrinsic = make(map[intrinsicKey]intrinsicMemo)
+	}
+	clear(arena.intrinsic)
 	return context{options: options, arena: arena}
 }
 
@@ -554,6 +570,21 @@ func (c context) intrinsicDepth(n *Node, w float64, depth int) (Size, []text.Lin
 	}
 	// Containers contribute their children to auto flex sizing. Measuring them
 	// as zero compresses nested columns and makes empty editors collapse.
+	// Nested flex containers measure the same subtree at each level: reuse a
+	// result measured at no smaller depth, so the depth limit still holds.
+	key := intrinsicKey{n, w}
+	if m, ok := c.arena.intrinsic[key]; ok && depth <= m.depth {
+		return m.size, nil, nil
+	}
+	size, err := c.measureChildren(n, st, w, depth)
+	if err != nil {
+		return Size{}, nil, err
+	}
+	c.arena.intrinsic[key] = intrinsicMemo{size, depth}
+	return size, nil, nil
+}
+
+func (c context) measureChildren(n *Node, st css.Style, w float64, depth int) (Size, error) {
 	row := st.Display == css.KeywordFlex && st.FlexDirection != css.KeywordColumn
 	gap := positive(st.RowGap, w)
 	if row {
@@ -575,7 +606,7 @@ func (c context) intrinsicDepth(n *Node, w float64, depth int) (Size, []text.Lin
 		inW, inH := flexInsets(cs, w)
 		measured, _, err := c.intrinsicDepth(child, safe(w-inW), depth+1)
 		if err != nil {
-			return Size{}, nil, err
+			return Size{}, err
 		}
 		cw, ch := measured.W+inW, measured.H+inH
 		if value, ok := length(cs.Width, w); ok && cs.Width.Unit != "%" {
@@ -624,7 +655,7 @@ func (c context) intrinsicDepth(n *Node, w float64, depth int) (Size, []text.Lin
 		}
 		count++
 	}
-	return size, nil, nil
+	return size, nil
 }
 func (c context) place(n *Node, x, y, availableW, availableH float64, forcedW, forcedH *float64, depth int) (*Result, error) {
 	if depth > 256 {
@@ -733,8 +764,8 @@ func (c context) place(n *Node, x, y, availableW, availableH float64, forcedW, f
 	if flex {
 		// An auto-height flex container needs its children's natural height
 		// before distributing space. Otherwise every child is shrunk into zero.
-		// This repeats subtree measurement for nested auto-height containers;
-		// a node/width map cache cost more time and memory in our benchmarks.
+		// Nested auto-height containers measure the same subtrees; the arena
+		// memoizes container results per node and width for this Layout call.
 		if !explicitH {
 			natural, _, measureErr := c.intrinsicDepth(n, contentW, 1)
 			if measureErr != nil {
