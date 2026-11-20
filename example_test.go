@@ -54,3 +54,58 @@ func ExampleRenderer() {
 	// Then sleep until a Wayland event, <-r.Wake(), or a short timer when
 	// r.Pending() reports a frame waiting for the GPU.
 }
+
+// Example_dataDisplay shows the data display controls in one view: a split
+// pane, a selectable list, a tree, a virtual list and a sortable table. It
+// is compiled but not run by go test.
+func Example_dataDisplay() {
+	type model struct {
+		sidebar  float64
+		files    nefergui.Selection
+		nodes    nefergui.Selection
+		open     bool
+		lines    nefergui.IndexSelection
+		columns  []nefergui.TableColumn
+		sort     nefergui.TableSort
+		rows     nefergui.IndexSelection
+		rowNames []string
+	}
+	view := func(f *nefergui.Frame, m *model) {
+		left, right, _ := f.Root().SplitPane(nefergui.Horizontal, &m.sidebar, 120, 400)
+
+		list, _ := left.List(&m.files)
+		list.ListItem("a.txt").Text("a.txt")
+
+		tree, _ := left.Tree(&m.nodes)
+		group, branch := tree.TreeBranch("src", "src", m.open)
+		if branch.Toggled() {
+			m.open = !m.open
+		}
+		if m.open {
+			group.TreeItem("main.go", "src/main.go")
+		}
+
+		var lines nefergui.Rows = right.VirtualList(1_000_000, 20, &m.lines)
+		for i := lines.First(); i < lines.Last(); i++ {
+			lines.Row(i).Text(fmt.Sprint("line ", i))
+		}
+
+		var t nefergui.Table = right.Table(m.columns, &m.sort, len(m.rowNames), 24, &m.rows)
+		if t.SortChanged() {
+			// Re-sort m.rowNames by m.sort; indexes are not remapped.
+			m.rows.Clear()
+		}
+		for i := t.First(); i < t.Last(); i++ {
+			var row nefergui.TableRow = t.Row(i)
+			row.Cell().Text(m.rowNames[i])
+		}
+	}
+	m := &model{sidebar: 200, files: nefergui.Selection{Multiple: true}, sort: nefergui.TableSort{Column: -1},
+		columns: []nefergui.TableColumn{{Title: "Name", Width: 200, Sortable: true}}}
+	_ = view
+	_ = m
+	_ = nefergui.Vertical
+	var _ nefergui.ListEvent
+	var _ nefergui.TreeEvent
+	var _ nefergui.BranchEvent
+}

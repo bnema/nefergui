@@ -1,6 +1,6 @@
 # Controls
 
-Import `bnema.dev/nefergui`. Public `Frame`, `Node` and event types alias their implementation types, so `go doc` does not list their methods at the root. Inspect signatures with `go doc bnema.dev/nefergui/internal/ui.Node` (or `.Frame`, `.ButtonEvent`, `.EditEvent`, `.ChangeEvent`, `.AlertEvent`). Applications still use the public package; do not import `internal/ui`.
+Import `bnema.dev/nefergui`. Public `Frame`, `Node` and event types alias their implementation types, so `go doc` does not list their methods at the root. Inspect signatures with `go doc bnema.dev/nefergui/internal/ui.Node` (or `.Frame`, `.ButtonEvent`, `.EditEvent`, `.ChangeEvent`, `.AlertEvent`, `.Selection`, `.IndexSelection`, `.Rows`, `.Table`). Applications still use the public package; do not import `internal/ui`.
 
 `ButtonEvent.Activated()` reports activation; `EditEvent.Changed()` and `.Submitted()` report edits and submission; `ChangeEvent.Changed()` reports value changes. These snapshots can be queried repeatedly without consuming an event.
 
@@ -10,7 +10,7 @@ Import `bnema.dev/nefergui`. Public `Frame`, `Node` and event types alias their 
 
 Checkbox and radio paint a one-em indicator, centered vertically, in their left padding (UA `padding-left: 1.5em`). Unchecked, it is an outline in `color` at 45% alpha. Checked, it is filled with `accent-color` and carries a white mark: a rounded square for checkboxes, a dot for radios. The slider paints, in its bottom padding (UA `padding-bottom: 1.25em`), a rail across the content width the pointer maps to, filled with `accent-color` up to the value, plus a round `accent-color` thumb. The indicator size follows `font-size`; `accent-color` (UA default `#3584e4`), `color`, `opacity` and `:checked` let author CSS restyle them, for example `checkbox:checked { accent-color: green }`. The painter fixes the rest: shapes and proportions, the white mark and the 45% outline alpha. Indicators stay visible when the control clips its content. The indicator always sits at the left, including for RTL labels. A slider with no bottom padding paints no track; checkbox and radio indicators still paint at the left edge, so keep their left padding. Disabled checkboxes, radios and sliders are dimmed by UA `opacity: 0.5`.
 
-The pointer cursor follows the CSS `cursor` of the hovered element (`pointer`, `text`, `not-allowed`; `auto` and `default` use the default arrow). While a primary button is held, the pressed element keeps its cursor. The UA sheet sets `pointer` on buttons, checkboxes, radios, switches, tabs, steppers and sliders, `text` on inputs and textareas, and `not-allowed` on disabled controls. `Renderer` reports the shape in `Output.Cursor`; the application applies it, for example through `wp_cursor_shape_manager_v1`. `Placeholder` paints dimmed text (half opacity) in an empty `Input` or `Textarea` until a value or preedit exists; it never enters the bound value. The `label` argument of `Input` and `Textarea` is not painted; place a visible label with `Text`.
+The pointer cursor follows the CSS `cursor` of the hovered element (`pointer`, `text`, `not-allowed`, `col-resize`, `row-resize`; `auto` and `default` use the default arrow). While a primary button is held, the pressed element keeps its cursor. The UA sheet sets `pointer` on buttons, checkboxes, radios, switches, tabs, steppers and sliders, `text` on inputs and textareas, `not-allowed` on disabled controls, `col-resize`/`row-resize` on splitters and table column resizers. `Renderer` reports the shape in `Output.Cursor`; the application applies it, for example through `wp_cursor_shape_manager_v1`. `Placeholder` paints dimmed text (half opacity) in an empty `Input` or `Textarea` until a value or preedit exists; it never enters the bound value. The `label` argument of `Input` and `Textarea` is not painted; place a visible label with `Text`.
 
 `Checkbox` toggles `*bool`; `Radio(label, option, *string, ...)` selects an option in a string-valued group; `Slider(label, *float64, min, max, step, ...)` changes its pointer-backed value on arrow, Home/End and PageUp/Down keys. These controls never retain the model pointer. `Disabled(true)` blocks interaction. `Input` and `Textarea` bind `*string`; `Password(true)` masks the displayed string per Unicode grapheme and blocks copy/cut, but not paste. The editor stores cursor and anchor in UTF-8 byte offsets at extended-grapheme boundaries. Left/Right and selections are **logical**, not visual. Primary pointer press places the caret at the nearest shaped grapheme boundary, Shift+press extends from the existing anchor, and captured dragging extends even outside the control. A second press on the same control within 500 ms and 4 logical pixels selects exactly the word-iterator segment under that boundary; at a boundary the segment to the right wins, including whitespace or punctuation segments. An unrelated press resets this sequence. Pointer hit testing requires a measured text layout. Textarea Up/Down traverse wrapped visual lines at a retained preferred x; horizontal movement and edits reset it. The per-identity editor viewport scrolls vertically in Textarea and horizontally in unwrapped Input to keep the caret visible, clamping at the measured extent. Focused editors emit visual cluster highlight rectangles and a one-pixel caret inside the editor clip. At LTR/RTL run boundaries and soft wraps, caret painting, scrolling and preedit positioning use the preceding character's trailing edge. Up/Down navigation treats a shared soft-wrap offset as belonging to the following line. Password geometry maps offsets by grapheme, like the displayed mask.
 
@@ -136,3 +136,101 @@ if d, ok := f.Dialog(&m.about); ok {
 ## Tooltip
 
 `Tooltip(text)` belongs to every option family. The text shows below the element after the pointer rests on it, or on a descendant, for 500 ms. A press hides it until the pointer leaves. The tooltip never takes input. Like submenus, the delay needs a loop that honours `Renderer.Deadline`.
+
+## Split pane
+
+`SplitPane(orientation, &size, min, max, ...)` returns two panes separated by a splitter. `Horizontal` places them side by side, `Vertical` stacks them. `size` is the first pane's border-box size along the main axis, in logical pixels; the second pane takes the rest. The returned `ChangeEvent` reports a change of `size`.
+
+- `size` is clamped to `[min, max]` and to the container size minus the splitter. Invalid bounds (NaN, negative, `max < min`) mean 0 and no maximum.
+- Dragging the splitter moves it. On the focused splitter, Left/Up and Right/Down step 10 px (Shift: 50 px); Home and End jump to `min` and `max`.
+- The splitter is a Tab stop with `cursor: col-resize` (horizontal) or `row-resize` (vertical).
+- A nil `size` gives two even halves and an inert splitter.
+
+## Selection
+
+`List`, `Tree`, `VirtualList` and `Table` share one selection model. The application owns the selection: a `Selection` holds string values (List, Tree), an `IndexSelection` holds row indexes as ranges (VirtualList, Table). The zero value is an empty single selection; set `Multiple: true` for multi-selection. Both track an *anchor* (where a range starts) and a *lead* (the keyboard position). Reads (`Has`, `Len`, `Lead`, `All`/`Ranges`) never allocate. The app may also call `Set`, `Toggle`, `Clear` and, on an `IndexSelection`, `SelectAll(count)`.
+
+The container is one Tab stop; its items are not focusable. A press on an item focuses the container. Interactive controls inside an item (a `Checkbox`, a `Button`) keep their own events and do not select. Disabled items are skipped. "Visible order" is the order of the items that are laid out.
+
+| Gesture | Single mode | Multiple mode |
+|---|---|---|
+| Click | select the item | select only the item |
+| Ctrl+click | select the item | toggle the item |
+| Shift+click | select the item | select the range from the anchor to the item (no anchor: select the item) |
+| Up / Down | select the previous / next item | same |
+| Home / End | select the first / last item | same |
+| PageUp / PageDown | move by the rows that fit the viewport (at least 1) | same |
+| Shift + a move key | like the plain key | select the range from the anchor to the target |
+| Ctrl + a move key | like the plain key | move the lead only |
+| Space | select the lead | same |
+| Ctrl+Space | select the lead | toggle the lead |
+| Ctrl+A | nothing | select every item |
+| Enter, double click | `Activated` | same |
+
+Without a lead, Down and Home go to the first item, Up and End to the last. A key move scrolls the lead into view. `Changed()` reports a change of the selection; `Activated()` returns the activated item. A nil selection selects nothing, but `Activated` still reports.
+
+## List
+
+`List(&sel, ...)` returns a list box and a `ListEvent`. `ListItem(value, ...)` adds an item keyed by `value`, with arbitrary content, and matches `:checked` while selected. A `ListItem` must be a direct child of a `List`; elsewhere it is inert (a diagnostic in debug builds).
+
+```go
+list, ev := root.List(&m.files)
+for _, f := range m.names {
+	list.ListItem(f).Text(f)
+}
+if v, ok := ev.Activated(); ok { open(v) }
+```
+
+## Virtual list
+
+`VirtualList(count, rowHeight, &sel, ...)` is a scrolling list box of `count` rows of `rowHeight` logical pixels with an `IndexSelection`. It builds only the rows near its viewport, two extra rows on each side. The returned `Rows` is valid for the current frame only:
+
+```go
+rows := root.VirtualList(len(m.lines), 20, &m.sel, nf.Inline("height: 300px"))
+for i := rows.First(); i < rows.Last(); i++ {
+	rows.Row(i).Text(m.lines[i])
+}
+```
+
+- Add rows in ascending order within `[First, Last)`; a row outside the range is inert. Rows are identified by index.
+- Rows outside the range are not built, so their widget state (focus, caret, undo history) is dropped. Keep values in the app model.
+- The selection is clamped to `count` every frame. Ctrl+A stays one range, even for millions of rows.
+- When the viewport needs rows that were not built (a resize), the runtime builds one follow-up frame.
+- Content taller than 1<<23 logical pixels scrolls proportionally, so one wheel step covers more rows.
+- Invalid `rowHeight` (≤ 0, NaN, Inf) or `count < 0` give an empty, inert list.
+
+## Tree
+
+`Tree(&sel, ...)` returns a tree and a `TreeEvent`. `TreeItem(label, value, ...)` adds a leaf; `TreeBranch(label, value, expanded, ...)` adds a branch with a chevron and returns its child group and a `BranchEvent`. Items are keyed by `value` and may sit under a `Tree` or a branch group; elsewhere they are inert. Selection follows depth-first visible order, across levels.
+
+```go
+tree, _ := root.Tree(&m.sel)
+group, ev := tree.TreeBranch("src", "src", m.open["src"])
+if ev.Toggled() { m.open["src"] = !m.open["src"] }
+if m.open["src"] {
+	group.TreeItem("main.go", "src/main.go")
+}
+```
+
+- `Toggled()` reports a chevron click or a key; the app flips its own expanded state.
+- A collapsed branch returns a detached group, so skip building its children.
+- Right expands a collapsed branch, or selects the first child of an expanded one. Left collapses an expanded branch, or selects the parent row. Shift and Ctrl do the same.
+- The chevron points right when collapsed and down when expanded, in `color`. `treegroup` indents children by 16 px.
+
+## Table
+
+`Table(columns, &sort, count, rowHeight, &sel, ...)` adds a header row and a virtual body of `count` rows. The body works like `VirtualList`: same range, keys, selection and follow-up frame. The returned `Table` is valid for the current frame only; `Row(i)` returns a `TableRow`, and `Cell(...)` adds its next cell.
+
+```go
+t := root.Table(m.cols, &m.sort, len(m.files), 24, &m.sel)
+if t.SortChanged() { sortFiles(m.files, m.sort) }
+for i := t.First(); i < t.Last(); i++ {
+	row := t.Row(i)
+	row.Cell().Text(m.files[i].Name)
+	row.Cell().Text(m.files[i].Size)
+}
+```
+
+- **Widths**: `TableColumn.Width` is at least `MinWidth`; `MinWidth ≤ 0` means 40. The last column fills the rest of the table. Header and cell widths always match. Cells past the last column are inert. There is no horizontal scrolling: overflow is clipped.
+- **Sort**: a `Sortable` header is a Tab stop. A click, or Enter/Space while focused, sorts by that column: the same column flips `Descending`, another column sets `Column` and sorts ascending. `SortChanged()` reports it and the app sorts its data. The `IndexSelection` is not remapped: clear or remap it if needed. A ▲ or ▼ indicator in `color` shows the sorted column. `TableSort.Column` −1 is unsorted; a nil `sort` makes headers inert.
+- **Resize**: dragging the resizer at a header's right edge changes `Width`, never below `MinWidth`. `Resized()` reports a change. A resizer press never sorts and leaves focus where it was. The last column has no resizer.

@@ -28,11 +28,13 @@ type Frame = ui.Frame
 
 // Node is an ephemeral handle into the current frame. Do not retain it between
 // frames. Container methods (Box, Row, Column, Stack, Scroll, Header, Nav,
-// Main, Section, Aside, Footer, Element, Pressable, Tabs, TabPanel) return
-// child nodes; Rect, Anchor and AnchorPoint position a node in a Stack or
-// Layer; control methods (Button, Checkbox, Radio, Switch, Slider, Number,
-// Select, Input, Textarea, Tab, Progress, ProgressIndeterminate, Alert, Text,
-// Heading, Image, Icon, Separator, Spacer) declare controls; MenuButton and ContextMenu
+// Main, Section, Aside, Footer, Element, Pressable, Tabs, TabPanel, SplitPane,
+// List, ListItem, Tree, TreeBranch) return child nodes; VirtualList returns
+// Rows and Table returns a Table, which build their visible rows; Rect,
+// Anchor and AnchorPoint position a node in a Stack or Layer; control methods
+// (Button, Checkbox, Radio, Switch, Slider, Number, Select, Input, Textarea,
+// Tab, Progress, ProgressIndeterminate, Alert, Text, Heading, Image, Icon,
+// Separator, Spacer, TreeItem) declare controls; MenuButton and ContextMenu
 // return a Menu while it is open. Interactive controls return event snapshots.
 // Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Node.
 type Node = ui.Node
@@ -91,6 +93,56 @@ const (
 // AlertEvent is an immutable snapshot queried with Dismissed.
 // Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.AlertEvent.
 type AlertEvent = ui.AlertEvent
+
+// Orientation is the main axis of a SplitPane: Horizontal places the panes
+// side by side, Vertical stacks them.
+type Orientation = ui.Orientation
+
+const (
+	Horizontal = ui.Horizontal
+	Vertical   = ui.Vertical
+)
+
+// Selection is an app-owned set of selected string values with an anchor and
+// a lead, used by List and Tree. The zero value is an empty single-selection;
+// set Multiple for multi-selection.
+// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Selection.
+type Selection = ui.Selection
+
+// IndexSelection is an app-owned set of selected row indexes, stored as
+// ranges, used by VirtualList and Table. The zero value is an empty
+// single-selection; set Multiple for multi-selection.
+// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.IndexSelection.
+type IndexSelection = ui.IndexSelection
+
+// ListEvent is an immutable snapshot queried with Changed and Activated.
+type ListEvent = ui.ListEvent
+
+// TreeEvent is an immutable snapshot queried with Changed and Activated.
+type TreeEvent = ui.TreeEvent
+
+// BranchEvent is an immutable snapshot of a TreeBranch queried with Toggled.
+type BranchEvent = ui.BranchEvent
+
+// Rows is the frame-scoped row range of a VirtualList: First, Last, Row,
+// Changed and Activated. Do not retain it between frames.
+// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Rows.
+type Rows = ui.Rows
+
+// Table is the frame-scoped handle of a Table: First, Last, Row, Changed,
+// Activated, SortChanged and Resized. Do not retain it between frames.
+// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Table.
+type Table = ui.Table
+
+// TableRow is one built Table row; Cell adds its next cell.
+type TableRow = ui.TableRow
+
+// TableColumn describes a Table column: title, width, minimum width and
+// whether its header sorts.
+type TableColumn = ui.TableColumn
+
+// TableSort is the app-owned sort state of a Table; Column −1 is unsorted.
+type TableSort = ui.TableSort
 
 // Option families are sealed: ContainerOption, ButtonOption, EditOption,
 // ValueOption, HeadingOption, PressOption, MenuOption and ItemOption accept the common CSS options (Key, ID,
