@@ -28,6 +28,18 @@ type Menu struct {
 // MenuButton adds a button that opens a menu below it. It returns the menu
 // and true while the menu is open; add items to it in the same frame.
 func (n Node) MenuButton(label string, options ...MenuOption) (Menu, bool) {
+	child, st, open, _ := n.menuTrigger("menubutton", "button", options, false)
+	if !child.valid() {
+		return Menu{}, false
+	}
+	child.Text(label)
+	return child.frame.openMenu(child.element, st, open, false)
+}
+
+// menuTrigger builds a menu trigger element and applies its Open option and
+// activations to its state. It reports whether the menu opened this frame.
+// A disabled trigger, or one forced closed, never opens.
+func (n Node) menuTrigger(typ, role string, options []MenuOption, closed bool) (Node, *widgetState, *bool, bool) {
 	var stack [8]ContainerOption
 	opts := stack[:0]
 	var open *bool
@@ -39,9 +51,9 @@ func (n Node) MenuButton(label string, options ...MenuOption) (Menu, bool) {
 			open = o.p
 		}
 	}
-	child := n.child("menubutton", "button", opts)
+	child := n.child(typ, role, opts)
 	if !child.valid() {
-		return Menu{}, false
+		return child, nil, nil, false
 	}
 	e := child.element
 	for _, o := range options {
@@ -51,8 +63,8 @@ func (n Node) MenuButton(label string, options ...MenuOption) (Menu, bool) {
 	}
 	f := child.frame
 	f.compute(e) // disabled is set by control-only options
-	child.Text(label)
 	st := f.widget(e)
+	was := st.open
 	if open != nil && *open != st.open {
 		if *open {
 			st.open = true
@@ -60,7 +72,7 @@ func (n Node) MenuButton(label string, options ...MenuOption) (Menu, bool) {
 			closeMenu(st)
 		}
 	}
-	if e.disabled {
+	if e.disabled || closed {
 		closeMenu(st)
 	} else {
 		for _, in := range e.events {
@@ -74,23 +86,129 @@ func (n Node) MenuButton(label string, options ...MenuOption) (Menu, bool) {
 			}
 		}
 	}
+	return child, st, open, st.open && !was
+}
+
+// openMenu builds the panel of a trigger whose state is open and writes the
+// result to the Open pointer.
+func (f *Frame) openMenu(trigger *element, st *widgetState, open *bool, keep bool) (Menu, bool) {
 	if !st.open {
 		writeOpen(open, false)
 		return Menu{}, false
 	}
-	m, ok := f.menuPanel(e, st, st, open, SideBelow, 2, 0)
+	m, ok := f.menuPanel(trigger, st, st, open, SideBelow, 2, 0, keep)
 	writeOpen(open, ok)
+	return m, ok
+}
+
+// Select adds a drop-down that shows *selected and lets the user pick one of
+// options. label names the control for accessibility and is not painted. A
+// value not in options shows as empty. With a nil selected or Disabled it
+// never opens.
+func (n Node) Select(label string, options []string, selected *string, opts ...MenuOption) ChangeEvent {
+	child, st, open, opened := n.menuTrigger("select", "combobox", opts, selected == nil)
+	if !child.valid() {
+		return ChangeEvent{}
+	}
+	cur := -1
+	if selected != nil {
+		for i, o := range options {
+			if o == *selected {
+				cur = i
+				break
+			}
+		}
+	}
+	value := ""
+	if cur >= 0 {
+		value = options[cur]
+	}
+	child.Text(value)
+	arrow := child.child("menuarrow", "", nil)
+	arrow.element.text = "▾"
+	if opened && cur >= 0 {
+		// Open on the current option, by pointer or keyboard.
+		st.highlight, st.scrollHighlight, st.keyOpened = cur, true, false
+	}
+	m, ok := child.frame.openMenu(child.element, st, open, false)
+	if !ok {
+		return ChangeEvent{}
+	}
+	var ev ChangeEvent
+	for i, o := range options {
+		item, _, iev, ok := m.item(o, nil)
+		if !ok {
+			break
+		}
+		item.element.checked = i == cur
+		item.frame.compute(item.element)
+		if iev.activated {
+			*selected, ev.changed = o, true
+			closeMenu(st)
+			writeOpen(open, false)
+		}
+	}
+	return ev
+}
+
+// ContextMenu attaches a menu to n, which must be a Pressable, opened by a
+// secondary press at the pointer. A new secondary press while it is open
+// reopens it at the new point. It returns the menu and true while it is open.
+func (n Node) ContextMenu(options ...MenuOption) (Menu, bool) {
+	if !n.check() {
+		return Menu{}, false
+	}
+	f, e := n.frame, n.element
+	if !pressLike(e.typ) {
+		if debugDiagnostics {
+			f.diagnostics = append(f.diagnostics, "ContextMenu used on a node that is not a Pressable")
+		}
+		return Menu{}, false
+	}
+	var open *bool
+	disabled := e.disabled
+	for _, o := range options {
+		switch o := o.(type) {
+		case OpenOption:
+			open = o.p
+		case DisabledOption:
+			disabled = o.disabled
+		}
+	}
+	st := f.widget(e)
+	if open != nil && *open != st.open {
+		if *open {
+			st.open = true
+		} else {
+			closeMenu(st)
+		}
+	}
+	reopened := false
+	if disabled {
+		closeMenu(st)
+	} else {
+		for _, in := range e.events {
+			if in.Kind == "secondary" {
+				closeMenu(st)
+				st.open, st.x, st.y, reopened = true, in.X, in.Y, true
+			}
+		}
+	}
+	m, ok := f.openMenu(e, st, open, reopened)
+	if ok {
+		m.node().AnchorPoint(st.x, st.y, SideBelow)
+	}
 	return m, ok
 }
 
 // menuPanel builds the internal layer and panel of an open menu level owned
 // by trigger. A dismissal closes the level and builds nothing.
-func (f *Frame) menuPanel(trigger *element, st, root *widgetState, open *bool, side Side, gap float64, level int) (Menu, bool) {
+func (f *Frame) menuPanel(trigger *element, st, root *widgetState, open *bool, side Side, gap float64, level int, keep bool) (Menu, bool) {
 	if st.layerKey == "" {
 		st.layerKey = idKey(trigger.identity)
 	}
 	layer, ev := f.internalLayer(layerMenu, st.layerKey, trigger)
-	if ev.Dismissed() {
+	if ev.Dismissed() && !keep { // keep: reopened by the press that dismissed it
 		closeMenu(st)
 		return Menu{}, false
 	}
@@ -218,7 +336,7 @@ func (m Menu) Submenu(label string, options ...ItemOption) (Menu, bool) {
 		closeMenu(cs)
 		return Menu{}, false
 	}
-	sub, open := f.menuPanel(e, cs, m.root, m.open, SideRight, 0, m.panel.parent.menuLevel+1)
+	sub, open := f.menuPanel(e, cs, m.root, m.open, SideRight, 0, m.panel.parent.menuLevel+1, false)
 	if !open {
 		st.sub, st.hoverItem = -1, -1 // dismissed: no hover reopen until the pointer moves
 	}
