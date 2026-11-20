@@ -25,6 +25,10 @@ func virtualRange(count int, rowHeight, viewport, offset float64) (first, last i
 // layout clamps coordinates to 1<<24; half of it leaves headroom.
 const virtualCap = 1 << 23
 
+// virtualRowsWarn is the row count above which a debug build reports a
+// virtual body whose viewport is likely unbounded.
+const virtualRowsWarn = 2000
+
 // virtualExtent returns the virtual total T = count·rowHeight and the laid
 // out content height H = min(T, virtualCap).
 func virtualExtent(count int, rowHeight float64) (total, height float64) {
@@ -167,6 +171,10 @@ func (n Node) virtualBody(scroll Node, count int, rowHeight, s float64, moved bo
 	content.element.fixedH, content.element.hasFixedH = height, true
 	spacer := content.child("vlspacer", "", nil)
 	spacer.element.fixedH, spacer.element.hasFixedH = gap, true
+	// Before its first layout the viewport is the frame height: not reported.
+	if debugDiagnostics && last-first > virtualRowsWarn && resultByID(f.layout.Tree, idKey(scroll.element.identity)) != nil {
+		f.diagnostics = append(f.diagnostics, fmt.Sprintf("virtual list viewport unbounded: %d rows built in one frame; give it a definite height", last-first))
+	}
 	f.virtuals = append(f.virtuals, virtualRef{scroll: scroll.element, count: count, rowHeight: rowHeight, first: first, last: last, offset: s, moved: moved})
 	return content, first, last
 }
@@ -329,7 +337,8 @@ func (r Rows) inert(i int) Node {
 // double click (Activated). A nil sel selects nothing, but a double click
 // still reports Activated. sel is clamped to count every build. Lists taller
 // than 1<<23 logical pixels scroll proportionally, so one wheel step covers
-// more rows. Invalid rowHeight (≤ 0, NaN, Inf) or count < 0 give an inert
+// more rows. Give the list a bounded height: debug builds report a viewport
+// that builds more than 2000 rows in one frame. Invalid rowHeight (≤ 0, NaN, Inf) or count < 0 give an inert
 // empty list.
 func (n Node) VirtualList(count int, rowHeight float64, sel *IndexSelection, options ...ContainerOption) Rows {
 	box := childOf(n, "virtuallist", "listbox", options)

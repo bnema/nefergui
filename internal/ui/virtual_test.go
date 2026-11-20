@@ -425,3 +425,27 @@ func TestVirtualOneTabStop(t *testing.T) {
 		t.Fatalf("second tab reached %v", f)
 	}
 }
+
+func TestVirtualUnboundedDiagnostic(t *testing.T) {
+	if !debugDiagnostics {
+		t.Skip("debug diagnostics only")
+	}
+	for _, tc := range []struct {
+		height string
+		want   int
+	}{{"height:100px", 0}, {"height:50000px", 1}} {
+		r := newRuntime()
+		r.width, r.height = 200, 50000
+		var diags []string
+		view := func(f *Frame) {
+			f.Root().VirtualList(10000, 20, nil, Inline(tc.height))
+			diags = f.Diagnostics()
+		}
+		r.Build(view)
+		r.Redraw()
+		r.Build(view)
+		if len(diags) != tc.want {
+			t.Fatalf("%s: diagnostics %v", tc.height, diags)
+		}
+	}
+}
