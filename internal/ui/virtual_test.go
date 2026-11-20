@@ -485,3 +485,26 @@ func TestVirtualEnterRepeatActivatesOnce(t *testing.T) {
 		t.Fatalf("held enter activated %v", h.activated)
 	}
 }
+
+// TestVirtualTallRowsReachEnd uses rows too tall for the exact top zone to
+// fit the capped scroll range: the proportional fallback still reaches the
+// last row.
+func TestVirtualTallRowsReachEnd(t *testing.T) {
+	const count, rh, v = 3, 3e6, 200.0
+	total, height := virtualExtent(count, rh)
+	if total <= height || height-v-3*rh > 0 {
+		t.Fatalf("not the degenerate case: T %g H %g", total, height)
+	}
+	o, first, last, spacer := virtualWindow(count, rh, v, height-v)
+	if o != total-v || last != count || spacer < 0 {
+		t.Fatalf("end o %g range [%d,%d) spacer %g", o, first, last, spacer)
+	}
+	if y := spacer + float64(last-first)*rh; math.Abs(y-height) > 1e-6 {
+		t.Fatalf("last row bottom %g, content bottom %g", y, height)
+	}
+	for _, s := range []float64{0, 1234, height / 2, height - v} {
+		if back := virtualScroll(count, rh, v, virtualOffset(count, rh, v, s)); math.Abs(back-s) > 1e-6 {
+			t.Fatalf("round trip %g -> %g", s, back)
+		}
+	}
+}

@@ -38,15 +38,18 @@ func virtualExtent(count int, rowHeight float64) (total, height float64) {
 
 // virtualSlope returns the exact zone a = 3·rowHeight and the extra slope c
 // of the capped scroll mapping, or ok false when the content is not capped
-// or too short for it, where the mapping is the identity.
+// or has no scroll range, where the mapping is the identity. When the exact
+// zone does not fit the scroll range, a is 0: the mapping is proportional.
 func virtualSlope(count int, rowHeight, viewport float64) (a, c float64, ok bool) {
 	total, height := virtualExtent(count, rowHeight)
-	a = 3 * rowHeight
-	room := height - viewport - a
-	if total <= height || room <= 0 {
+	if total <= height || height <= viewport {
 		return 0, 0, false
 	}
-	return a, (total - height) / room, true
+	a = 3 * rowHeight
+	if height-viewport-a <= 0 {
+		a = 0
+	}
+	return a, (total - height) / (height - viewport - a), true
 }
 
 // virtualOffset maps a layout scroll s to the virtual offset o. When the
@@ -82,8 +85,9 @@ func virtualScroll(count int, rowHeight, viewport, o float64) float64 {
 
 // virtualWindow returns, for layout scroll s, the virtual offset, the row
 // range to build, and the spacer height placing row i at layout y
-// s + i·rowHeight − o. The mapping keeps the spacer non-negative; dropping
-// rows from the front only guards against rounding.
+// s + i·rowHeight − o. The exact-top mapping keeps the spacer non-negative;
+// with the proportional fallback (rows too tall for the exact zone), rows
+// whose spacer would be negative lie above the viewport and are dropped.
 func virtualWindow(count int, rowHeight, viewport, s float64) (o float64, first, last int, spacer float64) {
 	o = virtualOffset(count, rowHeight, viewport, s)
 	first, last = virtualRange(count, rowHeight, viewport, o)
