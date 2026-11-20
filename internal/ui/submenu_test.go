@@ -296,3 +296,34 @@ func TestSubmenuRestOnPanel(t *testing.T) {
 		})
 	}
 }
+
+// The pointer crosses Quit into the submenu, then a key replaces the queued
+// pointer highlight on Deep before a frame: the submenu still stays open.
+func TestSubmenuKeyReplacesQueuedPointer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := submenuRuntime("")
+		var open bool
+		var deep int
+		view := submenuView(&open, &deep)
+		r.Build(view)
+		openFile(r, view)
+		hover(t, r, view, 1)
+		time.Sleep(300 * time.Millisecond)
+		settle(r, view)
+		if menuLayers(r) != 2 {
+			t.Fatal("submenu not open")
+		}
+		hover(t, r, view, 2) // crossing Quit
+		time.Sleep(100 * time.Millisecond)
+		panel := r.topLayer().children[0]
+		b := resultByID(r.output.Tree, idKey(panel.children[0].identity)).Border
+		r.route(platformInput{Kind: "motion", X: b.X + 2, Y: b.Y + 2}) // Deep
+		r.route(key("down"))                                           // Deeper, replacing the pointer highlight
+		settle(r, view)
+		time.Sleep(time.Second)
+		settle(r, view)
+		if menuLayers(r) != 2 {
+			t.Fatal("submenu closed after a key replaced the pointer highlight on it")
+		}
+	})
+}

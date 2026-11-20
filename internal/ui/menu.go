@@ -471,16 +471,23 @@ func (r *runtime) highlighted(panel *element) (*element, int, int) {
 
 // queueHighlight queues a highlight of item and remembers it as pending. It
 // drops an earlier queued highlight in the same panel: items apply their
-// events in build order, so an older one on a later item would win.
+// events in build order, so an older one on a later item would win. A dropped
+// pointer highlight leaves a "rest" on the panel, so the pointer reaching a
+// submenu still cancels the parent's pending close.
 func (r *runtime) queueHighlight(item *element, text string) {
-	kept := r.pending[:0]
+	kept, rest := r.pending[:0], false
 	for _, in := range r.pending {
 		if in.Kind != "highlight" || in.Target == nil || !in.Target.parent.same(item.parent.identity) {
 			kept = append(kept, in)
+		} else if in.Text == "pointer" {
+			rest = true
 		}
 	}
 	clear(r.pending[len(kept):])
 	r.pending = kept
+	if rest {
+		r.pending = append(r.pending, inputEvent{Target: item.parent.identity, Kind: "rest"})
+	}
 	r.pending = append(r.pending, inputEvent{Target: item.identity, Kind: "highlight", Text: text})
 	r.state.menuPending = menuPending{panel: item.parent.identity, item: item.identity, generation: r.generation}
 }
