@@ -65,15 +65,31 @@ func TestSidebarOpensPages(t *testing.T) {
 	}
 }
 
-func TestTrackModsFollowsModifierKeys(t *testing.T) {
-	if got := trackMods(0, keyControlL, true); got != nefergui.ModCtrl {
-		t.Fatalf("ctrl press = %v", got)
+func TestModKeysFollowModifierKeys(t *testing.T) {
+	var k modKeys
+	if k = k.update(0, keyControlL, true); k.mods() != nefergui.ModCtrl {
+		t.Fatalf("ctrl press = %v", k.mods())
 	}
-	if got := trackMods(nefergui.ModCtrl|nefergui.ModShift, keyControlR, false); got != nefergui.ModShift {
-		t.Fatalf("ctrl release = %v", got)
+	if k = k.update(0, keyShiftL, true); k.mods() != nefergui.ModCtrl|nefergui.ModShift {
+		t.Fatalf("shift press = %v", k.mods())
 	}
-	if got := trackMods(nefergui.ModShift|nefergui.ModAlt, 'a', true); got != nefergui.ModShift {
-		t.Fatalf("plain key = %v", got)
+	if k = k.update(nefergui.ModCtrl|nefergui.ModShift, keyShiftL, false); k.mods() != nefergui.ModCtrl {
+		t.Fatalf("shift release = %v", k.mods())
+	}
+	if k = k.update(nefergui.ModCtrl, keyControlR, true); k.mods() != nefergui.ModCtrl {
+		t.Fatalf("second ctrl press = %v", k.mods())
+	}
+	if k = k.update(nefergui.ModCtrl, keyControlL, false); k.mods() != nefergui.ModCtrl {
+		t.Fatalf("one of two ctrl keys released = %v", k.mods())
+	}
+	if k = k.update(nefergui.ModCtrl, keyControlR, false); k.mods() != 0 {
+		t.Fatalf("both ctrl keys released = %v", k.mods())
+	}
+	if k = k.update(nefergui.ModShift|nefergui.ModAlt, 'a', true); k.mods() != nefergui.ModShift {
+		t.Fatalf("plain key resync = %v", k.mods())
+	}
+	if k = k.update(0, 'a', false); k.mods() != 0 {
+		t.Fatalf("plain key without modifiers = %v", k.mods())
 	}
 }
 

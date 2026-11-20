@@ -51,7 +51,7 @@ type demo struct {
 	canPresent  bool // configured, and the last frame callback fired
 	haveAcquire bool
 	cursor      neferclient.CursorShape
-	heldMods    nefergui.Modifiers // Shift and Ctrl held now, for pointer presses
+	heldKeys    modKeys // Shift and Ctrl keys held now, for pointer presses
 
 	frames, shown int // -frames limit and frames acknowledged so far
 	done          bool
@@ -244,7 +244,7 @@ func (d *demo) Pointer(ev *neferclient.PointerEvent) {
 			in.Kind = nefergui.InputPointerPress
 			// neferclient pointer events carry no modifiers: use the
 			// Shift and Ctrl state tracked from key events.
-			in.Modifiers = d.heldMods
+			in.Modifiers = d.heldKeys.mods()
 		}
 	case neferclient.PointerAxis:
 		in.Kind, in.DX, in.DY = nefergui.InputPointerAxis, ev.DX, ev.DY
@@ -255,10 +255,11 @@ func (d *demo) Pointer(ev *neferclient.PointerEvent) {
 }
 
 func (d *demo) Key(ev *neferclient.KeyEvent) {
+	// Track modifier keys even before the renderer exists.
+	d.heldKeys = d.heldKeys.update(nefergui.Modifiers(ev.Modifiers&guiMods), ev.Keysym, ev.Pressed)
 	if d.r == nil {
 		return
 	}
-	d.heldMods = trackMods(nefergui.Modifiers(ev.Modifiers&guiMods), ev.Keysym, ev.Pressed)
 	d.r.Input(&nefergui.Input{
 		Kind:      nefergui.InputKey,
 		Keysym:    ev.Keysym,
@@ -271,7 +272,7 @@ func (d *demo) Key(ev *neferclient.KeyEvent) {
 
 func (d *demo) KeyboardFocus(_ neferclient.SurfaceID, focused bool) {
 	if !focused {
-		d.heldMods = 0
+		d.heldKeys = 0
 	}
 	if d.r == nil {
 		return
@@ -386,26 +387,71 @@ func (d *demo) setCursor() error {
 	return nil
 }
 
-// Keysyms of the modifier keys trackMods follows.
+// Keysyms of the modifier keys modKeys follows.
 const (
 	keyShiftL, keyShiftR     = 0xffe1, 0xffe2
 	keyControlL, keyControlR = 0xffe3, 0xffe4
 )
 
-// trackMods returns the held Shift and Ctrl state after a key event: the
-// event's modifiers, corrected by the press or release of a Shift or Ctrl key
-// itself, since ev.Modifiers may be reported before that key applies.
-func trackMods(mods nefergui.Modifiers, keysym uint32, pressed bool) nefergui.Modifiers {
-	held := mods & (nefergui.ModShift | nefergui.ModCtrl)
-	var bit nefergui.Modifiers
+// modKeys holds one bit per held Shift_L, Shift_R, Control_L and Control_R
+// key, so releasing one of two held keys keeps the modifier. A modifier held
+// before focus-in is unknown until the next key event: neferclient reports no
+// modifier state on focus-in.
+type modKeys uint8
+
+const (
+	heldShiftL modKeys = 1 << iota
+	heldShiftR
+	heldControlL
+	heldControlR
+	heldShift   = heldShiftL | heldShiftR
+	heldControl = heldControlL | heldControlR
+)
+
+// update returns the held keys after a key event. A modifier key sets or
+// clears its own bit; any other key resyncs the bits with the event's
+// modifiers, since ev.Modifiers may lag behind a modifier key's own event.
+func (k modKeys) update(mods nefergui.Modifiers, keysym uint32, pressed bool) modKeys {
+	var bit modKeys
 	switch keysym {
-	case keyShiftL, keyShiftR:
-		bit = nefergui.ModShift
-	case keyControlL, keyControlR:
-		bit = nefergui.ModCtrl
+	case keyShiftL:
+		bit = heldShiftL
+	case keyShiftR:
+		bit = heldShiftR
+	case keyControlL:
+		bit = heldControlL
+	case keyControlR:
+		bit = heldControlR
+	default:
+		k = k.resync(mods&nefergui.ModShift != 0, heldShift, heldShiftL)
+		return k.resync(mods&nefergui.ModCtrl != 0, heldControl, heldControlL)
 	}
 	if pressed {
-		return held | bit
+		return k | bit
 	}
-	return held &^ bit
+	return k &^ bit
+}
+
+// resync makes the group bits agree with a reported modifier: clear them when
+// it is up, assume the left key when it is down and none is known.
+func (k modKeys) resync(down bool, group, left modKeys) modKeys {
+	switch {
+	case !down:
+		return k &^ group
+	case k&group == 0:
+		return k | left
+	}
+	return k
+}
+
+// mods folds the held keys into Shift and Ctrl.
+func (k modKeys) mods() nefergui.Modifiers {
+	var m nefergui.Modifiers
+	if k&heldShift != 0 {
+		m |= nefergui.ModShift
+	}
+	if k&heldControl != 0 {
+		m |= nefergui.ModCtrl
+	}
+	return m
 }
