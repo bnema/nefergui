@@ -619,12 +619,8 @@ func (r *runtime) scrollHighlights(menus []menuRef, out *layout.Output) bool {
 		}
 		old := r.state.scroll[id]
 		next := old
-		if item.Border.Y < n.Clip.Y {
-			next.H += item.Border.Y - n.Clip.Y
-		} else if bottom := item.Border.Y + item.Border.H; bottom > n.Clip.Y+n.Clip.H {
-			next.H += bottom - (n.Clip.Y + n.Clip.H)
-		}
-		next.H = math.Max(0, math.Min(next.H, math.Max(0, n.ContentSize.H-n.Content.H)))
+		start := item.Border.Y - n.Clip.Y + old.H // content coordinates
+		next.H = revealOffset(old.H, n.Clip.H, start, start+item.Border.H, n.ContentSize.H-n.Content.H)
 		if next == old {
 			continue
 		}
