@@ -70,6 +70,16 @@ footer.status-bar { display: flex; flex-direction: row; align-items: center; hei
 app.app.compact aside.inspector { padding-top: 8px; }
 app.app.compact textarea.document-editor { padding: 12px; }
 app.app.compact button.menu-item { padding-top: 6px; padding-bottom: 6px; }
-/* Popups live in layers above the app, outside its theme variables. */
+/* Popups inherit the root's theme tokens. */
+menubutton, select { background: var(--control); color: var(--ink); border-color: var(--line); }
+menuarrow { color: var(--quiet); }
+menu { background: var(--surface); color: var(--ink); border-color: var(--line); }
+menuitem:hover { background: var(--hover); color: var(--ink); }
+menuitem:checked { background: var(--selected); }
+menuitem:disabled { color: var(--disabled-ink); }
+menuseparator { background: var(--line); }
+backdrop { background: rgba(0,0,0,0.4); }
+dialog { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+tooltip { background: var(--action); color: var(--action-ink); }
 dialog.about { display: flex; flex-direction: column; row-gap: 12px; min-width: 320px; }
 dialog.about button { align-self: flex-end; }
