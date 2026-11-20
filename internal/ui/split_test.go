@@ -279,3 +279,31 @@ func TestSplitDragWholeGestureBatched(t *testing.T) {
 		}
 	}
 }
+
+// TestSplitGrowSettles clamps a large size against a small container, then
+// grows the container: one follow-up frame gives the pane the new room.
+func TestSplitGrowSettles(t *testing.T) {
+	size, width := 900.0, "width:400px;height:300px"
+	r := newRuntime()
+	r.width, r.height = 800, 480
+	var first *element
+	view := func(f *Frame) {
+		a, _, _ := f.Root().SplitPane(Horizontal, &size, 0, math.Inf(1), Key("split"), Inline(width))
+		first = a.element
+	}
+	build := func() { r.Redraw(); r.Build(view) }
+	build()
+	build()
+	if w := resultByID(r.output.Tree, idKey(first.identity)).Border.W; w != 394 || !r.deadline.IsZero() {
+		t.Fatalf("settled width %g deadline %v", w, r.deadline)
+	}
+	width = "width:600px;height:300px"
+	build()
+	if r.deadline.IsZero() || r.deadline.After(time.Now()) {
+		t.Fatalf("grow deadline %v", r.deadline)
+	}
+	r.Build(view) // the deadline alone drives the follow-up
+	if w := resultByID(r.output.Tree, idKey(first.identity)).Border.W; w != 594 || !r.deadline.IsZero() {
+		t.Fatalf("grown width %g deadline %v", w, r.deadline)
+	}
+}

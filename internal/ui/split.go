@@ -46,6 +46,7 @@ func (n Node) SplitPane(o Orientation, size *float64, min, max float64, options 
 	if size == nil {
 		return first, second, ChangeEvent{}
 	}
+	min, max = splitLimits(min, max)
 	lo, hi := splitBounds(box, splitter, o, min, max)
 	clamp := func(v float64) float64 {
 		if math.IsNaN(v) {
@@ -89,7 +90,7 @@ func (n Node) SplitPane(o Orientation, size *float64, min, max float64, options 
 		}
 	}
 	fixed := clamp(*size)
-	box.frame.splits = append(box.frame.splits, splitRef{box: box.element, splitter: splitter.element, o: o, fixed: fixed, min: lo})
+	box.frame.splits = append(box.frame.splits, splitRef{box: box.element, splitter: splitter.element, o: o, fixed: fixed, request: *size, min: min, max: max})
 	if o == Vertical {
 		first.element.fixedH, first.element.hasFixedH = fixed, true
 	} else {
@@ -98,17 +99,26 @@ func (n Node) SplitPane(o Orientation, size *float64, min, max float64, options 
 	return first, second, ChangeEvent{changed: *size != original && !(math.IsNaN(*size) && math.IsNaN(original))}
 }
 
-// splitBounds validates min and max, then caps max at the committed container
-// content size minus the committed splitter size along the main axis.
-func splitBounds(box, splitter Node, o Orientation, min, max float64) (float64, float64) {
+// splitLimits validates the app's min and max: invalid bounds give
+// [0, +Inf).
+func splitLimits(min, max float64) (float64, float64) {
 	if math.IsNaN(min) || math.IsInf(min, 0) || min < 0 || math.IsNaN(max) || max < 0 || max < min {
-		min, max = 0, math.Inf(1)
-	}
-	if room, ok := splitRoom(box.frame.layout.Tree, box.element, splitter.element, o); ok {
-		max = math.Min(max, math.Max(min, room))
+		return 0, math.Inf(1)
 	}
 	return min, max
 }
+
+// splitBounds caps the validated max at the committed container content size
+// minus the committed splitter size along the main axis.
+func splitBounds(box, splitter Node, o Orientation, min, max float64) (float64, float64) {
+	if room, ok := splitRoom(box.frame.layout.Tree, box.element, splitter.element, o); ok {
+		max = splitCap(min, max, room)
+	}
+	return min, max
+}
+
+// splitCap caps max at room, never below min.
+func splitCap(min, max, room float64) float64 { return math.Min(max, math.Max(min, room)) }
 
 // splitRoom returns the room left for the first pane in tree: the container
 // content size minus the splitter size along the main axis.
@@ -135,14 +145,25 @@ func splitRoom(tree *layout.Result, box, splitter *element, o Orientation) (floa
 type splitRef struct {
 	box, splitter *element
 	o             Orientation
-	fixed, min    float64
+	fixed         float64 // first pane size laid out this frame
+	request       float64 // app size after this frame's input, before the clamp
+	min, max      float64 // validated app bounds
 }
 
-// splitsOver reports whether any split pane built this frame has a first pane
-// larger than the room its layout left, so a follow-up frame clamps it.
+// splitsOver reports whether any split pane built this frame would clamp to
+// a different size against the room its layout left (the container shrank
+// or grew), so a follow-up frame settles it.
 func (r *runtime) splitsOver(refs []splitRef) bool {
 	for _, v := range refs {
-		if room, ok := splitRoom(r.output.Tree, v.box, v.splitter, v.o); ok && v.fixed > math.Max(v.min, room) {
+		room, ok := splitRoom(r.output.Tree, v.box, v.splitter, v.o)
+		if !ok {
+			continue
+		}
+		want := v.request
+		if math.IsNaN(want) {
+			want = v.min
+		}
+		if want = math.Max(v.min, math.Min(splitCap(v.min, v.max, room), want)); want != v.fixed {
 			return true
 		}
 	}
