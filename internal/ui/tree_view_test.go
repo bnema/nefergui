@@ -385,3 +385,17 @@ func TestTinyChevronKeepsEarlierChevrons(t *testing.T) {
 		t.Fatalf("painted chevrons %v", painted)
 	}
 }
+
+// Widgets under two detached nodes share the inert identity but not state.
+func TestDetachedWidgetsOwnState(t *testing.T) {
+	r := newRuntime()
+	var a, b *widgetState
+	r.Build(func(f *Frame) {
+		f.Root()
+		a = f.widget(detached(f, "box").Box().element)
+		b = f.widget(detached(f, "box").Box().element)
+	})
+	if a == nil || a == b || len(r.widgets) != 0 {
+		t.Fatalf("shared state %p %p, stored %d", a, b, len(r.widgets))
+	}
+}

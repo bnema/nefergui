@@ -30,8 +30,13 @@ type widgetState struct {
 }
 
 // widget returns the state owned by owner, creating it on first use, and
-// keeps it alive for this frame.
+// keeps it alive for this frame. An owner under a detached node gets a
+// throwaway state.
 func (f *Frame) widget(owner *element) *widgetState {
+	if (Node{frame: f, element: owner}).inert() {
+		// Detached nodes share one identity: never share their state.
+		return &widgetState{highlight: -1, sub: -1, hoverItem: -1, seen: f.generation}
+	}
 	key := idKey(owner.identity)
 	w := f.owner.widgets[key]
 	if w == nil {
