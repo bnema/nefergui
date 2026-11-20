@@ -43,7 +43,7 @@ r.Released(buffer) // when out.ReleaseFD becomes readable
 
 ## Demo
 
-[`examples/demo`](examples/demo) is a document workspace (toolbar, document list, text editor, properties pane, light and dark themes) in a Wayland window, using neferclient as the client. It lives in its own module, so NeferGUI does not depend on neferclient, and it always builds against the NeferGUI code in this checkout:
+[`examples/demo`](examples/demo) is a document workspace (toolbar, file tree sidebar, resizable editor/properties split, sortable 10 000-row files table, light and dark themes) in a Wayland window, using neferclient as the client. It lives in its own module, so NeferGUI does not depend on neferclient, and it always builds against the NeferGUI code in this checkout:
 
 ```sh
 cd examples && go run ./demo

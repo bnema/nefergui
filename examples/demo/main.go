@@ -1,5 +1,6 @@
-// Command demo shows a desktop document workspace (toolbar, document list,
-// text editor and properties pane, light and dark themes) in a Wayland window.
+// Command demo shows a desktop document workspace (toolbar, file tree sidebar,
+// a resizable split between the text editor and the properties pane, a
+// sortable 10 000-row files table, light and dark themes) in a Wayland window.
 //
 // NeferGUI draws and neferclient owns the Wayland window; the two libraries do
 // not import each other, so this file copies plain fields between them. The

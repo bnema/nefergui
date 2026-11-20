@@ -167,7 +167,7 @@ The container is one Tab stop; its items are not focusable. A press on an item f
 | Ctrl+A | nothing | select every item |
 | Enter, double click | `Activated` | same |
 
-Without a lead, Down and Home go to the first item, Up and End to the last. A key move scrolls the lead into view. `Changed()` reports a change of the selection; `Activated()` returns the activated item. A nil selection selects nothing, but `Activated` still reports.
+Without a lead, Down and Home go to the first item, Up and End to the last. A key move scrolls the lead into view. `Changed()` reports a change of the selection; `Activated()` returns the activated item. A nil selection selects nothing; a double click still reports `Activated`.
 
 ## List
 
@@ -198,6 +198,7 @@ for i := rows.First(); i < rows.Last(); i++ {
 - When the viewport needs rows that were not built (a resize), the runtime builds one follow-up frame.
 - Content taller than 1<<23 logical pixels scrolls proportionally, so one wheel step covers more rows.
 - Invalid `rowHeight` (≤ 0, NaN, Inf) or `count < 0` give an empty, inert list.
+- Give the list a bounded height; debug builds report a viewport that builds over 2000 rows.
 
 ## Tree
 
