@@ -26,6 +26,7 @@ type treeHarness struct {
 	diagnostic []string
 	outside    bool
 	style      string
+	disabled   string // value of a disabled branch
 }
 
 func newTree(sel *Selection) *treeHarness {
@@ -36,7 +37,7 @@ func newTree(sel *Selection) *treeHarness {
 }
 
 func (h *treeHarness) branch(n Node, label string) Node {
-	g, ev := n.TreeBranch(label, label, h.open[label])
+	g, ev := n.TreeBranch(label, label, h.open[label], Disabled(label == h.disabled))
 	if ev.Toggled() {
 		h.toggled = append(h.toggled, label)
 	}
@@ -175,6 +176,23 @@ func TestTreeChevronToggles(t *testing.T) {
 	}
 	if !h.r.state.focus.same(h.tree().identity) {
 		t.Fatalf("focus %v", h.r.state.focus)
+	}
+}
+
+func TestTreeDisabledBranchDoesNotToggle(t *testing.T) {
+	sel := &Selection{}
+	h := newTree(sel)
+	h.disabled, h.open["c"] = "c", false
+	h.build()
+	if toggle := h.find("c", "treetoggle"); !toggle.disabled {
+		t.Fatal("chevron of a disabled branch is enabled")
+	}
+	h.press(h.find("c", "treetoggle"), false, false)
+	sel.Set("c") // the lead can sit on a disabled row set by the app
+	h.focus()
+	h.key("right", false, false)
+	if len(h.toggled) != 0 {
+		t.Fatalf("disabled branch toggled %v", h.toggled)
 	}
 }
 

@@ -55,7 +55,7 @@ func (box Node) treeArrow(sel *Selection, right bool, ev *TreeEvent) {
 		return
 	}
 	row := findItem(prev, lead)
-	if row == nil || row.parent == nil {
+	if row == nil || row.parent == nil || row.disabled {
 		return
 	}
 	item := row.parent
@@ -140,14 +140,14 @@ func (n Node) treeNode(label, value string, branch, expanded bool, options []Ite
 	}
 	var ev BranchEvent
 	if branch {
-		toggle := row.child("treetoggle", "", nil)
+		toggle := childOf(row, "treetoggle", "", []PressOption{Disabled(row.element.disabled)})
 		toggle.element.expanded = expanded
 		for _, in := range toggle.element.events {
 			if in.Kind == "activate" {
 				ev.toggled = true
 			}
 		}
-		if tree != nil && tree.hasToggle && tree.branchToggle == value {
+		if tree != nil && tree.hasToggle && tree.branchToggle == value && !row.element.disabled {
 			ev.toggled = true
 		}
 	}
