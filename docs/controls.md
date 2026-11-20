@@ -40,7 +40,7 @@ Sliders are left-to-right: minimum is at the left edge. CSS `direction` is not p
 
 ## Progress
 
-`Progress(label, fraction, ...)` paints a rail across the content width in the bottom padding (UA `padding-bottom: 0.75em`), in `color` at 20% alpha, filled with `accent-color` up to `fraction`. The fraction is clamped to [0, 1], and NaN counts as 0. `ProgressIndeterminate(label, ...)` paints a 30% segment that sweeps across the rail every 1.5 s. It requests frames through `Renderer.Deadline` only while the bar is laid out; a `display: none` bar requests none. The label is painted as text.
+`Progress(label, fraction, ...)` paints a rail across the content width in the bottom padding (UA `padding-bottom: 0.75em`), in `color` at 20% alpha, filled with `accent-color` up to `fraction`. The fraction is clamped to [0, 1], and NaN counts as 0. `ProgressIndeterminate(label, ...)` paints a 30% segment that sweeps across the rail every 1.5 s. It requests frames through `Renderer.Deadline` only while the bar paints its rail; a `display: none` bar, or one with no bottom padding, requests none. The label is painted as text.
 
 ## Tabs
 
