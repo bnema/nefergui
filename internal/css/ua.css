@@ -78,6 +78,20 @@ treerow:checked { background: #d7e6f8; }
 treerow:disabled { opacity: 0.5; }
 treetoggle { display: block; flex-shrink: 0; width: 16px; height: 16px; margin-right: 4px; }
 treegroup { display: flex; flex-direction: column; padding-left: 16px; }
+table { display: flex; flex-direction: column; overflow: hidden; }
+tablehead { display: flex; flex-direction: row; flex-shrink: 0; background: #f3f3f3; border-bottom: 1px solid #d0d0d0; }
+columnheader { display: flex; flex-direction: row; align-items: center; flex-shrink: 0; overflow: hidden; padding-left: 8px; }
+columnheader.last { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; }
+columnheader > text { flex-grow: 1; flex-shrink: 1; min-width: 0; }
+sortindicator { display: block; flex-shrink: 0; width: 1em; height: 1em; }
+colresizer { display: block; flex-shrink: 0; width: 6px; align-self: stretch; cursor: col-resize; }
+tablebody { display: block; flex-grow: 1; flex-shrink: 1; min-height: 0; overflow-y: auto; }
+tablebody:focus-visible { outline: 2px solid #3584e4; }
+tablerow { display: flex; flex-direction: row; flex-shrink: 0; cursor: default; }
+tablerow:hover { background: #eef3fa; }
+tablerow:checked { background: #d7e6f8; }
+cell { display: block; flex-shrink: 0; overflow: hidden; padding: 0 8px; }
+cell.last { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; }
 vlcontent { display: flex; flex-direction: column; }
 vlspacer { display: block; flex-shrink: 0; }
 vlrow { display: block; flex-shrink: 0; padding: 0 8px; cursor: default; }

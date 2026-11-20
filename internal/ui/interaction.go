@@ -125,7 +125,7 @@ func layoutKind(e *element) layout.Kind {
 		return layout.Column
 	case "stack":
 		return layout.Stack
-	case "scroll", "virtuallist":
+	case "scroll", "virtuallist", "tablebody":
 		return layout.Scroll
 	// Labelled controls measure and paint their label like text.
 	case "text", "heading", "input", "textarea", "button", "checkbox", "radio", "slider", "menuarrow", "switch", "progress", "tab", "stepper":
@@ -207,7 +207,7 @@ func focusable(e *element) bool {
 	switch e.typ {
 	case "pressable":
 		return e.focusable
-	case "select", "menubutton", "splitter", "list", "virtuallist", "tree":
+	case "select", "menubutton", "splitter", "list", "virtuallist", "tree", "tablebody":
 		return true
 	case "button", "checkbox", "input", "radio", "slider", "textarea", "switch", "tab":
 		return true
@@ -306,7 +306,7 @@ func scrollable(e *element, n *layout.Result) bool {
 		return false
 	}
 	st := e.computed.Style
-	return e.typ == "scroll" || e.typ == "virtuallist" || st.OverflowX == css.KeywordScroll || st.OverflowX == css.KeywordAuto || st.OverflowY == css.KeywordScroll || st.OverflowY == css.KeywordAuto
+	return e.typ == "scroll" || e.typ == "virtuallist" || e.typ == "tablebody" || st.OverflowX == css.KeywordScroll || st.OverflowX == css.KeywordAuto || st.OverflowY == css.KeywordScroll || st.OverflowY == css.KeywordAuto
 }
 
 // physicalToLogical is used only at the platform boundary, never for layout or Hit.
@@ -661,7 +661,7 @@ func (r *runtime) route(in platformInput) {
 				changed = true
 			}
 		}
-		if e := r.lookup(idKey(s.focus)); focusable(e) && (e.typ == "list" || e.typ == "virtuallist" || e.typ == "tree") {
+		if e := r.lookup(idKey(s.focus)); focusable(e) && (e.typ == "list" || e.typ == "virtuallist" || e.typ == "tree" || e.typ == "tablebody") {
 			if selectKeyName(name, in.Ctrl) || (e.typ == "tree" && (name == "left" || name == "right")) {
 				r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "select-key", Text: name, Shift: in.Shift, Ctrl: in.Ctrl, Index: r.pageRows(e)})
 				changed = true

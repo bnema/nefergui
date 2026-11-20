@@ -257,6 +257,8 @@ type Rows struct {
 	content      Node
 	sel          *IndexSelection
 	rowHeight    float64
+	rowType      string // "vlrow" or "tablerow"; empty means "vlrow"
+	rowRole      string
 	first, last  int
 	changed      bool
 	activated    int
@@ -279,16 +281,24 @@ func (r Rows) Activated() (int, bool) { return r.activated, r.hasActivated }
 // order; it holds arbitrary content. A row outside the range is inert: its
 // content is built but never shown.
 func (r Rows) Row(i int, options ...ContainerOption) Node {
+	typ, role := r.rowType, r.rowRole
+	if typ == "" {
+		typ, role = "vlrow", "option"
+	}
+	return r.row(typ, role, i, options)
+}
+
+func (r Rows) row(typ, role string, i int, options []ContainerOption) Node {
 	if !r.content.valid() {
 		return r.inert(i)
 	}
 	if i < r.first || i >= r.last {
 		if debugDiagnostics {
-			r.content.frame.diagnostics = append(r.content.frame.diagnostics, fmt.Sprintf("VirtualList row %d outside [%d, %d)", i, r.first, r.last))
+			r.content.frame.diagnostics = append(r.content.frame.diagnostics, fmt.Sprintf("%s %d outside [%d, %d)", typ, i, r.first, r.last))
 		}
 		return r.inert(i)
 	}
-	row := childIndexed(r.content, "vlrow", "option", i, options)
+	row := childIndexed(r.content, typ, role, i, options)
 	row.element.index = i
 	row.element.fixedH, row.element.hasFixedH = r.rowHeight, true
 	if r.sel != nil {
@@ -299,7 +309,11 @@ func (r Rows) Row(i int, options ...ContainerOption) Node {
 
 // inert returns a detached row: usable, but never laid out or routed to.
 func (r Rows) inert(i int) Node {
-	n := detached(r.content.frame, "vlrow")
+	typ := r.rowType
+	if typ == "" {
+		typ = "vlrow"
+	}
+	n := detached(r.content.frame, typ)
 	if n.element != nil {
 		n.element.index = i
 	}
@@ -325,6 +339,13 @@ func (n Node) VirtualList(count int, rowHeight float64, sel *IndexSelection, opt
 	if count < 0 || !(rowHeight > 0) || math.IsInf(rowHeight, 0) {
 		return Rows{content: box} // every Row is inert
 	}
+	return box.indexRows(count, rowHeight, sel)
+}
+
+// indexRows applies the selection events routed to box, the scrolling
+// element of an index container (VirtualList, Table body), builds its
+// virtual body and returns the frame's rows.
+func (box Node) indexRows(count int, rowHeight float64, sel *IndexSelection) Rows {
 	rows := Rows{sel: sel, rowHeight: rowHeight}
 	var rev uint64
 	if sel != nil {
@@ -370,6 +391,6 @@ func (n Node) VirtualList(count int, rowHeight float64, sel *IndexSelection, opt
 		}
 	}
 	rows.changed = sel != nil && sel.rev != rev
-	rows.content, rows.first, rows.last = n.virtualBody(box, count, rowHeight, s, moved)
+	rows.content, rows.first, rows.last = box.virtualBody(box, count, rowHeight, s, moved)
 	return rows
 }
