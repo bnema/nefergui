@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bnema.dev/nefergui"
 	"testing"
 	"time"
 )
@@ -61,5 +62,17 @@ func TestSidebarOpensPages(t *testing.T) {
 	m.openFile("notes.txt")
 	if m.Page != "data" || m.Status == "" {
 		t.Fatalf("sample doc changed page: %+v", m.Page)
+	}
+}
+
+func TestTrackModsFollowsModifierKeys(t *testing.T) {
+	if got := trackMods(0, keyControlL, true); got != nefergui.ModCtrl {
+		t.Fatalf("ctrl press = %v", got)
+	}
+	if got := trackMods(nefergui.ModCtrl|nefergui.ModShift, keyControlR, false); got != nefergui.ModShift {
+		t.Fatalf("ctrl release = %v", got)
+	}
+	if got := trackMods(nefergui.ModShift|nefergui.ModAlt, 'a', true); got != nefergui.ModShift {
+		t.Fatalf("plain key = %v", got)
 	}
 }

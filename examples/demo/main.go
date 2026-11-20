@@ -51,6 +51,7 @@ type demo struct {
 	canPresent  bool // configured, and the last frame callback fired
 	haveAcquire bool
 	cursor      neferclient.CursorShape
+	heldMods    nefergui.Modifiers // Shift and Ctrl held now, for pointer presses
 
 	frames, shown int // -frames limit and frames acknowledged so far
 	done          bool
@@ -241,6 +242,9 @@ func (d *demo) Pointer(ev *neferclient.PointerEvent) {
 		in.Kind, in.Button = nefergui.InputPointerRelease, ev.Button
 		if ev.Pressed {
 			in.Kind = nefergui.InputPointerPress
+			// neferclient pointer events carry no modifiers: use the
+			// Shift and Ctrl state tracked from key events.
+			in.Modifiers = d.heldMods
 		}
 	case neferclient.PointerAxis:
 		in.Kind, in.DX, in.DY = nefergui.InputPointerAxis, ev.DX, ev.DY
@@ -254,6 +258,7 @@ func (d *demo) Key(ev *neferclient.KeyEvent) {
 	if d.r == nil {
 		return
 	}
+	d.heldMods = trackMods(nefergui.Modifiers(ev.Modifiers&guiMods), ev.Keysym, ev.Pressed)
 	d.r.Input(&nefergui.Input{
 		Kind:      nefergui.InputKey,
 		Keysym:    ev.Keysym,
@@ -265,6 +270,9 @@ func (d *demo) Key(ev *neferclient.KeyEvent) {
 }
 
 func (d *demo) KeyboardFocus(_ neferclient.SurfaceID, focused bool) {
+	if !focused {
+		d.heldMods = 0
+	}
 	if d.r == nil {
 		return
 	}
@@ -376,4 +384,28 @@ func (d *demo) setCursor() error {
 		return fmt.Errorf("cursor: %w", err)
 	}
 	return nil
+}
+
+// Keysyms of the modifier keys trackMods follows.
+const (
+	keyShiftL, keyShiftR     = 0xffe1, 0xffe2
+	keyControlL, keyControlR = 0xffe3, 0xffe4
+)
+
+// trackMods returns the held Shift and Ctrl state after a key event: the
+// event's modifiers, corrected by the press or release of a Shift or Ctrl key
+// itself, since ev.Modifiers may be reported before that key applies.
+func trackMods(mods nefergui.Modifiers, keysym uint32, pressed bool) nefergui.Modifiers {
+	held := mods & (nefergui.ModShift | nefergui.ModCtrl)
+	var bit nefergui.Modifiers
+	switch keysym {
+	case keyShiftL, keyShiftR:
+		bit = nefergui.ModShift
+	case keyControlL, keyControlR:
+		bit = nefergui.ModCtrl
+	}
+	if pressed {
+		return held | bit
+	}
+	return held &^ bit
 }
