@@ -468,8 +468,18 @@ func (r *runtime) highlighted(panel *element) (*element, int, int) {
 	return current, cur, n
 }
 
-// queueHighlight queues a highlight of item and remembers it as pending.
+// queueHighlight queues a highlight of item and remembers it as pending. It
+// drops an earlier queued highlight in the same panel: items apply their
+// events in build order, so an older one on a later item would win.
 func (r *runtime) queueHighlight(item *element, text string) {
+	kept := r.pending[:0]
+	for _, in := range r.pending {
+		if in.Kind != "highlight" || in.Target == nil || !in.Target.parent.same(item.parent.identity) {
+			kept = append(kept, in)
+		}
+	}
+	clear(r.pending[len(kept):])
+	r.pending = kept
 	r.pending = append(r.pending, inputEvent{Target: item.identity, Kind: "highlight", Text: text})
 	r.state.menuPending = menuPending{panel: item.parent.identity, item: item.identity, generation: r.generation}
 }

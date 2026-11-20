@@ -508,3 +508,51 @@ func TestMenuPendingDoesNotLeakIntoReopenedMenu(t *testing.T) {
 		t.Fatalf("reopened menu, down: highlighted %v, want [0]", got)
 	}
 }
+
+func TestMenuPointerHighlightDuringBuild(t *testing.T) {
+	r := menuRuntime()
+	var hits [4]int
+	var open bool
+	base := fourItems(&hits, &open)
+	r.Build(base)
+	click(r, base, 5, 5)
+	settle(r, base)
+	r.route(key("down")) // A
+	settle(r, base)
+	var items []*element
+	for _, c := range r.topLayer().children[0].children {
+		if c.typ == "menuitem" {
+			items = append(items, c)
+		}
+	}
+	res := resultByID(r.output.Tree, idKey(items[3].identity))
+	r.Redraw()
+	r.Build(func(f *Frame) {
+		base(f)
+		r.route(platformInput{Kind: "motion", X: res.Border.X + 2, Y: res.Border.Y + 2}) // D
+	})
+	r.route(key("up")) // continues from pending D to B
+	settle(r, base)
+	if got := highlighted(r); len(got) != 1 || got[0] != 1 {
+		t.Fatalf("pointer during build, up: highlighted %v, want [1]", got)
+	}
+}
+
+func TestMenuKeysWrapBeforeBuild(t *testing.T) {
+	r := menuRuntime()
+	var hits [4]int
+	var open bool
+	view := fourItems(&hits, &open)
+	r.Build(view)
+	click(r, view, 5, 5)
+	settle(r, view)
+	r.route(key("down")) // A
+	r.route(key("down")) // B
+	settle(r, view)
+	r.route(key("down")) // D
+	r.route(key("down")) // wraps to A, an earlier item than D
+	settle(r, view)
+	if got := highlighted(r); len(got) != 1 || got[0] != 0 {
+		t.Fatalf("down, down wrapping in one frame: highlighted %v, want [0]", got)
+	}
+}
