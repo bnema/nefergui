@@ -37,11 +37,16 @@ func (r *runtime) tipOwner(id *identity) *identity {
 	return nil
 }
 
-// hoverChanged records when the hover target changed and forgets a hidden
-// tooltip once the pointer left its owner.
+// hoverChanged runs when the hover target changed. The tooltip delay
+// restarts only when the tooltip owner changed, so moving within an owner
+// keeps its tooltip, and a hidden tooltip is forgotten once the pointer left
+// its owner.
 func (r *runtime) hoverChanged(at time.Time) {
-	r.state.hoverSince = at
-	if r.state.tipHidden != nil && !r.tipOwner(r.state.hover).same(r.state.tipHidden) {
+	owner := r.tipOwner(r.state.hover)
+	if !owner.same(r.state.tipOwner) {
+		r.state.tipOwner, r.state.hoverSince = owner, at
+	}
+	if r.state.tipHidden != nil && !owner.same(r.state.tipHidden) {
 		r.state.tipHidden = nil
 	}
 }
@@ -49,25 +54,39 @@ func (r *runtime) hoverChanged(at time.Time) {
 // buildTooltip adds the tooltip layer, last of the frame, for the hovered
 // element's owner once the delay passed, or asks for a frame at that time.
 func (f *Frame) buildTooltip() {
-	if !f.hasTooltip || f.state.hover == nil || f.root == nil {
+	owner := f.state.tipOwner
+	if !f.hasTooltip || owner == nil || f.state.hover == nil || f.root == nil || owner.same(f.state.tipHidden) {
 		return
 	}
-	e := findIdentity(f.root, f.state.hover)
+	e := findPath(f.root, owner.path)
 	for i := len(f.layers) - 1; e == nil && i >= 0; i-- {
-		e = findIdentity(f.layers[i], f.state.hover)
+		e = findPath(f.layers[i], owner.path)
 	}
-	for e != nil && e.tooltip == "" {
-		e = e.parent
-	}
-	if e == nil || e.identity.same(f.state.tipHidden) {
+	if e == nil || e.tooltip == "" {
 		return
 	}
 	if due := f.state.hoverSince.Add(tooltipDelay); f.now.Before(due) {
 		f.wakeAt(due)
 		return
 	}
-	layer, _ := f.internalLayer(layerTooltip, "\x00tooltip", e)
+	layer, _ := f.internalLayer(layerTooltip, "tooltip", e)
 	tip := layer.child("tooltip", "tooltip", nil)
 	tip.Anchor(Node{f, e, f.generation}, SideBelow, 6)
 	tip.Text(e.tooltip)
+}
+
+// findPath is the element under e whose identity path is path, or nil.
+func findPath(e *element, path string) *element {
+	if e == nil {
+		return nil
+	}
+	if e.identity != nil && e.identity.path == path {
+		return e
+	}
+	for _, c := range e.children {
+		if found := findPath(c, path); found != nil {
+			return found
+		}
+	}
+	return nil
 }

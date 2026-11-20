@@ -51,6 +51,7 @@ type interactionState struct {
 	dragged                      bool        // the captured pressable passed the drag threshold
 	hoverSince                   time.Time   // when hover last changed
 	tipHidden                    *identity   // tooltip owner hidden by a press, until hover leaves it
+	tipOwner                     *identity   // tooltip owner of the hovered element; hoverSince restarts when it changes
 	menuPending                  menuPending // last highlight queued in the top menu, until it commits
 	scroll                       map[string]layout.Size
 }

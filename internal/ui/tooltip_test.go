@@ -136,3 +136,28 @@ func TestTooltipEscapeClosesMenu(t *testing.T) {
 		}
 	})
 }
+
+func TestTooltipStableWithinOwner(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := tooltipRuntime()
+		view := func(f *Frame) {
+			p, _ := f.Root().Pressable(Tooltip("Row"))
+			p.Text("label") // 80x20 inside the 200x40 pressable
+		}
+		r.Build(view)
+		move(r, view, 150, 30) // owner padding
+		time.Sleep(500 * time.Millisecond)
+		settle(r, view)
+		if tooltipLayer(r) == nil {
+			t.Fatal("setup: no tooltip")
+		}
+		move(r, view, 5, 5) // child text
+		if tooltipLayer(r) == nil {
+			t.Fatal("tooltip hidden when moving onto the owner's child")
+		}
+		move(r, view, 150, 30)
+		if tooltipLayer(r) == nil {
+			t.Fatal("tooltip hidden when moving back to the owner")
+		}
+	})
+}
