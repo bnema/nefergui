@@ -41,15 +41,15 @@ func (o CommonOption) apply(e *element) {
 		e.inline, _ = css.ParseInline(o.s)
 	}
 }
-func (o CommonOption) container(e *element)             { o.apply(e) }
-func (o CommonOption) button(e *element)                { o.apply(e) }
-func (o CommonOption) edit(e *element)                  { o.apply(e) }
-func (o CommonOption) valueOption(e *element)           { o.apply(e) }
+func (CommonOption) container(*element)                 {}
+func (CommonOption) button(*element)                    {}
+func (CommonOption) edit(*element)                      {}
+func (CommonOption) valueOption(*element)               {}
 func Key(key string) CommonOption                       { return CommonOption{optKey, key} }
 func ID(id string) CommonOption                         { return CommonOption{optID, id} }
 func Class(class string) CommonOption                   { return CommonOption{optClass, class} }
 func Inline(src string) CommonOption                    { return CommonOption{optInline, src} }
-func (o CommonOption) press(e *element)                 { o.apply(e) }
+func (CommonOption) press(*element)                     {}
 func applyContainer(e *element, opts []ContainerOption) { applyOptions(e, opts) }
 
 func applyOptions[O any](e *element, opts []O) {
@@ -61,7 +61,9 @@ func applyOptions[O any](e *element, opts []O) {
 // applyOption applies any option to e. The marker methods only seal the
 // families at compile time; applying through a concrete type switch keeps
 // escape analysis precise, so boxed option values stay on the caller's stack.
-// Options must never be retained: copy fields out.
+// Options must never be retained: copy fields out. Options must be the
+// package's own values; any other type, even one embedding an option family
+// interface, panics.
 func applyOption(e *element, o any) {
 	switch o := o.(type) {
 	case CommonOption:
@@ -80,6 +82,10 @@ func applyOption(e *element, o any) {
 		e.password = bool(o)
 	case OpenOption:
 		// Read by menuTrigger and ContextMenu, not stored on the element.
+	default:
+		// Covers nil and foreign types that embed a family interface. A
+		// constant message keeps o from escaping.
+		panic("nefergui: unsupported option type")
 	}
 }
 
@@ -88,10 +94,10 @@ func applyOption(e *element, o any) {
 // containers or headings. Exported only so the root facade can return it.
 type DisabledOption struct{ disabled bool }
 
-func (o DisabledOption) button(e *element)      { e.disabled = o.disabled }
-func (o DisabledOption) edit(e *element)        { e.disabled = o.disabled }
-func (o DisabledOption) valueOption(e *element) { e.disabled = o.disabled }
-func (o DisabledOption) press(e *element)       { e.disabled = o.disabled }
+func (DisabledOption) button(*element)      {}
+func (DisabledOption) edit(*element)        {}
+func (DisabledOption) valueOption(*element) {}
+func (DisabledOption) press(*element)       {}
 
 // Disabled blocks focus and interaction on an interactive control.
 func Disabled(v bool) DisabledOption { return DisabledOption{v} }
@@ -99,11 +105,11 @@ func Disabled(v bool) DisabledOption { return DisabledOption{v} }
 // HeadingOption accepts common CSS options and Level, but not control options.
 type HeadingOption interface{ heading(*element) }
 
-func (o CommonOption) heading(e *element) { o.apply(e) }
+func (CommonOption) heading(*element) {}
 
 type headingLevel int
 
-func (level headingLevel) heading(e *element) { e.level = int(level) }
+func (headingLevel) heading(*element) {}
 
 // Level sets the accessibility heading level (1 through 6).
 func Level(level int) HeadingOption {
@@ -115,13 +121,13 @@ func Level(level int) HeadingOption {
 
 type editOnly struct{ placeholder string }
 
-func (o editOnly) edit(e *element)    { e.placeholder = o.placeholder }
+func (editOnly) edit(*element)        {}
 func Placeholder(v string) EditOption { return editOnly{v} }
 
 type passwordOption bool
 
-func (o passwordOption) edit(e *element) { e.password = bool(o) }
-func Password(v bool) EditOption         { return passwordOption(v) }
+func (passwordOption) edit(*element) {}
+func Password(v bool) EditOption     { return passwordOption(v) }
 
 // PressOption accepts common CSS options, Disabled and Focusable.
 type PressOption interface{ press(*element) }
@@ -130,7 +136,7 @@ type PressOption interface{ press(*element) }
 // root facade can return it.
 type FocusableOption struct{ focusable bool }
 
-func (o FocusableOption) press(e *element) { e.focusable = o.focusable }
+func (FocusableOption) press(*element) {}
 
 // Focusable makes a pressable container reachable by keyboard traversal.
 func Focusable(v bool) FocusableOption { return FocusableOption{v} }
@@ -141,10 +147,10 @@ type MenuOption interface{ menu(*element) }
 // ItemOption accepts common CSS options and Disabled for menu items.
 type ItemOption interface{ item(*element) }
 
-func (o CommonOption) menu(e *element)   { o.apply(e) }
-func (o CommonOption) item(e *element)   { o.apply(e) }
-func (o DisabledOption) menu(e *element) { e.disabled = o.disabled }
-func (o DisabledOption) item(e *element) { e.disabled = o.disabled }
+func (CommonOption) menu(*element)   {}
+func (CommonOption) item(*element)   {}
+func (DisabledOption) menu(*element) {}
+func (DisabledOption) item(*element) {}
 
 // OpenOption is the concrete type of Open. Exported only so the root facade
 // can return it. The padding field keeps it from being pointer-shaped: a

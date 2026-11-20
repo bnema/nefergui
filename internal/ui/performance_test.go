@@ -414,3 +414,42 @@ func TestAllocControlOptions(t *testing.T) {
 		d.Text("body")
 	})
 }
+
+// TestAllocItemAndToggleOptions guards menu item, Focusable, Checkbox and
+// Radio options.
+func TestAllocItemAndToggleOptions(t *testing.T) {
+	if debugDiagnostics {
+		t.Skip("debug builds allocate a duplicate-key map per keyed parent")
+	}
+	labels := []string{"New", "Open", "Save"}
+	open := true
+	checked := false
+	picked := "a"
+	optionsFree(t, "items and toggles", func(f *Frame) {
+		root := f.Root()
+		p, _ := root.Pressable()
+		p.Text("p")
+		root.Checkbox("Check", &checked)
+		root.Radio("A", "a", &picked)
+		m, ok := root.MenuButton("File", Open(&open))
+		if !ok {
+			panic("menu closed")
+		}
+		for _, l := range labels {
+			m.Item(l)
+		}
+	}, func(f *Frame) {
+		root := f.Root()
+		p, _ := root.Pressable(Focusable(true), Key("p"), Disabled(false))
+		p.Text("p")
+		root.Checkbox("Check", &checked, Key("cb"), Class("c"), Tooltip("t"), Disabled(false))
+		root.Radio("A", "a", &picked, Key("ra"), Class("r"), Disabled(false))
+		m, ok := root.MenuButton("File", Open(&open))
+		if !ok {
+			panic("menu closed")
+		}
+		for _, l := range labels {
+			m.Item(l, Key(l), Class("item"), Tooltip("t"), Disabled(false))
+		}
+	})
+}

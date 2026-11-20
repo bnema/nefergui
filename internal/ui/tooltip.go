@@ -10,14 +10,14 @@ const tooltipDelay = 500 * time.Millisecond
 // family. Exported only so the root facade can return it.
 type TooltipOption struct{ text string }
 
-func (o TooltipOption) container(e *element)   { e.tooltip = o.text }
-func (o TooltipOption) button(e *element)      { e.tooltip = o.text }
-func (o TooltipOption) edit(e *element)        { e.tooltip = o.text }
-func (o TooltipOption) valueOption(e *element) { e.tooltip = o.text }
-func (o TooltipOption) press(e *element)       { e.tooltip = o.text }
-func (o TooltipOption) heading(e *element)     { e.tooltip = o.text }
-func (o TooltipOption) menu(e *element)        { e.tooltip = o.text }
-func (o TooltipOption) item(e *element)        { e.tooltip = o.text }
+func (TooltipOption) container(*element)   {}
+func (TooltipOption) button(*element)      {}
+func (TooltipOption) edit(*element)        {}
+func (TooltipOption) valueOption(*element) {}
+func (TooltipOption) press(*element)       {}
+func (TooltipOption) heading(*element)     {}
+func (TooltipOption) menu(*element)        {}
+func (TooltipOption) item(*element)        {}
 
 // Tooltip shows text below the element after the pointer rests on it, or on
 // a descendant, for 500 ms. A press hides it until the pointer leaves. The
