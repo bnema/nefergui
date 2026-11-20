@@ -525,7 +525,7 @@ func (r *runtime) route(in platformInput) {
 					if captured := r.lookup(idKey(s.capture)); captured != nil && captured == target && resultByID(r.output.Tree, idKey(s.capture)) != nil && (focusable(captured) || (pressLike(captured.typ) && !captured.disabled)) {
 						if captured.typ == "button" || captured.typ == "checkbox" || captured.typ == "radio" || captured.typ == "switch" || captured.typ == "tab" || pressLike(captured.typ) {
 							if c := selectContainer(captured); c != nil {
-								r.pending = append(r.pending, inputEvent{Target: c.identity, Kind: "select", Op: pressOp(s.pressShift, s.pressCtrl), Text: captured.value, Index: captured.index, Shift: s.pressShift, Ctrl: s.pressCtrl})
+								r.pending = append(r.pending, inputEvent{Target: c.identity, Kind: "select", Op: pressOp(s.pressShift, s.pressCtrl), Text: captured.value, Index: captured.index})
 							} else {
 								queue(captured, "activate")
 							}

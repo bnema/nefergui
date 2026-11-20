@@ -3,7 +3,13 @@ package ui
 import "fmt"
 
 // TreeEvent reports what happened to a Tree this frame.
-type TreeEvent struct{ ListEvent }
+type TreeEvent struct{ list ListEvent }
+
+// Changed reports that the selection changed.
+func (e TreeEvent) Changed() bool { return e.list.Changed() }
+
+// Activated returns the row activated by Enter or a double click.
+func (e TreeEvent) Activated() (string, bool) { return e.list.Activated() }
 
 // BranchEvent reports what happened to a TreeBranch this frame.
 type BranchEvent struct{ toggled bool }

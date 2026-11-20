@@ -90,9 +90,10 @@ func (r TableRow) Cell(options ...ContainerOption) Node {
 // Table adds a grid of count rows of rowHeight logical pixels under a header
 // of columns, building only the rows near its viewport like VirtualList, with
 // the same selection gestures and keys on its body. sort is the app's sort
-// state, read by the headers. Invalid rowHeight or count < 0 give an empty
-// body. columns is read during this call and by the frame's rows: do not
-// change it before the rows are built.
+// state, read by the headers. columns is app-owned state like sort: resizing
+// writes Width in place, so keep the same slice across frames and do not
+// change it before the frame's rows are built. Invalid rowHeight or
+// count < 0 give an empty body.
 func (n Node) Table(columns []TableColumn, sort *TableSort, count int, rowHeight float64, sel *IndexSelection, options ...ContainerOption) Table {
 	box := childOf(n, "table", "grid", options)
 	if !box.valid() {

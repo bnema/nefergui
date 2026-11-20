@@ -8,7 +8,7 @@ import (
 )
 
 // selectOp is the selection operation of a "select" inputEvent, routed to a
-// selection container (List, and later VirtualList, Tree and Table) and
+// selection container (List, VirtualList, Tree and Table) and
 // applied while the container builds.
 type selectOp uint8
 
