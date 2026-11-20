@@ -72,6 +72,10 @@ func (n Node) editControl(typ, label string, value *string, options []EditOption
 	if editor.Value != *value {
 		editor.Sync(*value)
 	}
+	if child.element.password && !editor.NoHistory {
+		editor.ClearHistory()
+	}
+	editor.NoHistory = child.element.password
 	if !child.element.disabled {
 		for _, input := range child.element.events {
 			switch input.Kind {
@@ -108,6 +112,16 @@ func (n Node) editControl(typ, label string, value *string, options []EditOption
 					child.frame.diagnostics = append(child.frame.diagnostics, fmt.Sprintf("paste: %v", err))
 				}
 				ev.changed = changed || ev.changed
+			case "undo", "redo":
+				if editor.Preedit != "" {
+					break
+				}
+				editor.PreferredXValid = false
+				if input.Kind == "undo" {
+					ev.changed = editor.Undo() || ev.changed
+				} else {
+					ev.changed = editor.Redo() || ev.changed
+				}
 			case "ime-done":
 				ev.changed = editor.Done(input.IME) || ev.changed
 			case "submit":

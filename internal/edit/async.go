@@ -23,5 +23,5 @@ func (s *State) PasteAsync(data []byte, err error) (bool, error) {
 	if len(data) > MaxClipboardBytes || !utf8.Valid(data) {
 		return false, nil
 	}
-	return s.Insert(string(data)), nil
+	return s.insert(string(data), kindOther), nil
 }

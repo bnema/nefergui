@@ -58,7 +58,7 @@ func TestKeysymNames(t *testing.T) {
 		0xff52: "up", 0xff54: "down", 0xff50: "home", 0xff57: "end", 0xff55: "page_up",
 		0xff56: "page_down", 0xff08: "backspace", 0xffff: "delete", 'a': "a", 'A': "a",
 		'c': "c", 'x': "x", 'v': "v", 0xff0d: "return", 0xff8d: "kp_enter", 0xff1b: "escape",
-		'z': "", 0xffe1: "",
+		'z': "z", 'Z': "z", 'y': "y", 'Y': "y", 'q': "", 0xffe1: "",
 	} {
 		if got := keysymName(sym); got != want {
 			t.Errorf("keysym %#x: got %q want %q", sym, got, want)

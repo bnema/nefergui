@@ -503,6 +503,10 @@ func keysymName(sym uint32) string {
 		return "x"
 	case 'v', 'V':
 		return "v"
+	case 'z', 'Z':
+		return "z"
+	case 'y', 'Y':
+		return "y"
 	case keysymReturn:
 		return "return"
 	case keysymKPEnter:

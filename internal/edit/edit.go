@@ -34,6 +34,14 @@ type State struct {
 	Preedit                  string
 	PreeditBegin, PreeditEnd int
 	active                   bool
+	// NoHistory disables undo recording (password fields).
+	NoHistory bool
+	history   []change
+	redo      []change
+	bytes     int  // removed+inserted bytes held by history
+	group     bool // inside an atomic batch (IME done)
+	groupOpen bool // the batch already recorded its first change
+	sealed    bool // the next change starts a new history entry
 }
 
 func Boundaries(s string) []int {
@@ -50,6 +58,9 @@ func Boundaries(s string) []int {
 	return b
 }
 func (s *State) Sync(value string) {
+	if value != s.Value {
+		s.ClearHistory()
+	}
 	if !utf8.ValidString(value) {
 		value = strings.ToValidUTF8(value, "\uFFFD")
 	}
@@ -72,6 +83,8 @@ func clamp(s string, pos int) int {
 	return last
 }
 func (s *State) Select(start, end int) {
+	cursor, anchor := s.Cursor, s.Anchor
+	defer s.sealIfMoved(cursor, anchor)
 	s.Anchor = clamp(s.Value, start)
 	s.Cursor = clamp(s.Value, end)
 }
@@ -82,6 +95,8 @@ func (s *State) Range() (int, int) {
 	return s.Anchor, s.Cursor
 }
 func (s *State) Move(to int, shift bool) {
+	cursor, anchor := s.Cursor, s.Anchor
+	defer s.sealIfMoved(cursor, anchor)
 	s.Cursor = clamp(s.Value, to)
 	if !shift {
 		s.Anchor = s.Cursor
@@ -107,7 +122,7 @@ func (s *State) Right(shift bool) {
 	}
 	s.Move(len(s.Value), shift)
 }
-func (s *State) replace(start, end int, text string) bool {
+func (s *State) replace(start, end int, text string, kind uint8) bool {
 	if !utf8.ValidString(text) {
 		return false
 	}
@@ -120,21 +135,31 @@ func (s *State) replace(start, end int, text string) bool {
 	if next == s.Value {
 		return false
 	}
+	removed := s.Value[start:end]
+	cursorBefore, anchorBefore := s.Cursor, s.Anchor
 	s.Value = next
 	// A newly inserted combining mark can merge into the previous grapheme.
 	// Round forward to the first boundary at or after the insertion endpoint.
 	endOfInsert := start + len(text)
 	for _, boundary := range Boundaries(next) {
 		if boundary >= endOfInsert {
-			s.Move(boundary, false)
+			s.Cursor, s.Anchor = boundary, boundary
 			break
 		}
 	}
+	s.record(change{start: start, removed: removed, inserted: text, cursorBefore: cursorBefore, anchorBefore: anchorBefore, cursorAfter: s.Cursor, anchorAfter: s.Anchor, kind: kind})
 	return true
 }
-func (s *State) Insert(text string) bool { a, b := s.Range(); return s.replace(a, b, text) }
+
+// Insert replaces the selection with typed text.
+func (s *State) Insert(text string) bool { return s.insert(text, kindTyping) }
+func (s *State) insert(text string, kind uint8) bool {
+	a, b := s.Range()
+	return s.replace(a, b, text, kind)
+}
 func (s *State) Delete(backward bool, word bool) bool {
 	a, b := s.Range()
+	kind := kindOther
 	if a == b {
 		if word {
 			if backward {
@@ -147,14 +172,16 @@ func (s *State) Delete(backward bool, word bool) bool {
 				p := *s
 				p.Left(false)
 				a = p.Cursor
+				kind = kindDeleteBack
 			} else {
 				p := *s
 				p.Right(false)
 				b = p.Cursor
+				kind = kindDeleteFwd
 			}
 		}
 	}
-	return s.replace(a, b, "")
+	return s.replace(a, b, "", kind)
 }
 func (s *State) WordLeft() int {
 	var seg segmenter.Segmenter
@@ -236,7 +263,7 @@ func (s *State) Cut(c Clipboard, password bool) (bool, error) {
 	if err := s.Copy(c, false); err != nil {
 		return false, err
 	}
-	return s.replace(a, b, ""), nil
+	return s.replace(a, b, "", kindOther), nil
 }
 func (s *State) Paste(c Clipboard) (bool, error) {
 	if c == nil {
@@ -249,7 +276,7 @@ func (s *State) Paste(c Clipboard) (bool, error) {
 	if len(data) > MaxClipboardBytes || !utf8.Valid(data) {
 		return false, nil
 	}
-	return s.Insert(string(data)), nil
+	return s.insert(string(data), kindOther), nil
 }
 func (s *State) Focus(ime IME, password, multiline bool) {
 	s.active = ime != nil
@@ -290,6 +317,8 @@ type IMEBatch struct {
 }
 
 func (s *State) Done(b IMEBatch) bool {
+	s.group, s.groupOpen = true, false
+	defer func() { s.group, s.groupOpen, s.sealed = false, false, true }()
 	changed := false
 	if b.DeleteBefore > 0 || b.DeleteAfter > 0 {
 		a := s.Cursor - b.DeleteBefore
@@ -307,10 +336,10 @@ func (s *State) Done(b IMEBatch) bool {
 				break
 			}
 		}
-		changed = s.replace(a, z, "")
+		changed = s.replace(a, z, "", kindOther)
 	}
 	if b.Commit != "" {
-		changed = s.Insert(b.Commit) || changed
+		changed = s.insert(b.Commit, kindOther) || changed
 		// A commit consumes the outstanding preedit even when no new preedit is sent.
 		s.Preedit = ""
 		s.PreeditBegin, s.PreeditEnd = 0, 0

@@ -601,6 +601,21 @@ func (r *runtime) route(in platformInput) {
 						r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "text", Text: in.Key.Text})
 						changed = true
 					}
+				case "z", "y":
+					if in.Ctrl {
+						// Key repeat may undo repeatedly; nothing is queued while composing.
+						if !r.composing(e.identity) {
+							kind := "undo"
+							if name == "y" || in.Shift {
+								kind = "redo"
+							}
+							r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: kind})
+							changed = true
+						}
+					} else if typable(in.Key.Text) && !r.composing(e.identity) {
+						r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "text", Text: in.Key.Text})
+						changed = true
+					}
 				case "return", "kp_enter":
 					if e.typ == "textarea" {
 						if !r.composing(e.identity) {
