@@ -171,3 +171,14 @@ func TestProgressIndeterminateAnimatesWhileLaidOut(t *testing.T) {
 		}
 	})
 }
+
+func TestProgressIndeterminateWithoutRailRequestsNoWake(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRuntime()
+		r.styles = css.Compile(css.UA(), css.Parse(`progress {width:200px;padding-bottom:0}`))
+		r.Build(func(f *Frame) { f.Root().ProgressIndeterminate("Loading") })
+		if _, ok := (&Renderer{rt: r}).Deadline(); ok {
+			t.Fatal("a bar that paints no rail requested a wake")
+		}
+	})
+}

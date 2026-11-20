@@ -9,10 +9,11 @@ import (
 	"bnema.dev/nefergui/internal/layout"
 )
 
-// paintIndicators adds checkbox and radio indicators and slider tracks after
-// layout. They sit in the room the UA sheet reserves (checkbox and radio
-// padding-left, slider padding-bottom), are sized from font-size and colored
-// from accent-color and color, so author CSS drives them like any other paint.
+// paintIndicators adds checkbox, radio and switch indicators and slider and
+// progress tracks after layout. They sit in the room the UA sheet reserves
+// (checkbox, radio and switch padding-left, slider and progress
+// padding-bottom), are sized from font-size and colored from accent-color and
+// color, so author CSS drives them like any other paint.
 func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 	var visit func(*element)
 	visit = func(e *element) {
@@ -23,9 +24,11 @@ func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 			id := idKey(e.identity)
 			if n := resultByID(out.Tree, id); n != nil {
 				if e.typ == "progress" {
-					insertOwnCommands(out, id, progressCommands(e, n, e.computed.Style, r.frame.now))
-					if e.indeterminate {
-						// Animate only while laid out: display:none has no result.
+					commands := progressCommands(e, n, e.computed.Style, r.frame.now)
+					insertOwnCommands(out, id, commands)
+					if e.indeterminate && len(commands) > 0 {
+						// Animate only while painted: display:none has no result,
+						// and no bottom padding paints no rail.
 						r.frame.wakeAt(r.frame.now.Add(progressFrame))
 					}
 				} else {
