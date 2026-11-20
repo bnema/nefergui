@@ -210,7 +210,10 @@ func applyIndexSelect(sel *IndexSelection, op selectOp, i int) {
 	}
 }
 
-// selectIndexKey is selectKey for index containers of count rows.
+// selectIndexKey resolves a navigation key for a container of count rows
+// and the current lead index. It returns the operation and its target row;
+// ok is false when the key does nothing. selectKey maps value containers onto
+// it.
 func selectIndexKey(count, lead int, hasLead, multiple bool, name string, shift, ctrl bool, page int) (op selectOp, target int, ok bool) {
 	if count <= 0 {
 		return 0, 0, false

@@ -263,7 +263,7 @@ func (r *runtime) pageRows(c *element) int {
 // selectKey resolves a navigation key against order, the visible enabled
 // item values, and the current lead. It returns the operation and its target;
 // ok is false when the key does nothing. Value containers (List, Tree) share
-// it.
+// it; it maps the lead to its index and delegates to selectIndexKey.
 func selectKey(order []string, lead string, hasLead, multiple bool, name string, shift, ctrl bool, page int) (op selectOp, target string, ok bool) {
 	if len(order) == 0 {
 		return 0, "", false
@@ -272,63 +272,25 @@ func selectKey(order []string, lead string, hasLead, multiple bool, name string,
 	if hasLead {
 		idx = slices.Index(order, lead)
 	}
-	last := len(order) - 1
-	switch name {
-	case "space":
-		if !hasLead {
-			return 0, "", false
+	if idx < 0 && hasLead {
+		switch name {
+		case "space":
+			if ctrl && multiple {
+				return opToggle, lead, true
+			}
+			return opSet, lead, true
+		case "return", "kp_enter":
+			return opActivate, lead, true
 		}
-		if ctrl && multiple {
-			return opToggle, lead, true
-		}
-		return opSet, lead, true
-	case "return", "kp_enter":
-		if !hasLead {
-			return 0, "", false
-		}
-		return opActivate, lead, true
-	case "a":
-		if !ctrl || !multiple {
-			return 0, "", false
-		}
-		return opAll, "", true
 	}
-	next := idx
-	switch name {
-	case "down", "page_down":
-		step := 1
-		if name == "page_down" {
-			step = max(page, 1)
-		}
-		if idx < 0 {
-			next = 0
-		} else {
-			next = min(idx+step, last)
-		}
-	case "up", "page_up":
-		step := 1
-		if name == "page_up" {
-			step = max(page, 1)
-		}
-		if idx < 0 {
-			next = last
-		} else {
-			next = max(idx-step, 0)
-		}
-	case "home":
-		next = 0
-	case "end":
-		next = last
-	default:
+	op, i, ok := selectIndexKey(len(order), idx, idx >= 0, multiple, name, shift, ctrl, page)
+	if !ok {
 		return 0, "", false
 	}
-	switch {
-	case multiple && shift:
-		return opRange, order[next], true
-	case multiple && ctrl:
-		return opLead, order[next], true
+	if op == opAll {
+		return opAll, "", true
 	}
-	return opSet, order[next], true
+	return op, order[i], true
 }
 
 // reveal asks the post-layout pass to scroll the lead item of a selection
