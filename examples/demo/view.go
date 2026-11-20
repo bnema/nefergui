@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 
 	"bnema.dev/nefergui"
 )
@@ -11,6 +12,7 @@ type Model struct {
 	Notes              string
 	NewPending         bool
 	DarkMode           bool
+	About              bool
 	Density            string
 	Volume             float64
 }
@@ -44,14 +46,51 @@ func home(parent nefergui.Node, m *Model) {
 	}
 	inspector.Separator()
 	inspector.Text("Interface density", nefergui.Class("field-label"))
-	for _, d := range []struct{ label, value string }{{"Comfortable", "comfortable"}, {"Compact", "compact"}} {
-		inspector.Radio(d.label, d.value, &m.Density, nefergui.Key(d.value))
-	}
+	inspector.Select("Interface density", densities, &m.Density, nefergui.Key("density"))
 	inspector.Separator()
 	inspector.Slider(fmt.Sprintf("Volume %.0f %%", m.Volume), &m.Volume, 0, 100, 5, nefergui.Key("volume"))
 	inspector.Spacer(nefergui.Class("stretch"))
 	inspector.Text("Changes stay in this session.", nefergui.Class("hint"))
 }
+
+var densities = []string{"Comfortable", "Compact"}
+
+func fileMenu(header nefergui.Node, m *Model) {
+	menu, open := header.MenuButton("File", nefergui.Key("file"))
+	if !open {
+		return
+	}
+	if menu.Item("New").Activated() {
+		m.requestNew()
+	}
+	if recent, ok := menu.Submenu("Recent"); ok {
+		for _, name := range []string{"notes.txt", "todo.md", "draft.txt"} {
+			if recent.Item(name).Activated() {
+				m.Status = "Recent files are not stored · " + name
+			}
+		}
+	}
+	if menu.Item("Preferences").Activated() {
+		m.Page = "settings"
+	}
+	menu.Separator()
+	if menu.Item("About").Activated() {
+		m.About = true
+	}
+}
+
+func about(f *nefergui.Frame, m *Model) {
+	d, ok := f.Dialog(&m.About, nefergui.Class("about"))
+	if !ok {
+		return
+	}
+	d.Heading("NeferGUI demo", nefergui.Level(2))
+	d.Text("An immediate-mode GUI drawn with Vulkan on Wayland.", nefergui.Class("muted"))
+	if d.Button("Close", nefergui.Key("close-about")).Activated() {
+		m.About = false
+	}
+}
+
 func settings(parent nefergui.Node, m *Model) {
 	bar := parent.Row(nefergui.Class("pane-bar"))
 	bar.Text("Preferences", nefergui.Class("document-title"))
@@ -82,14 +121,15 @@ func app(f *nefergui.Frame, m *Model) {
 	if m.DarkMode {
 		theme = "dark"
 	}
-	root := f.Root(nefergui.Class("app"), nefergui.Class(theme), nefergui.Class(m.Density))
+	root := f.Root(nefergui.Class("app"), nefergui.Class(theme), nefergui.Class(strings.ToLower(m.Density)))
 	header := root.Header(nefergui.Class("header"))
 	header.Heading("NeferGUI", nefergui.Level(1), nefergui.Class("logo"))
+	fileMenu(header, m)
 	newLabel := "New"
 	if m.NewPending {
 		newLabel = "Discard & new"
 	}
-	if header.Button(newLabel, nefergui.Key("new-document")).Activated() {
+	if header.Button(newLabel, nefergui.Key("new-document"), nefergui.Tooltip("Start an empty document")).Activated() {
 		m.requestNew()
 	}
 	if m.NewPending && header.Button("Cancel", nefergui.Key("cancel-new")).Activated() {
@@ -125,4 +165,5 @@ func app(f *nefergui.Frame, m *Model) {
 	footer.Text(m.Status)
 	footer.Spacer(nefergui.Class("stretch"))
 	footer.Text("UTF-8   •   Plain text", nefergui.Class("hint"))
+	about(f, m)
 }

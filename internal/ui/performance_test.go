@@ -184,3 +184,62 @@ func TestAllocLayerFrame(t *testing.T) {
 		t.Fatalf("layer frame allocations: %.0f > root-only %.0f", layered, rootOnly)
 	}
 }
+
+// TestAllocClosedMenus guards that a closed Select and a closed MenuButton
+// cost no more than two Buttons with the same labels.
+func TestAllocClosedMenus(t *testing.T) {
+	if debugDiagnostics {
+		t.Skip("debug builds allocate a duplicate-key map per keyed parent")
+	}
+	options := []string{"Compact", "Comfortable"}
+	selected := "Compact"
+	buttons := steadyAllocs(t, func(f *Frame) {
+		root := f.Root()
+		root.Button(selected)
+		root.Button("File")
+	})
+	menus := steadyAllocs(t, func(f *Frame) {
+		root := f.Root()
+		root.Select("Density", options, &selected)
+		root.MenuButton("File")
+	})
+	t.Logf("closed menus %.0f, buttons %.0f", menus, buttons)
+	if menus > buttons {
+		t.Fatalf("closed menu allocations: %.0f > buttons %.0f", menus, buttons)
+	}
+}
+
+// TestAllocOpenMenu guards that an open 5-item menu costs no more than the
+// same items built as Pressables in an app Layer.
+func TestAllocOpenMenu(t *testing.T) {
+	if debugDiagnostics {
+		t.Skip("debug builds allocate a duplicate-key map per keyed parent")
+	}
+	labels := []string{"New", "Open", "Save", "Close", "Quit"}
+	layered := steadyAllocs(t, func(f *Frame) {
+		root := f.Root()
+		opener := root.Box()
+		opener.Button("File")
+		layer, _ := f.Layer()
+		panel := layer.Column()
+		panel.Anchor(opener, SideBelow, 0)
+		for _, l := range labels {
+			item, _ := panel.Pressable()
+			item.Text(l)
+		}
+	})
+	open := true
+	menu := steadyAllocs(t, func(f *Frame) {
+		m, ok := f.Root().MenuButton("File", Open(&open))
+		if !ok {
+			panic("menu closed")
+		}
+		for _, l := range labels {
+			m.Item(l)
+		}
+	})
+	t.Logf("open menu %.0f, layer pressables %.0f", menu, layered)
+	if menu > layered {
+		t.Fatalf("open menu allocations: %.0f > layer pressables %.0f", menu, layered)
+	}
+}

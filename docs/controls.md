@@ -34,3 +34,51 @@ Sliders are left-to-right: minimum is at the left edge. CSS `direction` is not p
 - `Pointer()`: the position of the last pointer event delivered this frame, else the last known pointer position. `Origin()`: the press point while held and in the frame reporting `DragEnded()`.
 
 Pressables are not focusable unless `Focusable(true)` is set. A disabled pressable reports no events and uses `cursor: not-allowed`; the UA sheet sets `cursor: pointer` otherwise. Give a dragged pressable a `Key` so its identity survives sibling changes during the drag.
+
+## Menus
+
+`Node.MenuButton(label, options...)` adds a button that toggles a menu below it. It returns a `Menu` and true while the menu is open; add entries in the same frame:
+
+```go
+if m, open := bar.MenuButton("File"); open {
+	if m.Item("Open").Activated() { /* ... */ }
+	if sub, ok := m.Submenu("Recent"); ok {
+		sub.Item("notes.txt")
+	}
+	m.Separator()
+	m.Item("Quit", nf.Disabled(true))
+}
+```
+
+`Menu.Item` returns an `ItemEvent`; `Activated()` reports a click, or Enter/Space on the highlighted item, and closes the whole menu. A disabled item is inert. `Separator` adds a divider that is not an item. A `Menu` is valid only for the current frame; the zero `Menu` ignores every call.
+
+`Menu.Submenu(label, options...)` adds an item that opens a nested menu to its right (to its left when there is no room). It opens when the pointer rests on the item for 300 ms, on a click, or with Right; Left or Escape closes it. The delay uses `Renderer.Deadline` (see [runtime](runtime.md)).
+
+Keyboard: Down or Up on a focused trigger opens its menu. In an open menu, Up/Down move the highlight over enabled items and wrap, Home/End jump to the first/last one, Enter/Space activate, Escape closes the top menu level and Tab closes every menu and moves focus as usual. A click outside closes the menu.
+
+`Open(&b)` hands the open state to the application: the menu reads `b` every frame and writes it back when it opens or closes itself. `MenuButton`, `Select` and `ContextMenu` accept `Open`, `Disabled`, `Tooltip` and the CSS options; a disabled trigger never opens.
+
+## Select
+
+`Node.Select(label, options, &selected, opts...)` adds a drop-down that shows `selected` and lists `options` as checked menu items. It returns a `ChangeEvent` that reports a different pick. The menu opens on the current option. `label` names the control for accessibility and is not painted. A value not in `options` shows as empty; a nil `selected` never opens.
+
+## Context menu
+
+`Node.ContextMenu(options...)` on a `Pressable` opens a menu at the pointer on a secondary press; a new secondary press reopens it at the new point. It returns a `Menu` and true while it is open. On any other node it does nothing (a diagnostic in debug builds).
+
+## Dialog
+
+`Frame.Dialog(&open, options...)` adds a modal dialog above everything built so far while `open` is true, and returns the dialog panel and true. A backdrop covers the viewport and blocks input below; pressing it does nothing. Escape sets `open` to false. Focus moves into the dialog, Tab cycles inside it, and focus returns to the previous control when it closes. Without `Key`, dialogs are identified by call order.
+
+```go
+if d, ok := f.Dialog(&m.about); ok {
+	d.Text("NeferGUI demo")
+	if d.Button("Close").Activated() {
+		m.about = false
+	}
+}
+```
+
+## Tooltip
+
+`Tooltip(text)` belongs to every option family. The text shows below the element after the pointer rests on it, or on a descendant, for 500 ms. A press hides it until the pointer leaves. The tooltip never takes input. Like submenus, the delay needs a loop that honours `Renderer.Deadline`.

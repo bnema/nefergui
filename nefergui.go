@@ -20,8 +20,9 @@ package nefergui
 import "bnema.dev/nefergui/internal/ui"
 
 // Frame is valid only during one call to the view function. Root builds the
-// application element; Layer adds an overlay plane above it; Diagnostics
-// reports identity problems in debug builds.
+// application element; Layer adds an overlay plane above it; Dialog adds a
+// modal dialog above everything built so far; Diagnostics reports identity
+// problems in debug builds.
 // Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Frame.
 type Frame = ui.Frame
 
@@ -29,9 +30,9 @@ type Frame = ui.Frame
 // frames. Container methods (Box, Row, Column, Stack, Scroll, Header, Nav,
 // Main, Section, Aside, Footer, Element, Pressable) return child nodes; Rect,
 // Anchor and AnchorPoint position a node in a Stack or Layer; control methods
-// (Button, Checkbox, Radio, Slider, Input, Textarea, Text, Heading, Image,
-// Icon, Separator, Spacer) declare controls. Interactive controls return event
-// snapshots.
+// (Button, Checkbox, Radio, Slider, Select, Input, Textarea, Text, Heading,
+// Image, Icon, Separator, Spacer) declare controls; MenuButton and ContextMenu
+// return a Menu while it is open. Interactive controls return event snapshots.
 // Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Node.
 type Node = ui.Node
 
@@ -53,6 +54,14 @@ type PressEvent = ui.PressEvent
 // Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.LayerEvent.
 type LayerEvent = ui.LayerEvent
 
+// Menu is a frame-scoped handle to an open menu panel: Item, Submenu and
+// Separator add its entries. Do not retain it between frames.
+// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Menu.
+type Menu = ui.Menu
+
+// ItemEvent is an immutable snapshot of a menu item queried with Activated.
+type ItemEvent = ui.ItemEvent
+
 // Side selects where Anchor and AnchorPoint place a node.
 type Side = ui.Side
 
@@ -68,7 +77,7 @@ const (
 type ChangeEvent = ui.ChangeEvent
 
 // Option families are sealed: ContainerOption, ButtonOption, EditOption,
-// ValueOption, HeadingOption and PressOption accept the common CSS options (Key, ID,
+// ValueOption, HeadingOption, PressOption, MenuOption and ItemOption accept the common CSS options (Key, ID,
 // Class, Inline) plus the control-specific options listed on each function.
 type (
 	ContainerOption = ui.ContainerOption
@@ -77,7 +86,13 @@ type (
 	ValueOption     = ui.ValueOption
 	HeadingOption   = ui.HeadingOption
 	PressOption     = ui.PressOption
+	MenuOption      = ui.MenuOption
+	ItemOption      = ui.ItemOption
 )
+
+// TooltipOption is the concrete type of Tooltip; it belongs to every option
+// family.
+type TooltipOption = ui.TooltipOption
 
 // commonOption belongs to every option family; disabledOption to every
 // interactive control family. Both are concrete internal types, aliased so
@@ -86,6 +101,7 @@ type (
 	commonOption    = ui.CommonOption
 	disabledOption  = ui.DisabledOption
 	focusableOption = ui.FocusableOption
+	openOption      = ui.OpenOption
 )
 
 // Key identifies an element among its siblings across frames.
@@ -106,6 +122,15 @@ func Disabled(v bool) disabledOption { return ui.Disabled(v) }
 // Focusable makes a Pressable reachable by Tab; Enter and Space then
 // activate it. Pressables are not focusable by default.
 func Focusable(v bool) focusableOption { return ui.Focusable(v) }
+
+// Open hands a menu's open state to the application: the menu reads *p every
+// frame and writes it back when it opens or closes itself. Use it with MenuButton, Select
+// or ContextMenu.
+func Open(p *bool) openOption { return ui.Open(p) }
+
+// Tooltip shows text below the element after the pointer rests on it, or on
+// a descendant, for 500 ms. A press hides it until the pointer leaves.
+func Tooltip(text string) TooltipOption { return ui.Tooltip(text) }
 
 // Level sets the accessibility heading level (1 through 6).
 func Level(level int) HeadingOption { return ui.Level(level) }

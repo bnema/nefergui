@@ -13,6 +13,11 @@ import "bnema.dev/nefergui/internal/ui"
 // Pending() reports a built frame waiting for the GPU rather than the
 // compositor; arm a short timer (about 2 ms) and call Render again.
 //
+// Deadline() reports when the last frame wants another one without input
+// (a tooltip or submenu delay); arm a timer for it and call Render when it
+// fires. A loop that ignores it still works: delayed effects wait for the
+// next input.
+//
 // Render is generic over the model type, so it is a generic method:
 //
 //	ok, err := r.Render(&out, &model, view)

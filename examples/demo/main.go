@@ -80,7 +80,7 @@ func run(ctx context.Context, frames int) (err error) {
 		return fmt.Errorf("connect: %w", err)
 	}
 	d := &demo{conn: conn, styles: styles, frames: frames, cursor: neferclient.CursorDefault, model: Model{
-		Page: "home", Status: "Ready", Density: "comfortable", Volume: 40,
+		Page: "home", Status: "Ready", Density: "Comfortable", Volume: 40,
 		Notes: "Project notes\n\nA native text workspace built with NeferGUI.\n\nSelect text, edit a paragraph, or paste from your clipboard.\nUse the properties pane to try radio buttons and the slider.\n\nEverything stays in memory for this session.",
 	}}
 	// Close the connection first (it destroys every Wayland object), then
@@ -96,7 +96,7 @@ func run(ctx context.Context, frames int) (err error) {
 	}
 	d.seat = conn.Seat()
 
-	var tick <-chan time.Time
+	var tick, deadline <-chan time.Time
 	for !d.done {
 		select {
 		case <-ctx.Done():
@@ -107,6 +107,7 @@ func run(ctx context.Context, frames int) (err error) {
 			}
 		case <-d.rwake: // another goroutine asked for a frame
 		case <-tick: // a built frame was waiting for the GPU
+		case <-deadline: // the last frame asked for a delayed redraw (tooltip, submenu)
 		}
 		if d.err != nil {
 			return d.err
@@ -114,9 +115,14 @@ func run(ctx context.Context, frames int) (err error) {
 		if err = d.draw(); err != nil {
 			return err
 		}
-		tick = nil
+		tick, deadline = nil, nil
 		if d.r != nil && d.r.Pending() {
 			tick = time.After(2 * time.Millisecond)
+		}
+		if d.r != nil {
+			if at, ok := d.r.Deadline(); ok {
+				deadline = time.After(time.Until(at))
+			}
 		}
 	}
 	return nil
