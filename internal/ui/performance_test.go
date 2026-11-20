@@ -458,6 +458,7 @@ func TestAllocItemAndToggleOptions(t *testing.T) {
 // no more than an existing equivalent.
 func TestAllocPhase3Controls(t *testing.T) {
 	on, choice, text, v := true, "b", "3", 3.0
+	determinateView := func(f *Frame) { f.Root().Progress("A", 0.5, Key("a")) }
 	pairs := []struct {
 		name          string
 		control, base func(*Frame)
@@ -498,16 +499,16 @@ func TestAllocPhase3Controls(t *testing.T) {
 				box.Button("×", Key("\x00dismiss"))
 			}},
 		{"progress vs slider",
-			func(f *Frame) { f.Root().Progress("A", 0.5, Key("a")) },
+			determinateView,
 			func(f *Frame) { f.Root().Slider("A", &v, 0, 10, 1, Key("a")) }},
 	}
 	for _, p := range pairs {
 		control, base := steadyAllocs(t, p.control), steadyAllocs(t, p.base)
-		if control > base || (base == 0 && control != 0) {
+		if control > base {
 			t.Errorf("%s: %v allocs > %v", p.name, control, base)
 		}
 	}
-	determinate := steadyAllocs(t, pairs[4].control)
+	determinate := steadyAllocs(t, determinateView)
 	synctest.Test(t, func(t *testing.T) {
 		// Each frame advances the clock, so the segment moves and a wake is
 		// requested every frame.
