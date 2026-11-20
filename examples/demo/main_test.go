@@ -76,3 +76,14 @@ func TestTrackModsFollowsModifierKeys(t *testing.T) {
 		t.Fatalf("plain key = %v", got)
 	}
 }
+
+func TestSidebarOpensTheOneSelectedItem(t *testing.T) {
+	m := Model{Page: "home", Files: nefergui.Selection{Multiple: true}}
+	m.Files.Set("home")
+	m.Files.Toggle("settings")
+	m.Files.Toggle("settings") // the lead is now settings, but only home is selected
+	m.openSingle()
+	if m.Page != "home" {
+		t.Fatalf("opened %s, want home: %+v", m.Page, m)
+	}
+}

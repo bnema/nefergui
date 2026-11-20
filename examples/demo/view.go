@@ -64,10 +64,20 @@ func sidebarTree(parent nefergui.Node, m *Model) {
 	}
 	if v, ok := ev.Activated(); ok {
 		m.openFile(v)
-	} else if ev.Changed() && m.Files.Len() == 1 {
-		if v, ok := m.Files.Lead(); ok {
-			m.openFile(v)
-		}
+	} else if ev.Changed() {
+		m.openSingle()
+	}
+}
+
+// openSingle opens the selected value when exactly one is selected. The lead
+// is not used: Ctrl+click makes the toggled value the lead even when it
+// removes it from the selection.
+func (m *Model) openSingle() {
+	if m.Files.Len() != 1 {
+		return
+	}
+	for v := range m.Files.All() {
+		m.openFile(v)
 	}
 }
 

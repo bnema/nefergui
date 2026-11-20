@@ -101,12 +101,13 @@ func dataPage(parent nefergui.Node, m *Model) {
 	bar.Spacer(nefergui.Class("stretch"))
 	bar.Text("10 000 generated rows", nefergui.Class("hint"))
 	t := pane.Table(d.Columns, &d.Sort, len(d.Order), 28, &d.Selected, nefergui.Key("data-table"), nefergui.Class("data-table"))
+	// Resolve an activation against the order it was made in, before a sort.
+	if pos, ok := t.Activated(); ok && pos >= 0 && pos < len(d.Order) {
+		m.Status = "Opened " + d.Names[d.Order[pos]]
+	}
 	if t.SortChanged() {
 		d.sortRows()
 		d.Selected.Clear() // selection holds display positions
-	}
-	if pos, ok := t.Activated(); ok && pos >= 0 && pos < len(d.Order) {
-		m.Status = "Opened " + d.Names[d.Order[pos]]
 	}
 	for i := t.First(); i < t.Last(); i++ {
 		r := d.Order[i]
