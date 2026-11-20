@@ -50,3 +50,14 @@ menuseparator { height: 1px; margin: 4px 0; background: #d0d0d0; }
 backdrop { display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.4); }
 dialog { padding: 16px; background: #ffffff; color: #1e1e1e; border-radius: 8px; box-shadow: 0 8px 32px rgba(0,0,0,0.35); max-width: 90%; max-height: 90%; overflow-y: auto; }
 tooltip { padding: 4px 8px; background: #1e1e1e; color: #ffffff; border-radius: 4px; font-size: 13px; }
+splitpane { display: flex; overflow: hidden; }
+splitpane.horizontal { flex-direction: row; }
+splitpane.vertical { flex-direction: column; }
+splitfirst { display: block; overflow: hidden; }
+splitsecond { display: block; overflow: hidden; flex-grow: 1; flex-shrink: 1; min-width: 0; min-height: 0; }
+splitfirst.even, splitsecond.even { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; min-height: 0; }
+splitter { display: block; flex-shrink: 0; background: #d0d0d0; }
+splitpane.horizontal > splitter { width: 6px; cursor: col-resize; }
+splitpane.vertical > splitter { height: 6px; cursor: row-resize; }
+splitter:hover, splitter:focus-visible { background: #3584e4; }
+splitter:disabled { cursor: auto; background: #d0d0d0; }

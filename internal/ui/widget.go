@@ -16,15 +16,16 @@ type widgetState struct {
 	scrollHighlight bool    // scroll the highlighted item into view after layout
 	layerKey        string  // internal layer key, allocated once
 	restore         *identity
-	shown           bool   // dialog panel laid out and focused
-	restoreSet      bool   // restore was captured on the first show
-	seen            uint64 // last frame generation that used the state
-	numDraft        string // Number: text bound to the editor
-	numText         string // Number: formatted committed value, cached
-	numShown        uint64 // Number: float bits numText was formatted from
-	numStep         uint64 // Number: step bits numText was formatted with
-	numFormatted    bool   // Number: numText is valid
-	numEditing      bool   // Number: the input had focus last frame
+	shown           bool    // dialog panel laid out and focused
+	restoreSet      bool    // restore was captured on the first show
+	seen            uint64  // last frame generation that used the state
+	numDraft        string  // Number: text bound to the editor
+	numText         string  // Number: formatted committed value, cached
+	numShown        uint64  // Number: float bits numText was formatted from
+	numStep         uint64  // Number: step bits numText was formatted with
+	numFormatted    bool    // Number: numText is valid
+	numEditing      bool    // Number: the input had focus last frame
+	splitStart      float64 // SplitPane: first pane size when the splitter press began
 }
 
 // widget returns the state owned by owner, creating it on first use, and

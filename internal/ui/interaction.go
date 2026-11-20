@@ -207,7 +207,7 @@ func focusable(e *element) bool {
 	switch e.typ {
 	case "pressable":
 		return e.focusable
-	case "select", "menubutton":
+	case "select", "menubutton", "splitter":
 		return true
 	case "button", "checkbox", "input", "radio", "slider", "textarea", "switch", "tab":
 		return true
@@ -638,6 +638,13 @@ func (r *runtime) route(in platformInput) {
 				}
 			}
 			break
+		}
+		if e := r.lookup(idKey(s.focus)); focusable(e) && e.typ == "splitter" {
+			switch name {
+			case "left", "right", "up", "down", "home", "end":
+				r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "split-key", Text: name, Shift: in.Shift})
+				changed = true
+			}
 		}
 		if e := r.lookup(idKey(s.focus)); focusable(e) && e.typ == "tab" {
 			if next := r.tabSibling(e, name); next != nil {
