@@ -234,6 +234,17 @@ func (r *runtime) focusOrder() []*element {
 	walk(r.output.Tree)
 	return result
 }
+
+// inMenu reports whether e lies in a menu layer.
+func inMenu(e *element) bool {
+	for ; e != nil; e = e.parent {
+		if e.typ == "layer" && e.layerKind == layerMenu {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *runtime) setFocus(e *element, visible bool) bool {
 	var id *identity
 	if focusable(e) {
@@ -437,7 +448,8 @@ func (r *runtime) route(in platformInput) {
 				if target != nil {
 					s.capture = target.identity
 				}
-				if in.Button == pointerPrimary && r.setFocus(target, false) {
+				// A press inside a menu keeps focus on its trigger, so Down reopens it.
+				if in.Button == pointerPrimary && !inMenu(hit) && r.setFocus(target, false) {
 					changed = true
 				}
 				if in.Button == pointerPrimary && focusable(target) && (target.typ == "input" || target.typ == "textarea") {

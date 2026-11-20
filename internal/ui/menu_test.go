@@ -342,3 +342,30 @@ func TestMenuItemsFillPanel(t *testing.T) {
 		}
 	}
 }
+
+// Picking an item with the pointer keeps focus on the trigger, so Down
+// reopens the menu.
+func TestMenuItemPressKeepsTriggerFocus(t *testing.T) {
+	r := menuRuntime()
+	var open bool
+	var hits [4]int
+	view := fourItems(&hits, &open)
+	r.Build(view)
+	click(r, view, 5, 5)
+	if !open {
+		t.Fatal("menu did not open")
+	}
+	x, y := menuItemBox(t, r, 0)
+	click(r, view, x, y)
+	r.Build(view)
+	if hits[0] != 1 || open {
+		t.Fatalf("pick: hits=%v open=%v", hits, open)
+	}
+	if e := r.lookup(idKey(r.state.focus)); e == nil || e.typ != "menubutton" {
+		t.Fatalf("focus after pick: %+v", e)
+	}
+	press(r, view, "down")
+	if !open {
+		t.Fatal("Down did not reopen the menu")
+	}
+}
