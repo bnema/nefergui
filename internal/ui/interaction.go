@@ -666,6 +666,9 @@ func (r *runtime) route(in platformInput) {
 		}
 		if e := r.lookup(idKey(s.focus)); focusable(e) && (e.typ == "list" || e.typ == "virtuallist" || e.typ == "tree" || e.typ == "tablebody") {
 			if selectKeyName(name, in.Ctrl) || (e.typ == "tree" && (name == "left" || name == "right")) {
+				if in.Key.Repeat && (name == "return" || name == "kp_enter" || name == "space" || name == "a") {
+					break // activate, select and select all once per press; navigation repeats
+				}
 				page := 0 // index containers page by their row height
 				if e.typ == "list" || e.typ == "tree" {
 					page = r.pageRows(e)

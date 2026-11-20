@@ -83,6 +83,31 @@ func TestListEnterActivatesAndRepeat(t *testing.T) {
 	}
 }
 
+func TestListActionKeysIgnoreRepeat(t *testing.T) {
+	h := newList(&Selection{Multiple: true})
+	h.focusList()
+	h.key("down", false, false, false)
+	h.key("return", false, false, false)
+	h.key("return", false, false, true)
+	h.key("kp_enter", false, false, true)
+	if !slices.Equal(h.activated, []string{"a"}) {
+		t.Fatalf("held enter activated %v", h.activated)
+	}
+	h.key("space", false, true, false) // Ctrl+Space toggles a off
+	h.key("space", false, true, true)
+	if h.sel.Has("a") {
+		t.Fatal("held ctrl+space toggled on repeat")
+	}
+	h.key("a", false, true, true) // a repeat alone selects nothing
+	if h.sel.Len() != 0 {
+		t.Fatalf("ctrl+a repeat selected %v", h.selected())
+	}
+	h.key("down", false, false, true) // navigation still repeats
+	if lead, _ := h.sel.Lead(); lead != "b" {
+		t.Fatalf("down repeat lead %q", lead)
+	}
+}
+
 func TestListOneTabStop(t *testing.T) {
 	r := newRuntime()
 	r.width, r.height = 400, 400

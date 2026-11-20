@@ -466,3 +466,20 @@ func TestVirtualUnboundedDiagnostic(t *testing.T) {
 		}
 	}
 }
+
+func TestVirtualEnterRepeatActivatesOnce(t *testing.T) {
+	h := newVirtual(100, 20)
+	h.sel = &IndexSelection{}
+	h.build()
+	h.r.mu.Lock()
+	h.r.setFocus(h.list(), true)
+	h.r.mu.Unlock()
+	h.key("down", false, false)
+	for _, repeat := range []bool{false, true, true} {
+		h.r.route(platformInput{Kind: "key", Key: keyEvent{Name: "return", Pressed: true, Repeat: repeat}})
+		h.build()
+	}
+	if len(h.activated) != 1 {
+		t.Fatalf("held enter activated %v", h.activated)
+	}
+}
