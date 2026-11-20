@@ -21,6 +21,8 @@ type inputEvent struct {
 	IME         edit.IMEBatch
 	X, Y        float64     // pointer position in logical pixels
 	Track       layout.Rect // committed slider content box
+	Index       int         // "select": item index for index-addressed containers
+	Op          selectOp    // "select": the selection operation
 }
 
 // runtime serializes frame construction; Queue and Redraw may be called concurrently.

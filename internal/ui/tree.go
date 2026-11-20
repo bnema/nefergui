@@ -101,6 +101,8 @@ type element struct {
 	level         int
 	rect          layout.Rect // absolute geometry, see Node.Rect
 	hasRect       bool
+	value         string     // listitem value
+	listSel       *Selection // list: the app selection, read by its items
 	// fixedW and fixedH, when hasFixedW or hasFixedH is set, are border-box
 	// sizes set by a component; see layout.Node.FixedW.
 	fixedW, fixedH       float64

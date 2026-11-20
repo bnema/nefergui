@@ -16,6 +16,7 @@ type Selection struct {
 	set                map[string]struct{}
 	anchor, lead       string
 	hasAnchor, hasLead bool
+	rev                uint64 // bumped when the set changes
 }
 
 // Has reports whether v is selected.
@@ -43,6 +44,7 @@ func (s *Selection) Set(v string) {
 	if !(len(s.set) == 1 && s.Has(v)) {
 		clear(s.set)
 		s.add(v)
+		s.rev++
 	}
 	s.anchor, s.lead, s.hasAnchor, s.hasLead = v, v, true, true
 }
@@ -59,11 +61,15 @@ func (s *Selection) Toggle(v string) {
 	} else {
 		s.add(v)
 	}
+	s.rev++
 	s.anchor, s.lead, s.hasAnchor, s.hasLead = v, v, true, true
 }
 
 // Clear empties the selection and forgets the anchor and the lead.
 func (s *Selection) Clear() {
+	if len(s.set) > 0 {
+		s.rev++
+	}
 	clear(s.set)
 	s.anchor, s.lead, s.hasAnchor, s.hasLead = "", "", false, false
 }
@@ -96,6 +102,7 @@ func (s *Selection) selectRange(order []string, from, to int) {
 		for _, v := range order[lo : hi+1] {
 			s.add(v)
 		}
+		s.rev++
 	}
 	if !s.hasAnchor {
 		s.anchor, s.hasAnchor = order[from], true

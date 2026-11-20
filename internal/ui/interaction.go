@@ -207,7 +207,7 @@ func focusable(e *element) bool {
 	switch e.typ {
 	case "pressable":
 		return e.focusable
-	case "select", "menubutton", "splitter":
+	case "select", "menubutton", "splitter", "list":
 		return true
 	case "button", "checkbox", "input", "radio", "slider", "textarea", "switch", "tab":
 		return true
@@ -455,6 +455,9 @@ func (r *runtime) route(in platformInput) {
 					}
 					if target.identity.same(s.lastPressTarget) && !s.lastPress.IsZero() && at.Sub(s.lastPress) >= 0 && at.Sub(s.lastPress) <= 500*time.Millisecond && math.Hypot(in.X-s.lastPressX, in.Y-s.lastPressY) <= 4 {
 						r.pending = append(r.pending, inputEvent{Target: target.identity, Kind: "double-activate", X: in.X, Y: in.Y})
+						if c := selectContainer(target); c != nil {
+							r.pending = append(r.pending, inputEvent{Target: c.identity, Kind: "select", Op: opActivate, Text: target.value})
+						}
 						s.lastPress, s.lastPressTarget = time.Time{}, nil // a third press starts a new sequence
 					} else {
 						s.lastPress, s.lastPressX, s.lastPressY, s.lastPressTarget = at, in.X, in.Y, target.identity
@@ -475,7 +478,11 @@ func (r *runtime) route(in platformInput) {
 				}
 				// A press inside a menu keeps focus on its trigger, so Down reopens it.
 				// A Number stepper press keeps focus in its field.
-				if in.Button == pointerPrimary && !inMenu(hit) && (target == nil || target.typ != "stepper") && r.setFocus(target, false) {
+				focusTarget := target
+				if c := selectContainer(target); c != nil {
+					focusTarget = c // a press on an item focuses its container
+				}
+				if in.Button == pointerPrimary && !inMenu(hit) && (target == nil || target.typ != "stepper") && r.setFocus(focusTarget, false) {
 					changed = true
 				}
 				if in.Button == pointerPrimary && focusable(target) && (target.typ == "input" || target.typ == "textarea") {
@@ -510,7 +517,11 @@ func (r *runtime) route(in platformInput) {
 					}
 					if captured := r.lookup(idKey(s.capture)); captured != nil && captured == target && resultByID(r.output.Tree, idKey(s.capture)) != nil && (focusable(captured) || (pressLike(captured.typ) && !captured.disabled)) {
 						if captured.typ == "button" || captured.typ == "checkbox" || captured.typ == "radio" || captured.typ == "switch" || captured.typ == "tab" || pressLike(captured.typ) {
-							queue(captured, "activate")
+							if c := selectContainer(captured); c != nil {
+								r.pending = append(r.pending, inputEvent{Target: c.identity, Kind: "select", Op: pressOp(s.pressShift, s.pressCtrl), Text: captured.value, Shift: s.pressShift, Ctrl: s.pressCtrl})
+							} else {
+								queue(captured, "activate")
+							}
 						}
 					}
 				}

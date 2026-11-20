@@ -61,3 +61,9 @@ splitpane.horizontal > splitter { width: 6px; cursor: col-resize; }
 splitpane.vertical > splitter { height: 6px; cursor: row-resize; }
 splitter:hover, splitter:focus-visible { background: #3584e4; }
 splitter:disabled { cursor: auto; background: #d0d0d0; }
+list { display: flex; flex-direction: column; }
+list:focus-visible { outline: 2px solid #3584e4; }
+listitem { display: block; padding: 4px 8px; cursor: default; }
+listitem:hover { background: #eef3fa; }
+listitem:checked { background: #d7e6f8; }
+listitem:disabled { opacity: 0.5; }
