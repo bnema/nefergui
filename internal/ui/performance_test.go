@@ -530,3 +530,181 @@ func TestAllocPhase3Controls(t *testing.T) {
 		}
 	})
 }
+
+// TestAllocDataDisplay guards that each data display control's steady frame
+// costs no more than the same visible nodes built with existing containers.
+func TestAllocDataDisplay(t *testing.T) {
+	keys := pressRowKeys[:20]
+	sel := &Selection{Multiple: true}
+	sel.Set(keys[3])
+	isel := &IndexSelection{Multiple: true}
+	isel.SelectAll(1_000_000)
+	size := 200.0
+	columns := []TableColumn{{Title: "Name", Width: 120, Sortable: true}, {Title: "Size", Width: 80}, {Title: "Kind"}}
+	sort := &TableSort{Column: 0}
+	// 300px / 20px rows + 2 rows of slack below: 17 rows from 0.
+	const rows = 17
+	pairs := []struct {
+		name          string
+		control, base func(*Frame)
+	}{
+		{"list vs column of pressables",
+			func(f *Frame) {
+				list, _ := f.Root().List(sel)
+				for _, k := range keys {
+					list.ListItem(k).Text(k)
+				}
+			},
+			func(f *Frame) {
+				col := f.Root().Column()
+				for _, k := range keys {
+					row, _ := col.Pressable(Key(k))
+					row.Text(k)
+				}
+			}},
+		{"virtual list of 1e6 vs column of the built rows",
+			func(f *Frame) {
+				r := f.Root().VirtualList(1_000_000, 20, isel, Class("h300"))
+				for i := r.First(); i < r.Last(); i++ {
+					r.Row(i).Text(pressRowKeys[i%len(pressRowKeys)])
+				}
+			},
+			func(f *Frame) {
+				col := f.Root().Scroll(Class("h300")).Column()
+				col.Box() // the spacer
+				for i := range rows {
+					row, _ := col.Pressable(Key(keys[i]))
+					row.Text(keys[i])
+				}
+			}},
+		{"tree vs nested columns",
+			func(f *Frame) {
+				tree, _ := f.Root().Tree(sel)
+				for _, k := range keys[:5] {
+					g, _ := tree.TreeBranch(k, k, true)
+					for _, l := range keys[5:8] {
+						g.TreeItem(l, l)
+					}
+				}
+			},
+			func(f *Frame) {
+				col := f.Root().Column()
+				for _, k := range keys[:5] {
+					item := col.Column(Key(k))
+					row, _ := item.Pressable()
+					row.Box()
+					row.Text(k)
+					g := item.Column()
+					for _, l := range keys[5:8] {
+						leaf := g.Column(Key(l))
+						lr, _ := leaf.Pressable()
+						lr.Text(l)
+					}
+				}
+			}},
+		{"table vs rows of fixed cells",
+			func(f *Frame) {
+				tb := f.Root().Table(columns, sort, 1_000_000, 20, isel, Class("h300"))
+				for i := tb.First(); i < tb.Last(); i++ {
+					row := tb.Row(i)
+					for range columns {
+						row.Cell().Text(pressRowKeys[i%len(pressRowKeys)])
+					}
+				}
+			},
+			func(f *Frame) {
+				col := f.Root().Column()
+				head := col.Row()
+				for _, c := range columns {
+					h, _ := head.Pressable()
+					h.Text(c.Title)
+					h.Box()
+					h.Box()
+				}
+				body := col.Scroll(Class("h300")).Column()
+				body.Box() // the spacer
+				for i := range rows {
+					row, _ := body.Pressable(Key(keys[i]))
+					for range columns {
+						row.Box().Text(keys[i])
+					}
+				}
+			}},
+		{"split pane vs row with three boxes",
+			func(f *Frame) {
+				a, b, _ := f.Root().SplitPane(Horizontal, &size, 0, 1000)
+				a.Text("a")
+				b.Text("b")
+			},
+			func(f *Frame) {
+				row := f.Root().Row()
+				row.Box().Text("a")
+				row.Box()
+				row.Box().Text("b")
+			}},
+	}
+	for _, p := range pairs {
+		control, base := steadyAllocsCSS(t, ".h300 {height:300px}", p.control), steadyAllocsCSS(t, ".h300 {height:300px}", p.base)
+		t.Logf("%s: %v vs %v", p.name, control, base)
+		if control > base {
+			t.Errorf("%s: %v allocs > %v", p.name, control, base)
+		}
+	}
+}
+
+// steadyAllocsCSS is steadyAllocs with extra author CSS after the demo
+// sheet, so views size nodes by class instead of a per-frame Inline parse.
+func steadyAllocsCSS(t *testing.T, extra string, view func(*Frame)) float64 {
+	t.Helper()
+	r := demoRuntime(t)
+	sheet, err := os.ReadFile("testdata/demo.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.styles = css.Compile(css.UA(), css.Parse(string(sheet)+"\n"+extra))
+	for range 3 {
+		r.Redraw()
+		if !r.Build(view) {
+			t.Fatal("initial build failed")
+		}
+	}
+	return testing.AllocsPerRun(10, func() {
+		r.Redraw()
+		if !r.Build(view) {
+			panic("steady frame failed")
+		}
+	})
+}
+
+// treeBenchNames are the 300 branch values and their 3 leaf values each.
+var treeBenchNames = func() (names [300][4]string) {
+	for i := range names {
+		branch := pressRowKeys[i/20] + pressRowKeys[i%20]
+		names[i] = [4]string{branch, branch + "/a", branch + "/b", branch + "/c"}
+	}
+	return names
+}()
+
+// treeBenchView builds 300 expanded branches of 3 leaves each.
+func treeBenchView(f *Frame) {
+	tree, _ := f.Root().Tree(nil)
+	for _, n := range treeBenchNames {
+		g, _ := tree.TreeBranch(n[0], n[0], true)
+		for _, leaf := range n[1:] {
+			g.TreeItem(leaf, leaf)
+		}
+	}
+}
+
+func BenchmarkTreeFrame(b *testing.B) {
+	r := demoRuntime(b)
+	r.Build(treeBenchView)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		r.Redraw()
+		if !r.Build(treeBenchView) {
+			b.Fatal("build failed")
+		}
+	}
+}
