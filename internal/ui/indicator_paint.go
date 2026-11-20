@@ -15,6 +15,7 @@ import (
 // padding-bottom), are sized from font-size and colored from accent-color and
 // color, so author CSS drives them like any other paint.
 func (r *runtime) paintIndicators(root *element, out *layout.Output) {
+	r.paintCmds, r.deferred = r.paintCmds[:0], r.deferred[:0]
 	var visit func(*element)
 	visit = func(e *element) {
 		if e == nil {
@@ -23,15 +24,13 @@ func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 		if e.typ == "treetoggle" && e.computed != nil {
 			id := idKey(e.identity)
 			if n := resultByID(out.Tree, id); n != nil {
-				var buf [16]layout.Command // a 16px toggle needs 5 strips; stays on the stack
-				insertOwnCommands(out, e, id, chevronCommands(buf[:0], e, n, e.computed.Style))
+				r.deferPaint(e, chevronCommands(r.paintCmds, e, n, e.computed.Style))
 			}
 		}
 		if e.typ == "sortindicator" && e.sortDir != 0 && e.computed != nil {
 			id := idKey(e.identity)
 			if n := resultByID(out.Tree, id); n != nil {
-				var buf [16]layout.Command // a 1em indicator needs a few strips; stays on the stack
-				insertOwnCommands(out, e, id, sortCommands(buf[:0], e, n, e.computed.Style))
+				r.deferPaint(e, sortCommands(r.paintCmds, e, n, e.computed.Style))
 			}
 		}
 		if (e.typ == "checkbox" || e.typ == "radio" || e.typ == "slider" || e.typ == "switch" || e.typ == "progress") && e.computed != nil {
@@ -39,14 +38,14 @@ func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 			if n := resultByID(out.Tree, id); n != nil {
 				if e.typ == "progress" {
 					commands := progressCommands(e, n, e.computed.Style, r.frame.now)
-					insertOwnCommands(out, e, id, commands)
+					insertOwnCommands(out, id, commands)
 					if e.indeterminate && len(commands) > 0 {
 						// Animate only while painted: display:none has no result,
 						// and no bottom padding paints no rail.
 						r.frame.wakeAt(r.frame.now.Add(progressFrame))
 					}
 				} else {
-					insertOwnCommands(out, e, id, indicatorCommands(e, n, e.computed.Style))
+					insertOwnCommands(out, id, indicatorCommands(e, n, e.computed.Style))
 				}
 			}
 		}
@@ -55,6 +54,121 @@ func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 		}
 	}
 	visit(root)
+	r.insertDeferred(root, out)
+}
+
+// deferredPaint is a run of r.paintCmds waiting for its slot in the display.
+type deferredPaint struct {
+	e          *element
+	start, end int
+	at         int
+}
+
+// paintSpan locates an element's own commands in the display list; -1 means
+// none.
+type paintSpan struct{ first, end, push, pop int }
+
+// deferPaint records commands appended to r.paintCmds for e, inserted by
+// insertDeferred once the display list is final.
+func (r *runtime) deferPaint(e *element, commands []layout.Command) {
+	start := len(r.paintCmds)
+	r.paintCmds = commands
+	if len(commands) > start {
+		r.deferred = append(r.deferred, deferredPaint{e: e, start: start, end: len(commands)})
+	}
+}
+
+// insertDeferred inserts every deferred run in one pass. An element with
+// commands of its own gets them like insertOwnCommands; one without goes
+// before the first command of an element later in tree order (a later
+// sibling subtree of it or of an ancestor) or an ancestor's clip-pop, so it
+// stays inside its ancestors' clips. The cost is linear in the display list
+// and the tree, and steady frames reuse every buffer.
+func (r *runtime) insertDeferred(root *element, out *layout.Output) {
+	if len(r.deferred) == 0 {
+		return
+	}
+	if r.paintIndex == nil {
+		r.paintIndex = make(map[string]paintSpan)
+	}
+	clear(r.paintIndex)
+	for i, c := range out.Display {
+		sp, ok := r.paintIndex[c.ID]
+		if !ok {
+			sp = paintSpan{first: i, end: -1, push: -1, pop: -1}
+		}
+		switch c.Op {
+		case "clip-push":
+			if sp.push < 0 {
+				sp.push = i
+			}
+		case "clip-pop":
+			sp.pop = i
+		}
+		if sp.push < 0 {
+			sp.end = i + 1
+		}
+		r.paintIndex[c.ID] = sp
+	}
+	r.subtreeFirst(root)
+	for k := range r.deferred {
+		d := &r.deferred[k]
+		d.at = r.paintSlot(d.e, len(out.Display))
+	}
+	slices.SortStableFunc(r.deferred, func(a, b deferredPaint) int { return a.at - b.at })
+	// Grow once, then move the tail backwards, dropping each run at its slot.
+	n := len(out.Display)
+	out.Display = slices.Grow(out.Display, len(r.paintCmds))[:n+len(r.paintCmds)]
+	dst, src := len(out.Display), n
+	for k := len(r.deferred) - 1; k >= 0; k-- {
+		d := r.deferred[k]
+		moved := src - d.at
+		dst -= moved
+		copy(out.Display[dst:], out.Display[d.at:src])
+		src = d.at
+		dst -= d.end - d.start
+		copy(out.Display[dst:], r.paintCmds[d.start:d.end])
+	}
+}
+
+// subtreeFirst stores in e.paintFirst the first display index of a command
+// of e or a descendant, or -1, and returns it.
+func (r *runtime) subtreeFirst(e *element) int {
+	first := -1
+	if sp, ok := r.paintIndex[idKey(e.identity)]; ok {
+		first = sp.first
+	}
+	for _, c := range e.children {
+		if f := r.subtreeFirst(c); f >= 0 && (first < 0 || f < first) {
+			first = f
+		}
+	}
+	e.paintFirst = first
+	return first
+}
+
+// paintSlot returns the display index the commands of e go to.
+func (r *runtime) paintSlot(e *element, end int) int {
+	if sp, ok := r.paintIndex[idKey(e.identity)]; ok {
+		if sp.push >= 0 {
+			return sp.push
+		}
+		return sp.end
+	}
+	for a := e; a.parent != nil; a = a.parent {
+		p := a.parent
+		after := false
+		for _, c := range p.children {
+			if after && c.paintFirst >= 0 {
+				return c.paintFirst
+			}
+			after = after || c == a
+		}
+		if sp, ok := r.paintIndex[idKey(p.identity)]; ok && sp.pop >= 0 {
+			return sp.pop
+		}
+	}
+	return end
 }
 
 // chevronCommands paints the disclosure triangle of a tree branch, centered
@@ -215,7 +329,7 @@ func sliderCommands(e *element, n *layout.Result, base layout.Command, size floa
 // insertOwnCommands places padding paint after the element's box paint and
 // before its content: at its clip-push when it clips (the clip is the content
 // box, which would hide the padding), otherwise after its last command.
-func insertOwnCommands(out *layout.Output, e *element, id string, commands []layout.Command) {
+func insertOwnCommands(out *layout.Output, id string, commands []layout.Command) {
 	at := -1
 	for i := range out.Display {
 		if out.Display[i].ID != id {
@@ -227,60 +341,7 @@ func insertOwnCommands(out *layout.Output, e *element, id string, commands []lay
 		}
 		at = i + 1
 	}
-	if at < 0 && len(commands) > 0 {
-		at = paintSlot(out.Display, e)
-	}
 	insertAt(out, at, commands)
-}
-
-// paintSlot returns where commands of e go when e has no command of its own:
-// before the first command of an element later in tree order (a later
-// sibling subtree of e or of an ancestor) or an ancestor's clip-pop, so they
-// stay inside the ancestors' clips. It returns len(display) when there is
-// none.
-func paintSlot(display []layout.Command, e *element) int {
-	for i := range display {
-		id := display[i].ID
-		for a := e; a.parent != nil; a = a.parent {
-			p := a.parent
-			pid := idKey(p.identity)
-			if id == pid {
-				if display[i].Op == "clip-pop" {
-					return i
-				}
-				break // the ancestor's own paint comes first
-			}
-			if !underPath(id, pid) {
-				continue
-			}
-			if laterSibling(id, p, a) {
-				return i
-			}
-			break
-		}
-	}
-	return len(display)
-}
-
-// laterSibling reports whether id belongs to the subtree of a child of p
-// after a.
-func laterSibling(id string, p, a *element) bool {
-	after := false
-	for _, c := range p.children {
-		if c == a {
-			after = true
-			continue
-		}
-		if cid := idKey(c.identity); id == cid || underPath(id, cid) {
-			return after
-		}
-	}
-	return false
-}
-
-// underPath reports whether id is a strict descendant path of parent.
-func underPath(id, parent string) bool {
-	return len(id) > len(parent) && id[len(parent)] == '/' && id[:len(parent)] == parent
 }
 
 // insertClippedCommands places content decorations inside the element's clip,

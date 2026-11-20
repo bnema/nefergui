@@ -2,6 +2,7 @@ package ui
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"bnema.dev/nefergui/internal/css"
@@ -248,7 +249,7 @@ func TestIndicatorsWithoutOwnCommand(t *testing.T) {
 	// It comes before the table body, a later subtree.
 	body := idKey(indicator.parent.parent.parent.children[1].identity)
 	for i, c := range r.output.Display {
-		if (c.ID == body || underPath(c.ID, body)) && i < at {
+		if (c.ID == body || strings.HasPrefix(c.ID, body+"/")) && i < at {
 			t.Fatalf("body command %d before the triangle at %d", i, at)
 		}
 	}

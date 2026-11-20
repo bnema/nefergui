@@ -31,7 +31,10 @@ type runtime struct {
 	buildMu              sync.Mutex
 	mu                   sync.Mutex
 	pending              []inputEvent
-	layerScratch         []*element // visibleLayers storage, guarded by mu
+	layerScratch         []*element           // visibleLayers storage, guarded by mu
+	paintCmds            []layout.Command     // paintIndicators: deferred commands
+	deferred             []deferredPaint      // paintIndicators: runs of paintCmds
+	paintIndex           map[string]paintSpan // paintIndicators: own commands by ID
 	wake                 chan struct{}
 	generation           uint64
 	committed            *element

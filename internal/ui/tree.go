@@ -107,6 +107,7 @@ type element struct {
 	index         int    // vlrow data index
 	expanded      bool   // treetoggle: the branch is expanded
 	sortDir       uint8  // sortindicator: 0 unsorted, 1 ascending, 2 descending
+	paintFirst    int    // paintIndicators: first display index of the subtree, or -1
 	branchToggle  string // tree: the branch a Right or Left key toggles this frame
 	hasToggle     bool
 	listSel       *Selection // list: the app selection, read by its items
