@@ -135,8 +135,9 @@ func TestTableSelectionAndKeys(t *testing.T) {
 		b := resultByID(h.r.output.Tree, idKey(h.row(i).identity)).Border
 		x, y := b.X+b.W/2, b.Y+b.H/2
 		h.r.route(platformInput{Kind: "motion", X: x, Y: y})
-		h.r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary, Shift: shift, Ctrl: ctrl})
-		h.r.route(platformInput{Kind: "release", X: x, Y: y, Button: pointerPrimary})
+		at := tick()
+		h.r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary, Shift: shift, Ctrl: ctrl, Time: at})
+		h.r.route(platformInput{Kind: "release", X: x, Y: y, Button: pointerPrimary, Time: at})
 		h.build()
 	}
 	click(2, false, false)
@@ -181,8 +182,9 @@ func (h *tableHarness) clickOn(e *element) {
 	b := resultByID(h.r.output.Tree, idKey(e.identity)).Border
 	x, y := b.X+b.W/2, b.Y+b.H/2
 	h.r.route(platformInput{Kind: "motion", X: x, Y: y})
-	h.r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary})
-	h.r.route(platformInput{Kind: "release", X: x, Y: y, Button: pointerPrimary})
+	at := tick()
+	h.r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary, Time: at})
+	h.r.route(platformInput{Kind: "release", X: x, Y: y, Button: pointerPrimary, Time: at})
 	h.build()
 }
 

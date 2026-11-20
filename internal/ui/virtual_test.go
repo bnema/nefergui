@@ -261,8 +261,9 @@ func (h *virtualHarness) click(i int, shift, ctrl bool) {
 	b := resultByID(h.r.output.Tree, idKey(h.row(i).identity)).Border
 	x, y := b.X+b.W/2, b.Y+b.H/2
 	h.r.route(platformInput{Kind: "motion", X: x, Y: y})
-	h.r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary, Shift: shift, Ctrl: ctrl})
-	h.r.route(platformInput{Kind: "release", X: x, Y: y, Button: pointerPrimary})
+	at := tick()
+	h.r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary, Shift: shift, Ctrl: ctrl, Time: at})
+	h.r.route(platformInput{Kind: "release", X: x, Y: y, Button: pointerPrimary, Time: at})
 	h.build()
 }
 
@@ -307,9 +308,10 @@ func TestVirtualClickGestures(t *testing.T) {
 	if got := h.ranges(); !slices.Equal(got, [][2]int{{1, 5}}) {
 		t.Fatalf("ctrl untoggle %v", got)
 	}
-	h.activated = nil // the two Ctrl presses on row 7 were a double click
+	h.activated = nil
 	h.click(2, false, false)
-	h.click(2, false, false) // second press within the double click window
+	soon() // second press within the double click window
+	h.click(2, false, false)
 	if !slices.Equal(h.activated, []int{2}) {
 		t.Fatalf("activated %v", h.activated)
 	}

@@ -64,8 +64,9 @@ func (h *listHarness) click(v string, shift, ctrl bool) {
 	b := resultByID(h.r.output.Tree, idKey(h.item(v).identity)).Border
 	x, y := b.X+b.W-4, b.Y+b.H/2 // the right edge, clear of a nested checkbox label
 	h.r.route(platformInput{Kind: "motion", X: x, Y: y})
-	h.r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary, Shift: shift, Ctrl: ctrl})
-	h.r.route(platformInput{Kind: "release", X: x, Y: y, Button: pointerPrimary})
+	at := tick()
+	h.r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary, Shift: shift, Ctrl: ctrl, Time: at})
+	h.r.route(platformInput{Kind: "release", X: x, Y: y, Button: pointerPrimary, Time: at})
 	h.build()
 }
 
@@ -121,6 +122,7 @@ func TestListClickGestures(t *testing.T) {
 func TestListDoubleClickActivates(t *testing.T) {
 	h := newList(&Selection{})
 	h.click("c", false, false)
+	soon() // a double click
 	h.click("c", false, false)
 	if !slices.Equal(h.activated, []string{"c"}) || !h.sel.Has("c") {
 		t.Fatalf("activated %v selected %v", h.activated, h.selected())
@@ -159,6 +161,7 @@ func TestListDisabledItemSkipped(t *testing.T) {
 func TestListNilSelection(t *testing.T) {
 	h := newList(nil)
 	h.click("b", false, false)
+	soon() // a double click
 	h.click("b", false, false)
 	if h.changed != 0 || !slices.Equal(h.activated, []string{"b"}) || h.item("b").checked {
 		t.Fatalf("changed %d activated %v", h.changed, h.activated)

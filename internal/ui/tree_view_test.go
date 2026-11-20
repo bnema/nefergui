@@ -110,8 +110,9 @@ func (h *treeHarness) press(e *element, shift, ctrl bool) {
 		x = b.X + b.W - 4 // clear of the chevron
 	}
 	h.r.route(platformInput{Kind: "motion", X: x, Y: y})
-	h.r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary, Shift: shift, Ctrl: ctrl})
-	h.r.route(platformInput{Kind: "release", X: x, Y: y, Button: pointerPrimary})
+	at := tick()
+	h.r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary, Shift: shift, Ctrl: ctrl, Time: at})
+	h.r.route(platformInput{Kind: "release", X: x, Y: y, Button: pointerPrimary, Time: at})
 	h.build()
 }
 
@@ -244,6 +245,7 @@ func TestTreeClickGestures(t *testing.T) {
 		t.Fatalf("focus %v toggled %v", h.r.state.focus, h.toggled)
 	}
 	h.click("d", false, false)
+	soon() // a double click
 	h.click("d", false, false)
 	if !slices.Equal(h.activated, []string{"d"}) {
 		t.Fatalf("activated %v", h.activated)

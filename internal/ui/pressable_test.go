@@ -16,13 +16,24 @@ func pressRuntime(extra string) *runtime {
 }
 
 // testClock is the fixed event clock of test presses. tick advances it by one
-// second, so consecutive helper presses never form a double press.
-var testClock = time.Unix(1000, 0)
+// second, so consecutive helper presses never form a double press, unless
+// soon made the next tick follow within the double press window.
+var (
+	testClock = time.Unix(1000, 0)
+	tickSoon  bool
+)
 
 func tick() time.Time {
-	testClock = testClock.Add(time.Second)
+	gap := time.Second
+	if tickSoon {
+		gap, tickSoon = 10*time.Millisecond, false
+	}
+	testClock = testClock.Add(gap)
 	return testClock
 }
+
+// soon makes the next tick a double press of the previous one.
+func soon() { tickSoon = true }
 
 // click presses and releases the primary button at x, y, building after each.
 func click(r *runtime, view func(*Frame), x, y float64) {
