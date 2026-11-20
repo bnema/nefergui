@@ -213,3 +213,29 @@ func TestSplitSplitterCursor(t *testing.T) {
 		}
 	}
 }
+
+// TestSplitDragBatched routes press and a past-threshold motion before a
+// single build: the drag still starts from the size at press.
+func TestSplitDragBatched(t *testing.T) {
+	h := newSplit(Horizontal, 120, 0, math.Inf(1))
+	in := func(kind string, x float64) {
+		h.r.route(platformInput{Kind: kind, X: x, Y: 50, Button: pointerPrimary})
+	}
+	in("motion", 123)
+	in("press", 123)
+	in("motion", 150)
+	h.build()
+	if *h.size != 147 {
+		t.Fatalf("batched drag size=%g want 147", *h.size)
+	}
+	in("release", 150)
+	h.build()
+	in("press", 150)
+	in("motion", 180)
+	h.build()
+	if *h.size != 177 {
+		t.Fatalf("second batched drag size=%g want 177", *h.size)
+	}
+	in("release", 180)
+	h.build()
+}

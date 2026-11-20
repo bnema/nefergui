@@ -56,8 +56,8 @@ func (n Node) SplitPane(o Orientation, size *float64, min, max float64, options 
 		w := box.frame.widget(splitter.element)
 		st := &box.frame.state
 		held := splitter.element.identity.same(st.capture) && st.down && st.button == pointerPrimary
-		if held && !st.dragged {
-			w.splitStart = clamp(*size)
+		if held && w.splitSeq != st.pressSeq {
+			w.splitStart, w.splitSeq = clamp(*size), st.pressSeq
 		}
 		for _, in := range splitter.element.events {
 			switch in.Kind {

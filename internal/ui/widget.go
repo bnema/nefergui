@@ -27,6 +27,8 @@ type widgetState struct {
 	numEditing      bool    // Number: the input had focus last frame
 	splitStart      float64 // SplitPane: first pane size when the splitter press began
 	colStart        float64 // Table: column width when the resizer press began
+	splitSeq        uint64  // SplitPane: press sequence splitStart was saved for
+	colSeq          uint64  // Table: press sequence colStart was saved for
 }
 
 // widget returns the state owned by owner, creating it on first use, and

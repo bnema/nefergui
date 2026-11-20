@@ -172,8 +172,8 @@ func resizeColumn(resizer Node, c *TableColumn) bool {
 	}
 	w := resizer.frame.widget(resizer.element)
 	st := &resizer.frame.state
-	if resizer.element.identity.same(st.capture) && st.down && st.button == pointerPrimary && !st.dragged {
-		w.colStart = columnWidth(*c)
+	if resizer.element.identity.same(st.capture) && st.down && st.button == pointerPrimary && w.colSeq != st.pressSeq {
+		w.colStart, w.colSeq = columnWidth(*c), st.pressSeq
 	}
 	original := c.Width
 	low := columnWidth(TableColumn{MinWidth: c.MinWidth})

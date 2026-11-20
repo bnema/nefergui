@@ -389,3 +389,25 @@ func TestTableSortIndicatorCommands(t *testing.T) {
 		t.Fatalf("allocs %g", a)
 	}
 }
+
+// TestTableResizeBatched routes press and a past-threshold motion before a
+// single build: the resize still starts from the width at press.
+func TestTableResizeBatched(t *testing.T) {
+	h := newSortTable(&TableSort{Column: -1})
+	for _, want := range []float64{150, 180} {
+		b := resultByID(h.r.output.Tree, idKey(h.resizer(0).identity)).Border
+		x, y := b.X+b.W/2, b.Y+b.H/2
+		in := func(kind string, x float64) {
+			h.r.route(platformInput{Kind: kind, X: x, Y: y, Button: pointerPrimary})
+		}
+		in("motion", x)
+		in("press", x)
+		in("motion", x+30)
+		h.build()
+		if h.columns[0].Width != want {
+			t.Fatalf("batched resize width %g want %g", h.columns[0].Width, want)
+		}
+		in("release", x+30)
+		h.build()
+	}
+}
