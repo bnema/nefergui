@@ -696,6 +696,15 @@ func TestFlexSingleLineDefiniteCross(t *testing.T) {
 		if got := out.Tree.Children[0].Border.H; got != tc.want {
 			t.Errorf("align %v: item height %v, want %v", tc.align, got, tc.want)
 		}
+	}	// A wrapping row's one line keeps its content cross size.
+	tall := node("item", Box, css.Style{Display: css.KeywordBlock, Width: px(10), Height: px(40)})
+	wrap := node("row", Row, css.Style{Display: css.KeywordFlex, FlexWrap: css.KeywordWrap, AlignItems: css.KeywordStretch, Height: px(20)}, tall, node("auto", Box, css.Style{Display: css.KeywordBlock, Width: px(10)}))
+	out, err := Layout(wrap, Options{Width: 200, Height: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := out.Tree.Children[1].Border.H; got != 40 {
+		t.Errorf("wrap: stretched item height %v, want 40", got)
 	}
 }
 

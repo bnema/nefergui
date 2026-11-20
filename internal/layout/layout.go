@@ -1220,7 +1220,12 @@ func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int
 			lineCross = math.Max(lineCross, it.cross+it.marginCross)
 		}
 		if len(ends) == 1 && crossSize > 0 && (!row || definiteH) {
-			lineCross = crossSize
+			if s.FlexWrap == css.KeywordWrap {
+				// A wrapping container's one line keeps its content size.
+				lineCross = math.Max(lineCross, crossSize)
+			} else {
+				lineCross = crossSize // single-line container (CSS flexbox 9.4)
+			}
 		}
 		resolveFlex(line, mainSize-gap*float64(len(line)-1))
 		occupied := gap * float64(len(line)-1)
