@@ -1,4 +1,4 @@
-.PHONY: build test vet race mocks mocks-check fakes-check perf-check check examples-check
+.PHONY: build test vet race mocks mocks-check fakes-check perf-check fmt-check check examples-check
 
 build:
 	CGO_ENABLED=0 go build ./...
@@ -19,7 +19,10 @@ fakes-check:
 # Allocation guards (testing.AllocsPerRun).
 perf-check:
 	CGO_ENABLED=0 go test -run 'TestAlloc' -count=1 ./...
-check: build vet test fakes-check perf-check
+# Tracked Go files only, so ignored worktrees are not scanned.
+fmt-check:
+	@out=$$(gofmt -l $$(git ls-files '*.go')); [ -z "$$out" ] || { printf 'unformatted Go files:\n%s\n' "$$out" >&2; exit 1; }
+check: fmt-check build vet test fakes-check perf-check
 	CGO_ENABLED=0 staticcheck ./...
 # The examples module: built, vetted and unit-tested without a compositor.
 examples-check:
