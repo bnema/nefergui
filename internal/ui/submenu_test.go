@@ -175,3 +175,47 @@ func TestSubmenuFlipsLeft(t *testing.T) {
 		t.Fatalf("submenu x %v not left of parent x %v", sub.Border.X, parent.Border.X)
 	}
 }
+
+// pointer rests on New, then Down highlights More and Right opens it: the
+// stale pointer rest must not close the submenu again.
+func TestSubmenuKeyAfterPointerRest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := submenuRuntime("")
+		var open bool
+		var deep int
+		view := submenuView(&open, &deep)
+		r.Build(view)
+		openFile(r, view)
+		hover(t, r, view, 0)
+		time.Sleep(time.Second)
+		settle(r, view)
+		press(r, view, "down")
+		press(r, view, "right")
+		time.Sleep(time.Second)
+		settle(r, view)
+		if menuLayers(r) != 2 {
+			t.Fatalf("submenu layers %d, want 2", menuLayers(r))
+		}
+	})
+}
+
+// pointer rests on More, then Down moves the highlight before the delay:
+// the submenu must not open on its own.
+func TestSubmenuRestThenKeyNoAutoOpen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := submenuRuntime("")
+		var open bool
+		var deep int
+		view := submenuView(&open, &deep)
+		r.Build(view)
+		openFile(r, view)
+		hover(t, r, view, 1)
+		time.Sleep(100 * time.Millisecond)
+		press(r, view, "down")
+		time.Sleep(time.Second)
+		settle(r, view)
+		if menuLayers(r) != 1 {
+			t.Fatalf("submenu opened from a stale pointer rest: layers %d", menuLayers(r))
+		}
+	})
+}

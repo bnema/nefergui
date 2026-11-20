@@ -270,8 +270,11 @@ func (m Menu) item(label string, options []ItemOption) (Node, int, ItemEvent, bo
 		case "highlight":
 			m.st.highlight = i
 			m.st.scrollHighlight = in.Text == "key"
-			if in.Text == "pointer" {
+			switch in.Text {
+			case "pointer":
 				m.st.hoverItem, m.st.hoverAt = i, m.frame.now
+			case "key":
+				m.st.hoverItem = -1 // the keyboard took over: no hover delay applies
 			}
 		case "activate":
 			ev.activated = true
@@ -311,7 +314,7 @@ func (m Menu) Submenu(label string, options ...ItemOption) (Menu, bool) {
 		}
 		switch {
 		case in.Text == "key":
-			st.sub, cs.keyOpened = i, true
+			st.sub, st.hoverItem, cs.keyOpened = i, -1, true
 		case st.sub == i:
 			st.sub, st.hoverItem = -1, -1 // stay closed while the pointer rests
 		default:
