@@ -194,3 +194,66 @@ func TestDeadlineIgnoresPast(t *testing.T) {
 		}
 	})
 }
+
+func TestInternalLayerKeyKinds(t *testing.T) {
+	r := layerRuntime("")
+	open := [3]bool{true, true, true}
+	var diags []string
+	view := func(f *Frame) {
+		root := f.Root()
+		m, _ := f.internalLayer(layerMenu, "tooltip", root.element)
+		m.Box().Rect(0, 0, 10, 10)
+		if d, ok := f.Dialog(&open[0]); ok { // unkeyed, index 0
+			d.Box()
+		}
+		if d, ok := f.Dialog(&open[1], Key("0")); ok {
+			d.Box()
+		}
+		if d, ok := f.Dialog(&open[2], Key("#0")); ok {
+			d.Box()
+		}
+		tl, _ := f.internalLayer(layerTooltip, "tooltip", root.element)
+		tl.Box().Rect(0, 0, 10, 10)
+		diags = f.Diagnostics()
+	}
+	r.Build(view)
+	seen := map[string]bool{}
+	for i := range 5 {
+		id := layerOf(r, i).identity
+		if seen[idKey(id)] {
+			t.Fatalf("layer %d key %q collides", i, idKey(id))
+		}
+		seen[idKey(id)] = true
+	}
+	if len(diags) != 0 {
+		t.Fatalf("diagnostics %v", diags)
+	}
+	ids := make([]*identity, 5)
+	for i := range ids {
+		ids[i] = layerOf(r, i).identity
+	}
+	r.Redraw()
+	r.Build(view)
+	for i := range ids {
+		if layerOf(r, i).identity != ids[i] {
+			t.Fatalf("layer %d identity not reused", i)
+		}
+	}
+}
+
+func TestInternalLayerDuplicateKeyDiagnostic(t *testing.T) {
+	if !debugDiagnostics {
+		t.Skip("debug diagnostics only")
+	}
+	r := layerRuntime("")
+	var diags []string
+	r.Build(func(f *Frame) {
+		root := f.Root()
+		f.internalLayer(layerMenu, "m", root.element)
+		f.internalLayer(layerMenu, "m", root.element)
+		diags = f.Diagnostics()
+	})
+	if len(diags) != 1 || diags[0] != `duplicate internal layer key "m"` {
+		t.Fatalf("diagnostics %v", diags)
+	}
+}

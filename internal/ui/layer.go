@@ -75,9 +75,15 @@ const (
 )
 
 // internalLayer adds a component-owned layer. Its identity is keyed by key in
-// a namespace separate from app layer keys; owner is the component element
-// that opened it.
+// a namespace separate from app layer keys and from other kinds; owner is the
+// component element that opened it.
 func (f *Frame) internalLayer(kind layerKind, key string, owner *element) (Node, LayerEvent) {
+	return f.internalLayerSub(kind, 0, key, owner)
+}
+
+// internalLayerSub is internalLayer with a sub-namespace byte inside kind.
+// The identity key is kind, sub, then key; matching never allocates.
+func (f *Frame) internalLayerSub(kind layerKind, sub byte, key string, owner *element) (Node, LayerEvent) {
 	if !f.active {
 		panic("nefergui: Layer outside frame")
 	}
@@ -86,9 +92,20 @@ func (f *Frame) internalLayer(kind layerKind, key string, owner *element) (Node,
 	}
 	e := f.arena.newElement()
 	e.typ, e.layer, e.parent, e.layerKind, e.opener = "layer", true, f.root, kind, owner
-	f.reuseLayer(e, func(id *identity) bool { return id.internal && id.key == key })
+	match := func(id *identity) bool {
+		return id.internal && len(id.key) == len(key)+2 && id.key[0] == byte(kind) && id.key[1] == sub && id.key[2:] == key
+	}
+	if debugDiagnostics {
+		for _, l := range f.layers {
+			if l.layerKind == kind && l.identity != nil && match(l.identity) {
+				f.diagnostics = append(f.diagnostics, fmt.Sprintf("duplicate internal layer key %q", key))
+				break
+			}
+		}
+	}
+	f.reuseLayer(e, match)
 	if e.identity == nil {
-		i := &identity{parent: f.root.identity, key: key, layer: true, internal: true}
+		i := &identity{parent: f.root.identity, key: string([]byte{byte(kind), sub}) + key, layer: true, internal: true}
 		i.path = identityPath(i)
 		e.identity = i
 	}

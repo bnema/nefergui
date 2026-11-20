@@ -21,17 +21,17 @@ func (f *Frame) Dialog(open *bool, options ...ContainerOption) (Node, bool) {
 	if open == nil || !*open {
 		return Node{}, false
 	}
-	key := ""
+	key, sub := "", byte('#')
 	keyed := false
 	for _, o := range options {
 		if c, ok := o.(CommonOption); ok && c.kind == optKey {
-			key, keyed = c.s, true
+			key, keyed, sub = c.s, true, 'k'
 		}
 	}
 	if !keyed {
 		key = f.owner.dialogKey(index)
 	}
-	layer, ev := f.internalLayer(layerDialog, key, nil)
+	layer, ev := f.internalLayerSub(layerDialog, sub, key, nil)
 	if ev.Dismissed() {
 		*open = false // the state goes unseen, which restores focus
 		return Node{}, false
@@ -42,12 +42,11 @@ func (f *Frame) Dialog(open *bool, options ...ContainerOption) (Node, bool) {
 	return backdrop.child("dialog", "dialog", options), true
 }
 
-// dialogKey is the cached internal layer key "#index" of an unkeyed dialog.
-// Internal layer keys never collide with app Layer keys; menu keys are
-// identity paths, which start with "root".
+// dialogKey is the cached decimal index key of an unkeyed dialog. Unkeyed
+// and keyed dialogs use different internalLayerSub namespaces.
 func (r *runtime) dialogKey(index int) string {
 	for len(r.dialogKeys) <= index {
-		r.dialogKeys = append(r.dialogKeys, "#"+strconv.Itoa(len(r.dialogKeys)))
+		r.dialogKeys = append(r.dialogKeys, strconv.Itoa(len(r.dialogKeys)))
 	}
 	return r.dialogKeys[index]
 }
