@@ -248,3 +248,51 @@ func TestSubmenuDiagonalPath(t *testing.T) {
 		}
 	})
 }
+
+// After crossing Quit, the pointer rests on the submenu padding, then on a
+// separator: neither is an item, and the submenu stays open.
+func TestSubmenuRestOnPanel(t *testing.T) {
+	for _, spot := range []string{"padding", "separator"} {
+		synctest.Test(t, func(t *testing.T) {
+			r := submenuRuntime("")
+			view := func(f *Frame) {
+				m, _ := f.Root().MenuButton("File")
+				m.Item("New")
+				if sub, ok := m.Submenu("More"); ok {
+					sub.Item("Deep")
+					sub.Separator()
+					sub.Item("Deeper")
+				}
+				m.Item("Quit")
+			}
+			r.Build(view)
+			click(r, view, 5, 5)
+			settle(r, view)
+			hover(t, r, view, 1)
+			time.Sleep(300 * time.Millisecond)
+			settle(r, view)
+			if menuLayers(r) != 2 {
+				t.Fatal("submenu not open")
+			}
+			hover(t, r, view, 2) // crossing Quit
+			time.Sleep(100 * time.Millisecond)
+			panel := r.topLayer().children[0]
+			b := resultByID(r.output.Tree, idKey(panel.identity)).Border
+			x, y := b.X+2, b.Y+2
+			if spot == "separator" {
+				sep := resultByID(r.output.Tree, idKey(panel.children[1].identity)).Border
+				x, y = sep.X+10, sep.Y
+			}
+			if got := r.hit(x, y); got == nil || got.typ == "menuitem" || got.parent == nil {
+				t.Fatalf("%s point hits %v", spot, got)
+			}
+			r.route(platformInput{Kind: "motion", X: x, Y: y})
+			settle(r, view)
+			time.Sleep(time.Second)
+			settle(r, view)
+			if menuLayers(r) != 2 {
+				t.Fatalf("submenu closed while the pointer rests on its %s", spot)
+			}
+		})
+	}
+}

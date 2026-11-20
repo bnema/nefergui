@@ -360,6 +360,14 @@ func (m Menu) Submenu(label string, options ...ItemOption) (Menu, bool) {
 		st.sub, st.hoverItem = -1, -1 // dismissed: no hover reopen until the pointer moves
 	}
 	sub.parent = st
+	if open {
+		for _, in := range sub.panel.events {
+			if in.Kind == "rest" {
+				// The pointer reached the submenu panel: cancel a pending close.
+				st.hoverItem, st.highlight = i, i
+			}
+		}
+	}
 	return sub, open
 }
 
@@ -462,6 +470,25 @@ func (r *runtime) highlighted(panel *element) (*element, int, int) {
 func (r *runtime) queueHighlight(item *element, text string) {
 	r.pending = append(r.pending, inputEvent{Target: item.identity, Kind: "highlight", Text: text})
 	r.state.menuPending = menuPending{panel: item.parent, item: item, generation: r.generation}
+}
+
+// submenuRest queues "rest" on a submenu panel when the pointer enters a
+// part of it that is not an item (padding, border, separator), so the parent
+// level cancels a pending hover-away close. It reports whether it queued.
+func (r *runtime) submenuRest(hit *element) bool {
+	if hit == nil || interactive(hit).typ == "menuitem" {
+		return false
+	}
+	for e := hit; e != nil; e = e.parent {
+		if e.layer {
+			if e.layerKind != layerMenu || e.menuLevel == 0 || len(e.children) == 0 {
+				return false
+			}
+			r.pending = append(r.pending, inputEvent{Target: e.children[0].identity, Kind: "rest"})
+			return true
+		}
+	}
+	return false
 }
 
 // pointerHighlight highlights the enabled menu item under the pointer when it

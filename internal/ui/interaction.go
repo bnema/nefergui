@@ -390,7 +390,8 @@ func (r *runtime) route(in platformInput) {
 		if target != nil {
 			hover = target.identity
 		}
-		if !s.hover.same(hover) {
+		moved := !s.hover.same(hover)
+		if moved {
 			s.hover = hover
 			at := in.Time
 			if at.IsZero() {
@@ -404,6 +405,9 @@ func (r *runtime) route(in platformInput) {
 			changed = true
 		}
 		if r.pointerHighlight(interactive(target)) {
+			changed = true
+		}
+		if moved && r.submenuRest(target) {
 			changed = true
 		}
 		// Presses, capture and activation go to the owning control.
