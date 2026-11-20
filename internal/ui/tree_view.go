@@ -35,7 +35,78 @@ func (n Node) Tree(sel *Selection, options ...ContainerOption) (Node, TreeEvent)
 		return box, TreeEvent{}
 	}
 	box.element.listSel = sel
-	return box, TreeEvent{box.selectEvents(sel)}
+	ev := TreeEvent{box.selectEvents(sel)}
+	for _, in := range box.element.events {
+		if in.Kind == "select-key" && (in.Text == "left" || in.Text == "right") && sel != nil {
+			box.treeArrow(sel, in.Text == "right", &ev)
+		}
+	}
+	return box, ev
+}
+
+// treeArrow applies Right or Left to the lead row of the committed tree:
+// Right expands a collapsed branch or moves to its first child, Left
+// collapses an expanded branch or moves to the parent row. Shift and Ctrl do
+// the same.
+func (box Node) treeArrow(sel *Selection, right bool, ev *TreeEvent) {
+	lead, ok := sel.Lead()
+	prev := box.element.prev
+	if !ok || prev == nil {
+		return
+	}
+	row := findItem(prev, lead)
+	if row == nil || row.parent == nil {
+		return
+	}
+	item := row.parent
+	var toggle, group *element
+	for _, c := range row.children {
+		if c.typ == "treetoggle" {
+			toggle = c
+		}
+	}
+	for _, c := range item.children {
+		if c.typ == "treegroup" {
+			group = c
+		}
+	}
+	expanded := toggle != nil && toggle.expanded
+	var target *element
+	switch {
+	case right && toggle != nil && !expanded, !right && expanded:
+		box.element.branchToggle, box.element.hasToggle = lead, true
+		return
+	case right && group != nil:
+		target = findFirst(group)
+	case !right && item.parent != nil && item.parent.typ == "treegroup" && item.parent.parent != nil:
+		for _, c := range item.parent.parent.children {
+			if c.typ == "treerow" {
+				target = c
+			}
+		}
+	}
+	if target == nil || target.disabled {
+		return
+	}
+	rev := sel.rev
+	sel.Set(target.value)
+	ev.changed = ev.changed || sel.rev != rev
+	box.frame.reveals = append(box.frame.reveals, reveal{box.element, target.value})
+}
+
+// findFirst returns the first treerow under e, depth first.
+func findFirst(e *element) *element {
+	for _, c := range e.children {
+		if c.typ == "treerow" {
+			return c
+		}
+		if c.typ == "treeitem" || c.typ == "treegroup" {
+			if r := findFirst(c); r != nil {
+				return r
+			}
+		}
+	}
+	return nil
 }
 
 // TreeItem adds a leaf of a Tree or a branch group, keyed by value and
@@ -76,10 +147,8 @@ func (n Node) treeNode(label, value string, branch, expanded bool, options []Ite
 				ev.toggled = true
 			}
 		}
-		for _, in := range item.element.events {
-			if in.Kind == "select" && in.Op == opToggleBranch {
-				ev.toggled = true
-			}
+		if tree != nil && tree.hasToggle && tree.branchToggle == value {
+			ev.toggled = true
 		}
 	}
 	row.Text(label)

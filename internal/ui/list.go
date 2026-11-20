@@ -220,7 +220,17 @@ func selectKeyName(name string, ctrl bool) bool {
 // It is at least 1.
 func (r *runtime) pageRows(c *element) int {
 	var row float64
+	if c.typ == "tree" { // measure a row, not a whole subtree
+		if lead := findFirst(c); lead != nil {
+			if n := resultByID(r.output.Tree, idKey(lead.identity)); n != nil {
+				row = n.Border.H
+			}
+		}
+	}
 	for _, ch := range c.children {
+		if row > 0 {
+			break
+		}
 		if n := resultByID(r.output.Tree, idKey(ch.identity)); n != nil && n.Border.H > 0 {
 			row = n.Border.H
 			break
@@ -321,17 +331,32 @@ type reveal struct {
 	lead      string
 }
 
+// findItem returns the selectable item of container c holding value v: a
+// listitem child of a list, or a treerow anywhere under a tree.
+func findItem(c *element, v string) *element {
+	for _, ch := range c.children {
+		switch {
+		case ch.typ == "listitem" && c.typ == "list", ch.typ == "treerow":
+			if ch.value == v {
+				return ch
+			}
+		case ch.typ == "treeitem" || ch.typ == "treegroup":
+			if found := findItem(ch, v); found != nil {
+				return found
+			}
+		}
+	}
+	return nil
+}
+
 // scrollReveals scrolls each moved lead into view and reports whether any
 // scroll offset changed, so the caller re-lays out once.
 func (r *runtime) scrollReveals(reveals []reveal, out *layout.Output) bool {
 	moved := false
 	for _, rv := range reveals {
 		var item *layout.Result
-		for _, c := range rv.container.children {
-			if c.value == rv.lead && c.typ == "listitem" {
-				item = resultByID(out.Tree, idKey(c.identity))
-				break
-			}
+		if c := findItem(rv.container, rv.lead); c != nil {
+			item = resultByID(out.Tree, idKey(c.identity))
 		}
 		if item == nil {
 			continue

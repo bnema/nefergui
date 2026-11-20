@@ -661,8 +661,8 @@ func (r *runtime) route(in platformInput) {
 				changed = true
 			}
 		}
-		if e := r.lookup(idKey(s.focus)); focusable(e) && (e.typ == "list" || e.typ == "virtuallist") {
-			if selectKeyName(name, in.Ctrl) {
+		if e := r.lookup(idKey(s.focus)); focusable(e) && (e.typ == "list" || e.typ == "virtuallist" || e.typ == "tree") {
+			if selectKeyName(name, in.Ctrl) || (e.typ == "tree" && (name == "left" || name == "right")) {
 				r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "select-key", Text: name, Shift: in.Shift, Ctrl: in.Ctrl, Index: r.pageRows(e)})
 				changed = true
 				break

@@ -22,6 +22,7 @@ type treeHarness struct {
 	activated  []string
 	diagnostic []string
 	outside    bool
+	style      string
 }
 
 func newTree(sel *Selection) *treeHarness {
@@ -41,7 +42,7 @@ func (h *treeHarness) branch(n Node, label string) Node {
 
 func (h *treeHarness) view(f *Frame) {
 	root := f.Root()
-	tree, ev := root.Tree(h.sel, Key("tree"))
+	tree, ev := root.Tree(h.sel, Key("tree"), Inline(h.style))
 	tree.TreeItem("a", "a")
 	if g := h.branch(tree, "b"); h.open["b"] {
 		g.TreeItem("b1", "b1")
@@ -252,5 +253,107 @@ func TestTreeCollapsedAllocs(t *testing.T) {
 	t.Logf("leaves %g, collapsed branches %g", leaves, collapsed)
 	if collapsed > leaves {
 		t.Fatalf("collapsed branches %g allocs, leaves %g", collapsed, leaves)
+	}
+}
+
+func (h *treeHarness) key(name string, shift, ctrl bool) {
+	h.r.route(platformInput{Kind: "key", Key: keyEvent{Name: name, Pressed: true, Shift: shift, Ctrl: ctrl}, Shift: shift, Ctrl: ctrl})
+	h.build()
+}
+
+func (h *treeHarness) focus() {
+	h.r.mu.Lock()
+	h.r.setFocus(h.tree(), true)
+	h.r.mu.Unlock()
+	h.build()
+}
+
+func TestTreeKeys(t *testing.T) {
+	type key struct {
+		name        string
+		shift, ctrl bool
+	}
+	k := func(name string) key { return key{name: name} }
+	for _, tc := range []struct {
+		name     string
+		multiple bool
+		closed   []string // collapsed branches
+		keys     []key
+		want     []string
+		lead     string
+		toggled  []string
+	}{
+		{"down walks depth first", false, nil, []key{k("down"), k("down"), k("down"), k("down")}, []string{"c"}, "c", nil},
+		{"up without lead is last", false, nil, []key{k("up")}, []string{"d"}, "d", nil},
+		{"end", false, nil, []key{k("end")}, []string{"d"}, "d", nil},
+		{"collapsed rows skipped", false, []string{"b"}, []key{k("down"), k("down"), k("down")}, []string{"d"}, "d", nil},
+		{"page down", false, nil, []key{k("home"), k("page_down")}, []string{"d"}, "d", nil},
+		{"right on collapsed toggles", false, []string{"c"}, []key{k("end"), k("up"), k("right")}, []string{"c"}, "c", []string{"c"}},
+		{"right on expanded goes to first child", false, nil, []key{k("down"), k("down"), k("right")}, []string{"b1"}, "b1", nil},
+		{"right on leaf does nothing", false, nil, []key{k("down"), k("right")}, []string{"a"}, "a", nil},
+		{"left on expanded toggles", false, nil, []key{k("down"), k("down"), k("left")}, []string{"b"}, "b", []string{"b"}},
+		{"left from deep leaf goes to parent", false, nil, []key{k("end"), k("up"), k("left")}, []string{"c"}, "c", nil},
+		{"left twice climbs", false, []string{"c"}, []key{k("end"), k("up"), k("left")}, []string{"b"}, "b", nil},
+		{"left on top level leaf does nothing", false, nil, []key{k("down"), k("left")}, []string{"a"}, "a", nil},
+		{"shift left same as plain", true, nil, []key{k("end"), k("up"), {"left", true, false}}, []string{"c"}, "c", nil},
+		{"ctrl right same as plain", true, nil, []key{k("down"), k("down"), {"right", false, true}}, []string{"b1"}, "b1", nil},
+		{"shift range across levels", true, nil, []key{k("down"), {"down", true, false}, {"down", true, false}}, []string{"a", "b", "b1"}, "b1", nil},
+		{"ctrl moves lead, space toggles", true, nil, []key{k("down"), {"down", false, true}, {"down", false, true}, {"space", false, true}}, []string{"a", "b1"}, "b1", nil},
+		{"ctrl+a selects visible", true, []string{"c"}, []key{k("down"), {"a", false, true}}, []string{"a", "b", "b1", "c", "d"}, "a", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTree(&Selection{Multiple: tc.multiple})
+			for _, v := range tc.closed {
+				h.open[v] = false
+			}
+			h.build()
+			h.focus()
+			for _, key := range tc.keys {
+				h.key(key.name, key.shift, key.ctrl)
+			}
+			lead, _ := h.sel.Lead()
+			if got := h.selected(); !slices.Equal(got, tc.want) || lead != tc.lead || !slices.Equal(h.toggled, tc.toggled) {
+				t.Fatalf("selected %v lead %q toggled %v, want %v %q %v", got, lead, h.toggled, tc.want, tc.lead, tc.toggled)
+			}
+		})
+	}
+}
+
+func TestTreeEnterActivates(t *testing.T) {
+	h := newTree(&Selection{})
+	h.focus()
+	h.key("down", false, false)
+	h.key("return", false, false)
+	if !slices.Equal(h.activated, []string{"a"}) {
+		t.Fatalf("activated %v", h.activated)
+	}
+}
+
+func TestTreeKeyRevealsLead(t *testing.T) {
+	h := newTree(&Selection{})
+	h.style = "height:40px;overflow-y:auto"
+	h.build()
+	h.focus()
+	h.key("end", false, false)
+	id := idKey(h.tree().identity)
+	row := resultByID(h.r.output.Tree, idKey(h.find("d", "treerow").identity)).Border
+	view := resultByID(h.r.output.Tree, id).Clip
+	if h.r.state.scroll[id].H <= 0 || row.Y+row.H > view.Y+view.H+1e-3 || row.Y < view.Y-1e-3 {
+		t.Fatalf("row %+v view %+v", row, view)
+	}
+}
+
+func TestTreePageStepIsVisibleRows(t *testing.T) {
+	h := newTree(&Selection{})
+	h.style = "height:60px;overflow-y:auto"
+	h.build()
+	h.focus()
+	h.key("home", false, false)
+	rowH := resultByID(h.r.output.Tree, idKey(h.find("a", "treerow").identity)).Border.H
+	page := int(60 / rowH)
+	h.key("page_down", false, false)
+	order := []string{"a", "b", "b1", "c", "c1", "d"}
+	if lead, _ := h.sel.Lead(); lead != order[min(page, len(order)-1)] || page < 2 {
+		t.Fatalf("page %d (row %g) lead %q", page, rowH, lead)
 	}
 }
