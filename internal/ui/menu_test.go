@@ -509,6 +509,77 @@ func TestMenuPendingDoesNotLeakIntoReopenedMenu(t *testing.T) {
 	}
 }
 
+func TestMenuPendingSurvivesFailedBuild(t *testing.T) {
+	r := menuRuntime()
+	var hits [4]int
+	var open bool
+	deep := false
+	view := func(f *Frame) {
+		root := f.Root()
+		m, ok := root.MenuButton("File", Key("file"))
+		open = ok
+		for i, label := range []string{"A", "B", "Off", "D"} {
+			if m.Item(label, Disabled(label == "Off")).Activated() {
+				hits[i]++
+			}
+		}
+		if deep {
+			n := root
+			for range 300 { // deeper than layout allows
+				n = n.Box()
+			}
+		}
+	}
+	r.Build(view)
+	click(r, view, 5, 5)
+	settle(r, view)
+	r.route(key("down")) // A
+	settle(r, view)
+	r.route(key("down")) // pending B
+	deep = true
+	failed := !r.Build(view)
+	deep = false
+	if !failed || r.layoutErr == nil {
+		t.Fatal("too deep layout committed")
+	}
+	r.route(key("down")) // continues from pending B to D
+	settle(r, view)
+	if got := highlighted(r); len(got) != 1 || got[0] != 3 {
+		t.Fatalf("down, failed build, down: highlighted %v, want [3]", got)
+	}
+	if !open {
+		t.Fatal("menu closed")
+	}
+}
+
+func TestMenuKeysFromOtherGoroutineDuringBuild(t *testing.T) {
+	r := menuRuntime()
+	var hits [4]int
+	var open bool
+	base := fourItems(&hits, &open)
+	r.Build(base)
+	click(r, base, 5, 5)
+	settle(r, base)
+	r.route(key("down")) // A
+	settle(r, base)
+	r.route(key("down")) // pending B
+	building, routed := make(chan struct{}), make(chan struct{})
+	go func() {
+		<-building
+		r.route(key("down")) // D, from pending B
+		close(routed)
+	}()
+	r.Build(func(f *Frame) {
+		base(f)
+		close(building)
+		<-routed
+	})
+	settle(r, base)
+	if got := highlighted(r); len(got) != 1 || got[0] != 3 {
+		t.Fatalf("down from another goroutine during build: highlighted %v, want [3]", got)
+	}
+}
+
 func TestMenuPointerHighlightDuringBuild(t *testing.T) {
 	r := menuRuntime()
 	var hits [4]int

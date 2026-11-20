@@ -435,19 +435,20 @@ func (f *Frame) paintHighlights() {
 	}
 }
 
-// menuPending is the last highlight route queued in a menu panel. The first
-// Build started after it takes it; until that Build commits, it is newer than
-// the committed highlighted flag, so keys continue from it. It holds
-// identities because a Build already running when it was queued may commit
-// a new tree before the consuming Build does.
+// menuPending is the last highlight route queued in a menu panel. It is
+// newer than the committed highlighted flag until a Build started after it
+// was queued commits (a failed Build leaves it pending), so keys continue
+// from it. It holds identities because a Build already running when it was
+// queued may commit a new tree first.
 type menuPending struct {
 	panel, item *identity
 	generation  uint64 // r.generation when queued; consumed by Build generation+1
 }
 
-// highlighted is the panel's current item: the pending highlight while no
-// Build committed since it was queued, else the committed flag. It also
-// returns the item's index among the panel's items and the item count.
+// highlighted is the panel's current item: the pending highlight until a
+// Build started after it was queued commits (a failed Build leaves it
+// pending), else the committed flag. It also returns the item's index among
+// the panel's items and the item count.
 func (r *runtime) highlighted(panel *element) (*element, int, int) {
 	p := r.state.menuPending
 	var want *identity
