@@ -216,6 +216,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	if r.state.capture != nil && resultByID(r.output.Tree, idKey(r.state.capture)) == nil {
 		r.state.capture = nil
 		r.state.down = false
+		r.state.dragged = false // the dragged node is gone; nothing to deliver to
 		r.redraw = true
 	}
 	if r.state.space != nil && (resultByID(r.output.Tree, idKey(r.state.space)) == nil || !focusable(r.lookup(idKey(r.state.space)))) {

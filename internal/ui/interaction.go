@@ -47,6 +47,8 @@ type interactionState struct {
 	lastPress                    time.Time // last primary press on a pressable
 	lastPressX, lastPressY       float64
 	lastPressTarget              *identity
+	pressX, pressY               float64 // primary press point on a pressable
+	dragged                      bool    // the captured pressable passed the drag threshold
 	scroll                       map[string]layout.Size
 }
 
@@ -279,6 +281,13 @@ func (r *runtime) route(in platformInput) {
 			changed = true
 		}
 	case "focus-out":
+		if s.dragged {
+			if captured := r.lookup(idKey(s.capture)); captured != nil && captured.typ == "pressable" {
+				r.pending = append(r.pending, inputEvent{Target: captured.identity, Kind: "drag-end", X: s.x, Y: s.y})
+				changed = true
+			}
+			s.dragged = false
+		}
 		if s.inside || s.hover != nil || s.pressHover != nil || s.down || s.capture != nil || s.space != nil {
 			s.inside = false
 			s.hover = nil
@@ -336,6 +345,15 @@ func (r *runtime) route(in platformInput) {
 		hit := target // wheel scrolling bubbles from the deepest element
 		target = interactive(target)
 		if s.down && s.button == pointerPrimary && in.Kind == "motion" {
+			if captured := r.lookup(idKey(s.capture)); captured != nil && captured.typ == "pressable" && !captured.disabled {
+				if !s.dragged && math.Hypot(in.X-s.pressX, in.Y-s.pressY) > 4 {
+					s.dragged = true
+				}
+				if s.dragged {
+					r.pending = append(r.pending, inputEvent{Target: captured.identity, Kind: "drag", X: in.X, Y: in.Y})
+					changed = true
+				}
+			}
 			if captured := r.lookup(idKey(s.capture)); focusable(captured) && (captured.typ == "input" || captured.typ == "textarea") {
 				r.pending = append(r.pending, inputEvent{Target: captured.identity, Kind: "edit-pointer", X: in.X, Y: in.Y, Shift: true})
 				changed = true
@@ -360,6 +378,7 @@ func (r *runtime) route(in platformInput) {
 						r.pending = append(r.pending, inputEvent{Target: target.identity, Kind: "double-activate", X: in.X, Y: in.Y})
 					}
 					s.lastPress, s.lastPressX, s.lastPressY, s.lastPressTarget = at, in.X, in.Y, target.identity
+					s.pressX, s.pressY, s.dragged = in.X, in.Y, false
 				} else {
 					s.lastPress, s.lastPressTarget = time.Time{}, nil
 					if pressable && in.Button == pointerSecondary {
@@ -396,7 +415,11 @@ func (r *runtime) route(in platformInput) {
 			}
 		case "release":
 			if s.down && in.Button == s.button {
-				if s.button == pointerPrimary {
+				if s.button == pointerPrimary && s.dragged {
+					if captured := r.lookup(idKey(s.capture)); captured != nil && captured.typ == "pressable" {
+						r.pending = append(r.pending, inputEvent{Target: captured.identity, Kind: "drag-end", X: in.X, Y: in.Y})
+					}
+				} else if s.button == pointerPrimary {
 					if captured := r.lookup(idKey(s.capture)); focusable(captured) && captured.typ == "slider" && s.inside {
 						r.pending = append(r.pending, inputEvent{Target: captured.identity, Kind: "slider-pointer", X: in.X, Track: resultByID(r.output.Tree, idKey(captured.identity)).Content})
 						changed = true
@@ -409,6 +432,7 @@ func (r *runtime) route(in platformInput) {
 				}
 				s.down = false
 				s.capture = nil
+				s.dragged = false
 				changed = true
 			}
 		case "axis":

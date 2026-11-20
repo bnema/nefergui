@@ -223,3 +223,118 @@ func TestPressableSecondaryPress(t *testing.T) {
 		t.Fatal("secondary press must not activate or move focus")
 	}
 }
+
+func dragView(ev *PressEvent, show *bool) func(*Frame) {
+	return func(f *Frame) {
+		root := f.Root()
+		if show == nil || *show {
+			row, e := root.Pressable(Key("row"))
+			row.Text("label")
+			*ev = e
+		} else {
+			*ev = PressEvent{}
+		}
+	}
+}
+
+func TestPressableDragThreshold(t *testing.T) {
+	r := pressRuntime("")
+	var ev PressEvent
+	view := dragView(&ev, nil)
+	r.Build(view)
+	b := r.output.Tree.Children[0].Border
+	x, y := b.X+10, b.Y+10
+	r.route(platformInput{Kind: "press", Button: pointerPrimary, X: x, Y: y})
+	r.Build(view)
+	if !ev.Held() || ev.Dragging() {
+		t.Fatal("press: held, not dragging")
+	}
+	r.route(platformInput{Kind: "motion", X: x + 3, Y: y})
+	r.Build(view)
+	if ev.Dragging() {
+		t.Fatal("3 px must not drag")
+	}
+	r.route(platformInput{Kind: "motion", X: x + 5, Y: y})
+	r.Build(view)
+	ox, oy := ev.Origin()
+	px, py := ev.Pointer()
+	if !ev.Dragging() || ox != x || oy != y || px != x+5 || py != y {
+		t.Fatalf("5 px: dragging %v origin %v,%v pointer %v,%v", ev.Dragging(), ox, oy, px, py)
+	}
+	r.route(platformInput{Kind: "release", Button: pointerPrimary, X: x + 5, Y: y})
+	r.Build(view)
+	if !ev.DragEnded() || ev.Activated() || ev.Held() || ev.Dragging() {
+		t.Fatalf("release: ended %v activated %v", ev.DragEnded(), ev.Activated())
+	}
+	if ox, oy := ev.Origin(); ox != x || oy != y {
+		t.Fatalf("origin after end %v,%v", ox, oy)
+	}
+	r.Redraw()
+	r.Build(view)
+	if ev.DragEnded() || r.state.dragged {
+		t.Fatal("drag end must last one frame")
+	}
+}
+
+func TestPressableDragOutside(t *testing.T) {
+	r := pressRuntime("")
+	var ev PressEvent
+	view := dragView(&ev, nil)
+	r.Build(view)
+	b := r.output.Tree.Children[0].Border
+	x, y := b.X+10, b.Y+10
+	r.route(platformInput{Kind: "press", Button: pointerPrimary, X: x, Y: y})
+	r.Build(view)
+	r.route(platformInput{Kind: "motion", X: x + 500, Y: y + 500})
+	r.Build(view)
+	if px, _ := ev.Pointer(); !ev.Dragging() || px != x+500 {
+		t.Fatal("drag outside the node")
+	}
+	r.route(platformInput{Kind: "leave"})
+	r.Build(view)
+	r.route(platformInput{Kind: "release", Button: pointerPrimary, X: x, Y: y})
+	r.Build(view)
+	if !ev.DragEnded() || ev.Activated() {
+		t.Fatal("release after leave must end the drag")
+	}
+}
+
+func TestPressableDragCancel(t *testing.T) {
+	r := pressRuntime("")
+	var ev PressEvent
+	show := true
+	view := dragView(&ev, &show)
+	r.Build(view)
+	b := r.output.Tree.Children[0].Border
+	x, y := b.X+10, b.Y+10
+	start := func() {
+		r.route(platformInput{Kind: "press", Button: pointerPrimary, X: x, Y: y})
+		r.Build(view)
+		r.route(platformInput{Kind: "motion", X: x + 20, Y: y})
+		r.Build(view)
+		if !ev.Dragging() {
+			t.Fatal("not dragging")
+		}
+	}
+	start()
+	r.route(platformInput{Kind: "focus-out"})
+	r.Build(view)
+	if !ev.DragEnded() || r.state.dragged {
+		t.Fatal("focus-out must end the drag")
+	}
+	// InputReset routes leave then focus-out.
+	start()
+	r.route(platformInput{Kind: "leave"})
+	r.route(platformInput{Kind: "focus-out"})
+	r.Build(view)
+	if !ev.DragEnded() || r.state.dragged {
+		t.Fatal("reset must end the drag")
+	}
+	start()
+	show = false
+	r.Redraw()
+	r.Build(view)
+	if r.state.dragged || r.state.capture != nil {
+		t.Fatal("removed node must clear the drag")
+	}
+}

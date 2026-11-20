@@ -4,8 +4,23 @@ package ui
 // for the current frame. A disabled pressable reports no events.
 type PressEvent struct {
 	activated, doubleActivated, secondary, hovered bool
-	x, y                                           float64
+	held, dragging, dragEnded                      bool
+	x, y, originX, originY                         float64
 }
+
+// Held reports the primary button held after a press on the pressable.
+func (e PressEvent) Held() bool { return e.held }
+
+// Dragging reports a held pressable whose pointer moved more than 4 logical
+// pixels from the press point.
+func (e PressEvent) Dragging() bool { return e.dragging }
+
+// DragEnded reports the end of a drag: release, focus loss or input reset.
+// A drag never also activates.
+func (e PressEvent) DragEnded() bool { return e.dragEnded }
+
+// Origin is the press point while Held or when DragEnded, else 0, 0.
+func (e PressEvent) Origin() (x, y float64) { return e.originX, e.originY }
 
 // DoubleActivated reports a second primary press on the pressable within
 // 500 ms and 4 logical pixels of the previous one.
@@ -56,8 +71,14 @@ func (n Node) Pressable(options ...PressOption) (Node, PressEvent) {
 		x:         child.frame.state.x,
 		y:         child.frame.state.y,
 	}
+	st := &child.frame.state
+	ev.held = child.element.identity.same(st.capture) && st.down && st.button == pointerPrimary
+	ev.dragging = ev.held && st.dragged
 	for _, in := range child.element.events {
 		switch in.Kind {
+		case "drag":
+		case "drag-end":
+			ev.dragEnded = true
 		case "double-activate":
 			ev.doubleActivated = true
 		case "secondary":
@@ -66,6 +87,9 @@ func (n Node) Pressable(options ...PressOption) (Node, PressEvent) {
 			continue // keyboard activation carries no position
 		}
 		ev.x, ev.y = in.X, in.Y
+	}
+	if ev.held || ev.dragEnded {
+		ev.originX, ev.originY = st.pressX, st.pressY
 	}
 	return child, ev
 }
