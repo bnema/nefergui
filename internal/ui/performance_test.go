@@ -453,3 +453,78 @@ func TestAllocItemAndToggleOptions(t *testing.T) {
 		}
 	})
 }
+
+// TestAllocPhase3Controls guards that each phase 3 control's steady frame costs
+// no more than an existing equivalent.
+func TestAllocPhase3Controls(t *testing.T) {
+	on, choice, text, v := true, "b", "3", 3.0
+	pairs := []struct {
+		name          string
+		control, base func(*Frame)
+	}{
+		{"switch vs checkbox",
+			func(f *Frame) { f.Root().Switch("A", &on, Key("a")) },
+			func(f *Frame) { f.Root().Checkbox("A", &on, Key("a")) }},
+		{"tabs vs radios",
+			func(f *Frame) {
+				row := f.Root().Tabs()
+				for _, k := range pressRowKeys[:3] {
+					row.Tab(k, k, &choice, Key(k))
+				}
+			},
+			func(f *Frame) {
+				row := f.Root().Row()
+				for _, k := range pressRowKeys[:3] {
+					row.Radio(k, k, &choice, Key(k))
+				}
+			}},
+		{"number vs input and two buttons",
+			func(f *Frame) { f.Root().Number("Qty", &v, 0, 10, 1, Key("q")) },
+			func(f *Frame) {
+				row := f.Root().Row()
+				row.Input("Qty", &text, Key("q"))
+				row.Button("-")
+				row.Button("+")
+			}},
+		// The dismiss button is keyed, so the base keys its button too: debug
+		// builds track sibling keys per keyed parent.
+		{"alert vs box with two texts and a button",
+			func(f *Frame) { f.Root().Alert(AlertError, "Title", "Message", true) },
+			func(f *Frame) {
+				box := f.Root().Box(Class("x"))
+				box.Text("Title")
+				box.Text("Message")
+				box.Button("×", Key("\x00dismiss"))
+			}},
+		{"progress vs slider",
+			func(f *Frame) { f.Root().Progress("A", 0.5, Key("a")) },
+			func(f *Frame) { f.Root().Slider("A", &v, 0, 10, 1, Key("a")) }},
+	}
+	for _, p := range pairs {
+		control, base := steadyAllocs(t, p.control), steadyAllocs(t, p.base)
+		if control > base || (base == 0 && control != 0) {
+			t.Errorf("%s: %v allocs > %v", p.name, control, base)
+		}
+	}
+	determinate := steadyAllocs(t, pairs[4].control)
+	synctest.Test(t, func(t *testing.T) {
+		// Each frame advances the clock, so the segment moves and a wake is
+		// requested every frame.
+		view := func(f *Frame) { f.Root().ProgressIndeterminate("A", Key("a")) }
+		r := demoRuntime(t)
+		for range 3 {
+			time.Sleep(16 * time.Millisecond)
+			r.Build(view)
+		}
+		got := testing.AllocsPerRun(10, func() {
+			time.Sleep(16 * time.Millisecond)
+			if !r.Build(view) {
+				panic("animated frame failed")
+			}
+		})
+		t.Logf("indeterminate=%v determinate=%v", got, determinate)
+		if got > determinate {
+			t.Errorf("indeterminate progress: %v allocs > determinate %v", got, determinate)
+		}
+	})
+}

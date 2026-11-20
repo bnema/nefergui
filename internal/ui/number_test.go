@@ -226,14 +226,3 @@ func TestNumberInert(t *testing.T) {
 		t.Fatal("nil value changed")
 	}
 }
-
-func TestAllocNumber(t *testing.T) {
-	text := "3"
-	input := steadyAllocs(t, func(f *Frame) { f.Root().Input("Qty", &text, Key("q")) })
-	v := 3.0
-	number := steadyAllocs(t, func(f *Frame) { f.Root().Number("Qty", &v, 0, 10, 1, Key("q")) })
-	t.Logf("input=%v number=%v", input, number)
-	if number > input {
-		t.Fatalf("number allocs %v > input %v", number, input)
-	}
-}

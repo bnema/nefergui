@@ -171,26 +171,3 @@ func TestProgressIndeterminateAnimatesWhileLaidOut(t *testing.T) {
 		}
 	})
 }
-
-func TestAllocSwitchAndProgress(t *testing.T) {
-	on := true
-	checkbox := steadyAllocs(t, func(f *Frame) { f.Root().Checkbox("A", &on, Key("a")) })
-	sw := steadyAllocs(t, func(f *Frame) { f.Root().Switch("A", &on, Key("a")) })
-	t.Logf("checkbox=%v switch=%v", checkbox, sw)
-	if sw > checkbox {
-		t.Fatalf("switch allocs %v > checkbox %v", sw, checkbox)
-	}
-	v := 0.5
-	slider := steadyAllocs(t, func(f *Frame) { f.Root().Slider("A", &v, 0, 1, 0.1, Key("a")) })
-	progress := steadyAllocs(t, func(f *Frame) { f.Root().Progress("A", v, Key("a")) })
-	t.Logf("slider=%v progress=%v", slider, progress)
-	if progress > slider {
-		t.Fatalf("progress allocs %v > slider %v", progress, slider)
-	}
-	synctest.Test(t, func(t *testing.T) {
-		indeterminate := steadyAllocs(t, func(f *Frame) { f.Root().ProgressIndeterminate("A", Key("a")) })
-		if indeterminate > progress {
-			t.Fatalf("indeterminate allocs %v > determinate %v", indeterminate, progress)
-		}
-	})
-}

@@ -96,17 +96,3 @@ func TestAlertAuthorCSSRestyles(t *testing.T) {
 		t.Fatalf("backgrounds error=%+v info=%+v", errBG, infoBG)
 	}
 }
-
-func TestAllocAlert(t *testing.T) {
-	base := steadyAllocs(t, func(f *Frame) {
-		box := f.Root().Row(Class("x"))
-		box.Text("Title", Class("title"))
-		box.Text("Message")
-		box.Button("×", Key("\x00dismiss"), Class("dismiss"))
-	})
-	alert := steadyAllocs(t, func(f *Frame) { f.Root().Alert(AlertError, "Title", "Message", true) })
-	t.Logf("base=%v alert=%v", base, alert)
-	if alert > base {
-		t.Fatalf("alert allocs %v > container+texts+button %v", alert, base)
-	}
-}

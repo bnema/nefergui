@@ -158,27 +158,3 @@ func TestTabPanelAuthorKeyOverrides(t *testing.T) {
 		t.Fatalf("value key %q", got)
 	}
 }
-
-func TestAllocTabs(t *testing.T) {
-	selected := "b"
-	buttons := steadyAllocs(t, func(f *Frame) {
-		root := f.Root()
-		row := root.Row()
-		for _, v := range []string{"a", "b", "c"} {
-			row.Button(v, Key(v))
-		}
-		root.Box(Key("b")).Text("panel")
-	})
-	tabs := steadyAllocs(t, func(f *Frame) {
-		root := f.Root()
-		row := root.Tabs()
-		for _, v := range []string{"a", "b", "c"} {
-			row.Tab(v, v, &selected, Key(v))
-		}
-		root.TabPanel(selected).Text("panel")
-	})
-	t.Logf("buttons=%v tabs=%v", buttons, tabs)
-	if tabs > buttons {
-		t.Fatalf("tabs allocs %v > buttons %v", tabs, buttons)
-	}
-}
