@@ -166,20 +166,20 @@ func boolDir(descending bool) uint8 {
 }
 
 // resizeColumn applies the drags of a column resizer to c and reports whether
-// its width changed. The drag starts from the laid-out width at press.
+// its width changed. A drag starts from the width before its first drag event.
 func resizeColumn(resizer Node, c *TableColumn) bool {
 	if !resizer.valid() || resizer.inert() {
 		return false
 	}
 	w := resizer.frame.widget(resizer.element)
 	st := &resizer.frame.state
-	if resizer.element.identity.same(st.capture) && st.down && st.button == pointerPrimary && w.colSeq != st.pressSeq {
-		w.colStart, w.colSeq = columnWidth(*c), st.pressSeq
-	}
 	original := c.Width
 	low := columnWidth(TableColumn{MinWidth: c.MinWidth})
 	for _, in := range resizer.element.events {
 		if in.Kind == "drag" {
+			if in.Seq != w.colSeq { // the first drag of a press starts from the width before it
+				w.colStart, w.colSeq = columnWidth(*c), in.Seq
+			}
 			if v := w.colStart + in.X - st.pressX; v > low {
 				c.Width = v
 			} else {

@@ -413,3 +413,21 @@ func TestTableResizeBatched(t *testing.T) {
 		h.build()
 	}
 }
+
+// TestTableResizeWholeGestureBatched routes press, motion and release before
+// one build: the resize still applies from the width at press.
+func TestTableResizeWholeGestureBatched(t *testing.T) {
+	h := newSortTable(&TableSort{Column: -1})
+	for _, want := range []float64{150, 180} {
+		b := resultByID(h.r.output.Tree, idKey(h.resizer(0).identity)).Border
+		x, y := b.X+b.W/2, b.Y+b.H/2
+		for _, in := range []platformInput{{Kind: "motion", X: x, Y: y}, {Kind: "press", X: x, Y: y}, {Kind: "motion", X: x + 30, Y: y}, {Kind: "release", X: x + 30, Y: y}} {
+			in.Button = pointerPrimary
+			h.r.route(in)
+		}
+		h.build()
+		if h.columns[0].Width != want {
+			t.Fatalf("batched gesture width %g want %g", h.columns[0].Width, want)
+		}
+	}
+}

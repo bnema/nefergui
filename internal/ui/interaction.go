@@ -426,7 +426,7 @@ func (r *runtime) route(in platformInput) {
 					s.lastPress, s.lastPressTarget = time.Time{}, nil // a drag is not half of a double press
 				}
 				if s.dragged {
-					r.pending = append(r.pending, inputEvent{Target: captured.identity, Kind: "drag", X: in.X, Y: in.Y})
+					r.pending = append(r.pending, inputEvent{Target: captured.identity, Kind: "drag", X: in.X, Y: in.Y, Seq: s.pressSeq})
 					changed = true
 				}
 			}

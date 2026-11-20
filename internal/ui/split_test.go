@@ -262,3 +262,20 @@ func TestSplitOverflowSettles(t *testing.T) {
 		}
 	}
 }
+
+// TestSplitDragWholeGestureBatched routes press, motion and release before
+// one build: the drag still applies from the size at press.
+func TestSplitDragWholeGestureBatched(t *testing.T) {
+	h := newSplit(Horizontal, 120, 0, math.Inf(1))
+	for _, want := range []float64{147, 174} {
+		x := *h.size + 3
+		h.r.route(platformInput{Kind: "motion", X: x, Y: 50})
+		h.r.route(platformInput{Kind: "press", X: x, Y: 50, Button: pointerPrimary})
+		h.r.route(platformInput{Kind: "motion", X: x + 27, Y: 50})
+		h.r.route(platformInput{Kind: "release", X: x + 27, Y: 50, Button: pointerPrimary})
+		h.build()
+		if *h.size != want {
+			t.Fatalf("batched gesture size=%g want %g", *h.size, want)
+		}
+	}
+}
