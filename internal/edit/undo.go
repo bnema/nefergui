@@ -1,6 +1,7 @@
 package edit
 
 import (
+	"strings"
 	"unicode"
 	"unicode/utf8"
 )
@@ -61,6 +62,13 @@ func (s *State) record(c change) {
 		if s.group && s.groupOpen {
 			s.bytes -= prev.size()
 			*prev = fold(s.Value, *prev, c)
+			if prev.removed == "" && prev.inserted == "" {
+				// The batch cancelled out: keep no entry that changes nothing.
+				*prev = change{}
+				s.history = s.history[:n-1]
+				s.groupOpen = false
+				return
+			}
 			s.bytes += prev.size()
 			s.enforceCaps()
 			return
@@ -86,7 +94,7 @@ func (s *State) merge(prev *change, c change) bool {
 	}
 	switch c.kind {
 	case kindTyping:
-		if prev.removed != "" || c.removed != "" || c.start != prev.start+len(prev.inserted) || endsInSpace(prev.inserted) {
+		if c.removed != "" || c.start != prev.start+len(prev.inserted) || endsInSpace(prev.inserted) {
 			return false
 		}
 		prev.inserted += c.inserted
@@ -128,7 +136,8 @@ func fold(after string, prev, c change) change {
 		suf++
 	}
 	return change{
-		start: pre, removed: before[pre : len(before)-suf], inserted: after[pre : len(after)-suf],
+		// Clone: the slices would otherwise pin the whole before/after texts.
+		start: pre, removed: strings.Clone(before[pre : len(before)-suf]), inserted: strings.Clone(after[pre : len(after)-suf]),
 		cursorBefore: prev.cursorBefore, anchorBefore: prev.anchorBefore,
 		cursorAfter: c.cursorAfter, anchorAfter: c.anchorAfter, kind: kindOther,
 	}

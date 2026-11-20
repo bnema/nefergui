@@ -135,7 +135,9 @@ func (s *State) replace(start, end int, text string, kind uint8) bool {
 	if next == s.Value {
 		return false
 	}
-	removed := s.Value[start:end]
+	// Clone so a history entry never pins the whole previous Value.
+	removed := strings.Clone(s.Value[start:end])
+	text = strings.Clone(text)
 	cursorBefore, anchorBefore := s.Cursor, s.Anchor
 	s.Value = next
 	// A newly inserted combining mark can merge into the previous grapheme.

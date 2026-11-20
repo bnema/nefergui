@@ -3,6 +3,7 @@ package edit
 import (
 	"strings"
 	"testing"
+	"unsafe"
 )
 
 func typeText(s *State, text string) {
@@ -173,4 +174,90 @@ func TestUndoCaps(t *testing.T) {
 	if s.CanUndo() {
 		t.Fatal("oversize entry kept history")
 	}
+}
+
+func checkBytes(t *testing.T, s *State, when string) {
+	t.Helper()
+	sum := 0
+	for _, c := range s.history {
+		sum += c.size()
+	}
+	if s.bytes != sum {
+		t.Fatalf("%s: bytes=%d, entries sum to %d", when, s.bytes, sum)
+	}
+}
+
+func TestUndoEntriesDoNotAliasValue(t *testing.T) {
+	var s State
+	s.Sync(strings.Repeat("a", 100_000))
+	s.Select(10, 20)
+	previous := s.Value
+	s.Insert("x")
+	c := s.history[len(s.history)-1]
+	base := uintptr(unsafe.Pointer(unsafe.StringData(previous)))
+	data := uintptr(unsafe.Pointer(unsafe.StringData(c.removed)))
+	if data >= base && data < base+uintptr(len(previous)) {
+		t.Fatal("removed text aliases the value")
+	}
+	// A folded IME entry must not alias the texts it was diffed from.
+	s.Move(len(s.Value), false)
+	s.Done(IMEBatch{DeleteBefore: 1, Commit: "é"})
+	c = s.history[len(s.history)-1]
+	for _, part := range []string{c.removed, c.inserted} {
+		p := uintptr(unsafe.Pointer(unsafe.StringData(part)))
+		base = uintptr(unsafe.Pointer(unsafe.StringData(s.Value)))
+		if p >= base && p < base+uintptr(len(s.Value)) {
+			t.Fatalf("folded entry %q aliases the value", part)
+		}
+	}
+}
+
+func TestUndoCancelledIMEBatchLeavesNoEntry(t *testing.T) {
+	var s State
+	s.Sync("abc")
+	s.Move(3, false)
+	s.Done(IMEBatch{DeleteBefore: 1, Commit: "c"})
+	if s.Value != "abc" || s.CanUndo() || s.Undo() {
+		t.Fatalf("no-op batch recorded: %q %d entries", s.Value, len(s.history))
+	}
+	checkBytes(t, &s, "cancelled batch")
+}
+
+func TestUndoTypingOverSelectionMerges(t *testing.T) {
+	var s State
+	s.Sync("hello")
+	s.Select(0, len(s.Value))
+	typeText(&s, "world")
+	if !s.Undo() || s.Value != "hello" || s.Anchor != 0 || s.Cursor != 5 {
+		t.Fatalf("one undo: %q %d %d", s.Value, s.Anchor, s.Cursor)
+	}
+	if s.CanUndo() {
+		t.Fatal("typing over a selection made several steps")
+	}
+}
+
+func TestRedoBytesInvariant(t *testing.T) {
+	var s State
+	typeText(&s, "hello world")
+	checkBytes(t, &s, "typing")
+	s.Delete(true, false)
+	s.Delete(true, false)
+	checkBytes(t, &s, "delete run")
+	s.Undo()
+	checkBytes(t, &s, "undo")
+	s.Redo()
+	checkBytes(t, &s, "redo")
+	s.Undo()
+	s.Undo()
+	s.Insert("!")
+	checkBytes(t, &s, "edit after undo")
+	for range MaxHistoryEntries + 3 {
+		s.sealed = true
+		s.Insert("x ")
+	}
+	checkBytes(t, &s, "entry cap")
+	half := strings.Repeat("b", MaxHistoryBytes/2+1)
+	s.PasteAsync([]byte(half), nil)
+	s.PasteAsync([]byte(half), nil)
+	checkBytes(t, &s, "byte cap")
 }

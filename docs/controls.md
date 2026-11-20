@@ -26,8 +26,8 @@ Sliders are left-to-right: minimum is at the left edge. CSS `direction` is not p
 
 `Input` and `Textarea` keep an undo history per editor. Ctrl+Z undoes; Ctrl+Shift+Z and Ctrl+Y redo (key repeat allowed). Without Ctrl, Z and Y type text.
 
-- Typing groups into words: a run of typed text is one step, and a step ends after a whitespace character. Runs of single-character Backspace or Delete are one step each.
-- Paste, cut, word deletes, selection replacement and an IME commit are single steps.
+- Typing groups into words: a run of typed text is one step, and a step ends after a whitespace character. Typing over a selection puts the replaced text in the same step. Runs of single-character Backspace or Delete are one step each.
+- Paste, cut, word deletes, deleting a selection and an IME commit are single steps.
 - Moving the caret or the selection ends the current step.
 - Undo and redo restore the caret and selection, and report `Changed()`.
 - A new edit clears the redo steps. A model change from outside the editor clears the history.
