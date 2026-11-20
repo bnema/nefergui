@@ -25,7 +25,41 @@ const (
 	Scroll Kind = "scroll"
 	Text   Kind = "text"
 	Image  Kind = "image"
+	// Layer is an overlay plane. It must be a trailing direct child of the
+	// root; it takes no part in the root's flow, ContentSize or Natural size,
+	// and is placed afterwards over the whole viewport. Its children are
+	// positioned like a Stack's (Rect honoured, display:flex ignored) and may
+	// use Anchor. Layers paint after root content, so an overflow clip on the
+	// root also clips them. Hit testing passes through the layer itself.
+	Layer Kind = "layer"
 )
+
+var errLayer = errors.New("layout: Layer must be a trailing direct child of the root")
+
+// Side selects where an anchored node goes relative to its anchor rect.
+type Side uint8
+
+const (
+	SideBelow Side = iota
+	SideAbove
+	SideRight
+	SideLeft
+)
+
+// Anchor positions a direct child of a Layer next to the border box of the
+// Result with ID (searched in the layer's earlier children, then in the root
+// tree and earlier layers), or next to the point X,Y when Point is set. A
+// missing ID anchors at the origin. The node takes its natural size, capped
+// to the viewport; it flips to the opposite side when it overflows and the
+// opposite side has more room, then is clamped inside the viewport.
+type Anchor struct {
+	ID    string
+	X, Y  float64
+	Point bool
+	Side  Side
+	Gap   float64
+}
+
 const limit = 1 << 24
 
 // Rect uses logical pixels, including fractional positions.
@@ -112,6 +146,10 @@ type Node struct {
 	// A flex-styled Stack with a visible Rect child is rejected.
 	Rect    Rect
 	HasRect bool
+	// Anchor, when HasAnchor is set on a direct child of a Layer, positions
+	// the child and takes precedence over Rect; it is ignored elsewhere.
+	Anchor    Anchor
+	HasAnchor bool
 }
 
 // Result is a detached layout snapshot. Style is deliberately not retained.
@@ -207,11 +245,41 @@ func Layout(root *Node, options Options) (Output, error) {
 	if root == nil {
 		return Output{}, nil
 	}
+	if root.Kind == Layer {
+		return Output{}, errLayer
+	}
+	layers := false
+	for _, child := range root.Children {
+		if child == nil {
+			continue
+		}
+		if child.Kind == Layer {
+			layers = true
+		} else if layers {
+			return Output{}, errLayer
+		}
+	}
 	ctx := newContext(options)
 	viewport := Rect{0, 0, safe(options.Width), safe(options.Height)}
 	tree, err := ctx.place(root, viewport.X, viewport.Y, viewport.W, viewport.H, nil, nil, 0)
 	if err != nil {
 		return Output{}, err
+	}
+	if layers && tree != nil {
+		ctx.tree = tree
+		for _, child := range root.Children {
+			if child == nil || child.Kind != Layer {
+				continue
+			}
+			w, h := viewport.W, viewport.H
+			res, err := ctx.place(child, 0, 0, w, h, &w, &h, 1)
+			if err != nil {
+				return Output{}, err
+			}
+			if res != nil {
+				tree.Children = ctx.appendChild(tree.Children, res, len(root.Children))
+			}
+		}
 	}
 	out := Output{Tree: tree}
 	out.Display = ctx.display(root, tree)
@@ -231,7 +299,11 @@ func Natural(root *Node, options Options) (Size, error) {
 	if root == nil {
 		return Size{}, nil
 	}
-	ctx := newContext(options)
+	return newContext(options).natural(root, options.Width)
+}
+
+// natural is Natural for n at the given available width.
+func (c context) natural(root *Node, availableW float64) (Size, error) {
 	s := style(root)
 	if s.Display == css.KeywordNone {
 		return Size{}, nil
@@ -240,7 +312,7 @@ func Natural(root *Node, options Options) (Size, error) {
 		return Size{}, err
 	}
 	s = IndefiniteHeights(s)
-	availableW, availableH := safe(options.Width), safe(options.Height)
+	availableW, availableH := safe(availableW), safe(c.options.Height)
 	margin := edges(s.Margin, availableW)
 	padding := nonnegative(edges(s.Padding, availableW))
 	border := nonnegative(edges(s.BorderWidth, availableW))
@@ -281,7 +353,7 @@ func Natural(root *Node, options Options) (Size, error) {
 	if root.Kind == Text && root.NoWrap {
 		measureW = 0
 	}
-	measured, _, err := ctx.intrinsicDepth(root, measureW, 1)
+	measured, _, err := c.intrinsicDepth(root, measureW, 1)
 	if err != nil {
 		return Size{}, err
 	}
@@ -336,7 +408,8 @@ func (c context) display(root *Node, tree *Result) []Command {
 
 type context struct {
 	options Options
-	arena   *Arena // storage for results and display; never nil
+	arena   *Arena  // storage for results and display; never nil
+	tree    *Result // placed root, set before layers for anchor lookup
 }
 
 // newContext recycles options.Arena, or uses a fresh one.
@@ -473,7 +546,7 @@ func (c context) intrinsicDepth(n *Node, w float64, depth int) (Size, []text.Lin
 	var size Size
 	count := 0
 	for _, child := range n.Children {
-		if child == nil || style(child).Display == css.KeywordNone {
+		if child == nil || child.Kind == Layer || style(child).Display == css.KeywordNone {
 			continue
 		}
 		if n.Kind == Stack && child.HasRect {
@@ -630,7 +703,7 @@ func (c context) place(n *Node, x, y, availableW, availableH float64, forcedW, f
 	r.Content = Rect{coord(r.Border.X + border.Left + padding.Left), coord(r.Border.Y + border.Top + padding.Top), contentW, safe(h - insetH)}
 	r.ContentSize = Size{measured.W, measured.H}
 	// Block and stack auto heights depend on their children's envelopes.
-	flex := s.Display == css.KeywordFlex
+	flex := s.Display == css.KeywordFlex && n.Kind != Layer
 	if flex {
 		// An auto-height flex container needs its children's natural height
 		// before distributing space. Otherwise every child is shrunk into zero.
@@ -703,15 +776,33 @@ func (c context) children(n *Node, r *Result, s css.Style, depth int) error {
 		if ch == nil {
 			continue
 		}
+		if ch.Kind == Layer {
+			if depth != 0 {
+				return errLayer
+			}
+			continue
+		}
 		var child *Result
 		var err error
-		absolute := n.Kind == Stack && ch.HasRect
+		stacked := n.Kind == Stack || n.Kind == Layer
+		anchored := n.Kind == Layer && ch.HasAnchor
+		absolute := stacked && ch.HasRect || anchored
+		var rect Rect
+		if anchored {
+			rect, err = c.anchor(ch, r)
+			if err != nil {
+				return err
+			}
+			rect.X, rect.Y = rect.X-r.Content.X, rect.Y-r.Content.Y // relative, like Rect
+		} else if absolute {
+			rect = ch.Rect
+		}
 		if absolute {
 			// Direct geometry: forced border-box size, and the origin is offset
 			// by the resolved margin so the border box lands exactly at Rect.
-			w, h := safe(ch.Rect.W), safe(ch.Rect.H)
+			w, h := safe(rect.W), safe(rect.H)
 			m := edges(style(ch).Margin, r.Content.W)
-			child, err = c.place(ch, coord(r.Content.X+ch.Rect.X-m.Left), coord(r.Content.Y+ch.Rect.Y-m.Top), r.Content.W, r.Content.H, &w, &h, depth+1)
+			child, err = c.place(ch, coord(r.Content.X+rect.X-m.Left), coord(r.Content.Y+rect.Y-m.Top), r.Content.W, r.Content.H, &w, &h, depth+1)
 		} else {
 			child, err = c.place(ch, r.Content.X, y, r.Content.W, r.Content.H, nil, nil, depth+1)
 		}
@@ -723,11 +814,11 @@ func (c context) children(n *Node, r *Result, s css.Style, depth int) error {
 		}
 		cw, chh := envelope(child)
 		if absolute {
-			cw, chh = safe(ch.Rect.X+ch.Rect.W), safe(ch.Rect.Y+ch.Rect.H)
+			cw, chh = safe(rect.X+rect.W), safe(rect.Y+rect.H)
 		}
 		r.Children = c.appendChild(r.Children, child, len(n.Children))
 		r.ContentSize.W = math.Max(r.ContentSize.W, cw)
-		if n.Kind == Stack {
+		if stacked {
 			r.ContentSize.H = math.Max(r.ContentSize.H, chh)
 		} else {
 			y = coord(y + chh)
@@ -735,6 +826,74 @@ func (c context) children(n *Node, r *Result, s css.Style, depth int) error {
 		}
 	}
 	return nil
+}
+
+// anchor returns the absolute border box of ch, an anchored child of layer r.
+func (c context) anchor(ch *Node, r *Result) (Rect, error) {
+	W, H := safe(c.options.Width), safe(c.options.Height)
+	size, err := c.natural(ch, W)
+	if err != nil {
+		return Rect{}, err
+	}
+	w, h := math.Min(size.W, W), math.Min(size.H, H)
+	an := ch.Anchor
+	var a Rect
+	if an.Point {
+		a = Rect{coord(an.X), coord(an.Y), 0, 0}
+	} else if an.ID != "" {
+		found := false
+		for _, placed := range r.Children {
+			if a, found = find(placed, an.ID); found {
+				break
+			}
+		}
+		if !found {
+			a, _ = find(c.tree, an.ID)
+		}
+	}
+	gap := coord(an.Gap)
+	var x, y float64
+	switch an.Side {
+	case SideAbove:
+		x, y = a.X, a.Y-gap-h
+		if y < 0 && H-(a.Y+a.H+gap) > a.Y-gap {
+			y = a.Y + a.H + gap
+		}
+	case SideRight:
+		x, y = a.X+a.W+gap, a.Y
+		if x+w > W && a.X-gap > W-(a.X+a.W+gap) {
+			x = a.X - gap - w
+		}
+	case SideLeft:
+		x, y = a.X-gap-w, a.Y
+		if x < 0 && W-(a.X+a.W+gap) > a.X-gap {
+			x = a.X + a.W + gap
+		}
+	default:
+		x, y = a.X, a.Y+a.H+gap
+		if y+h > H && a.Y-gap > H-(a.Y+a.H+gap) {
+			y = a.Y - gap - h
+		}
+	}
+	x = math.Max(0, math.Min(x, math.Max(0, W-w)))
+	y = math.Max(0, math.Min(y, math.Max(0, H-h)))
+	return Rect{x, y, w, h}, nil
+}
+
+// find returns the border box of the first Result with id in r's subtree.
+func find(r *Result, id string) (Rect, bool) {
+	if r == nil {
+		return Rect{}, false
+	}
+	if r.ID == id {
+		return r.Border, true
+	}
+	for _, child := range r.Children {
+		if b, ok := find(child, id); ok {
+			return b, true
+		}
+	}
+	return Rect{}, false
 }
 
 // appendChild appends child, taking room for the n input children from the
@@ -882,6 +1041,12 @@ func (c context) flex(n *Node, r *Result, s css.Style, depth int) error {
 	}
 	items := c.arena.flexItems.take(len(n.Children))
 	for _, ch := range n.Children {
+		if ch != nil && ch.Kind == Layer {
+			if depth != 0 {
+				return errLayer
+			}
+			continue
+		}
 		if ch == nil || style(ch).Display == css.KeywordNone {
 			continue
 		}
@@ -1332,7 +1497,7 @@ func hit(r *Result, x, y float64, clip Rect) string {
 			}
 		}
 	}
-	if r.Border.Contains(x, y) {
+	if r.Kind != Layer && r.Border.Contains(x, y) {
 		return r.ID
 	}
 	return ""

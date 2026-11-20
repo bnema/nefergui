@@ -19,6 +19,7 @@ type identity struct {
 	position int
 	typ      string
 	explicit bool
+	layer    bool   // a Frame.Layer; position is its call index
 	path     string // idKey result, set when the identity is built
 }
 
@@ -26,7 +27,7 @@ func (i *identity) same(j *identity) bool {
 	if i == nil || j == nil {
 		return i == j
 	}
-	return i.key == j.key && i.position == j.position && i.typ == j.typ && i.explicit == j.explicit && i.parent.same(j.parent)
+	return i.key == j.key && i.position == j.position && i.typ == j.typ && i.explicit == j.explicit && i.layer == j.layer && i.parent.same(j.parent)
 }
 
 // Frame is valid only during one call to the view function.
@@ -45,6 +46,7 @@ type Frame struct {
 	state         interactionState
 	layout        layout.Output
 	diagnostics   []string
+	layers        []*element // Frame.Layer calls, appended to root children after the view
 	width, height float64
 }
 
@@ -69,6 +71,9 @@ type element struct {
 	events        []inputEvent
 	disabled      bool
 	focusable     bool // Focusable option, pressable only
+	layer         bool // a Frame.Layer; never set by Element("layer")
+	anchor        layout.Anchor
+	hasAnchor     bool
 	checked       bool
 	fraction      float64 // slider value position in [0,1]; negative when unknown
 	placeholder   string
@@ -177,7 +182,7 @@ func (n Node) child(typ, role string, options []ContainerOption) Node {
 	if debugDiagnostics && !i.explicit && n.frame.previous != nil {
 		if prior := findIdentity(n.frame.previous, n.element.identity); prior != nil && i.position < len(prior.children) {
 			old := prior.children[i.position]
-			if !old.identity.explicit && old.typ != typ {
+			if !old.identity.explicit && !old.layer && old.typ != typ {
 				n.frame.diagnostics = append(n.frame.diagnostics, fmt.Sprintf("unkeyed child changed type at position %d: %s -> %s", i.position, old.typ, typ))
 			}
 		}
@@ -201,7 +206,7 @@ func (n Node) reuseIdentity(e *element, position int) *identity {
 		return nil
 	}
 	old := p.children[position].identity
-	if old == nil || old.parent != n.element.identity {
+	if old == nil || old.layer || old.parent != n.element.identity {
 		return nil
 	}
 	if e.hasKey {
@@ -251,21 +256,23 @@ func (f *Frame) Diagnostics() []string { return append([]string(nil), f.diagnost
 func (f *Frame) Size() (width, height float64) { return f.width, f.height }
 
 // Rect positions the node at x, y with size w, h in logical pixels, relative
-// to the content box of its Stack parent, without CSS parsing or per-frame
+// to the content box of its Stack or Layer parent, without CSS parsing or per-frame
 // strings or style copies. The geometry is border-box and overrides authored
-// width, height and margin. Rect is valid only on a direct child of Stack;
+// width, height and margin. Rect is valid only on a direct child of Stack
+// or Layer;
 // elsewhere it is ignored, keeping normal flex and block layout, and debug
 // builds (-tags nefergui_debug) report it through Frame.Diagnostics.
 func (n Node) Rect(x, y, w, h float64) Node {
 	if !n.check() {
 		return n
 	}
-	if p := n.element.parent; p == nil || p.typ != "stack" {
+	if p := n.element.parent; p == nil || (p.typ != "stack" && !p.layer) {
 		if debugDiagnostics {
-			n.frame.diagnostics = append(n.frame.diagnostics, "Rect used on a node whose parent is not a Stack")
+			n.frame.diagnostics = append(n.frame.diagnostics, "Rect used on a node whose parent is not a Stack or Layer")
 		}
 		return n
 	}
 	n.element.rect, n.element.hasRect = layout.Rect{X: x, Y: y, W: w, H: h}, true
+	n.element.hasAnchor = false
 	return n
 }

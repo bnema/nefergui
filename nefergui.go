@@ -20,13 +20,15 @@ package nefergui
 import "bnema.dev/nefergui/internal/ui"
 
 // Frame is valid only during one call to the view function. Root builds the
-// application element; Diagnostics reports identity problems in debug builds.
+// application element; Layer adds an overlay plane above it; Diagnostics
+// reports identity problems in debug builds.
 // Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Frame.
 type Frame = ui.Frame
 
 // Node is an ephemeral handle into the current frame. Do not retain it between
 // frames. Container methods (Box, Row, Column, Stack, Scroll, Header, Nav,
-// Main, Section, Aside, Footer, Element) return child nodes; control methods
+// Main, Section, Aside, Footer, Element, Pressable) return child nodes; Rect,
+// Anchor and AnchorPoint position a node in a Stack or Layer; control methods
 // (Button, Checkbox, Radio, Slider, Input, Textarea, Text, Heading, Image,
 // Icon, Separator, Spacer) declare controls. Interactive controls return event
 // snapshots.
@@ -41,12 +43,32 @@ type ButtonEvent = ui.ButtonEvent
 // Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.EditEvent.
 type EditEvent = ui.EditEvent
 
+// PressEvent is an immutable snapshot of a Pressable container: Activated,
+// DoubleActivated, SecondaryPressed, Hovered, Held, Dragging, DragEnded,
+// Pointer and Origin.
+// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.PressEvent.
+type PressEvent = ui.PressEvent
+
+// LayerEvent is an immutable snapshot of a Frame.Layer queried with Dismissed.
+// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.LayerEvent.
+type LayerEvent = ui.LayerEvent
+
+// Side selects where Anchor and AnchorPoint place a node.
+type Side = ui.Side
+
+const (
+	SideBelow = ui.SideBelow
+	SideAbove = ui.SideAbove
+	SideRight = ui.SideRight
+	SideLeft  = ui.SideLeft
+)
+
 // ChangeEvent is an immutable snapshot queried with Changed.
 // Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.ChangeEvent.
 type ChangeEvent = ui.ChangeEvent
 
 // Option families are sealed: ContainerOption, ButtonOption, EditOption,
-// ValueOption and HeadingOption accept the common CSS options (Key, ID,
+// ValueOption, HeadingOption and PressOption accept the common CSS options (Key, ID,
 // Class, Inline) plus the control-specific options listed on each function.
 type (
 	ContainerOption = ui.ContainerOption
@@ -54,14 +76,16 @@ type (
 	EditOption      = ui.EditOption
 	ValueOption     = ui.ValueOption
 	HeadingOption   = ui.HeadingOption
+	PressOption     = ui.PressOption
 )
 
 // commonOption belongs to every option family; disabledOption to every
 // interactive control family. Both are concrete internal types, aliased so
 // the constructors below can return them without a second implementation.
 type (
-	commonOption   = ui.CommonOption
-	disabledOption = ui.DisabledOption
+	commonOption    = ui.CommonOption
+	disabledOption  = ui.DisabledOption
+	focusableOption = ui.FocusableOption
 )
 
 // Key identifies an element among its siblings across frames.
@@ -78,6 +102,10 @@ func Inline(src string) commonOption { return ui.Inline(src) }
 
 // Disabled blocks focus and interaction on an interactive control.
 func Disabled(v bool) disabledOption { return ui.Disabled(v) }
+
+// Focusable makes a Pressable reachable by Tab; Enter and Space then
+// activate it. Pressables are not focusable by default.
+func Focusable(v bool) focusableOption { return ui.Focusable(v) }
 
 // Level sets the accessibility heading level (1 through 6).
 func Level(level int) HeadingOption { return ui.Level(level) }

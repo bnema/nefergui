@@ -137,7 +137,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	next := 1 - r.committedArena
 	arena := &r.arenas[next]
 	arena.reset()
-	r.frame = Frame{arena: arena, width: width, height: height, generation: gen, active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
+	r.frame = Frame{arena: arena, layers: arena.layers[:0], width: width, height: height, generation: gen, active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
 	f := &r.frame
 	defer func() {
 		f.active = false
@@ -154,6 +154,11 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		}
 	}()
 	view(f)
+	arena.layers = f.layers // keep the grown storage for reuse
+	if f.root != nil {
+		// Layers are always the trailing root children, in call order.
+		f.root.children = append(f.root.children, f.layers...)
+	}
 	r.mu.Lock()
 	// State can change while the view runs. Schedule another frame instead of
 	// overwriting that newer input with this frame's snapshot.

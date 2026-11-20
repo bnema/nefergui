@@ -96,9 +96,10 @@ func (n Node) Pressable(options ...PressOption) (Node, PressEvent) {
 
 // interactive resolves a hit element to the control that owns pointer input:
 // the nearest ancestor-or-self that is a focusable control type or a
-// pressable, disabled or not. It returns e when there is none.
+// pressable, disabled or not, without leaving the layer holding e. It
+// returns e when there is none.
 func interactive(e *element) *element {
-	for p := e; p != nil; p = p.parent {
+	for p := e; p != nil && !p.layer; p = p.parent {
 		switch p.typ {
 		case "button", "checkbox", "input", "radio", "slider", "textarea", "pressable":
 			return p

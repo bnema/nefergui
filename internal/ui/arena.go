@@ -7,7 +7,8 @@ package ui
 // reads as its previous tree, while the other is being rebuilt.
 type elementArena struct {
 	chunks [][]element
-	n      int // elements handed out since the last reset
+	n      int        // elements handed out since the last reset
+	layers []*element // Frame.layers storage, reused across frames
 }
 
 const (
@@ -45,6 +46,8 @@ func (a *elementArena) reset() {
 		*e = element{children: keep(children), events: keep(events), classes: keep(classes)}
 		e.ln.Children = keep(nodes)
 	}
+	clear(a.layers)
+	a.layers = keep(a.layers)
 	needed := (a.n + arenaChunk - 1) / arenaChunk
 	if limit := min(2*needed+1, arenaMaxChunks); len(a.chunks) > limit {
 		clear(a.chunks[limit:])

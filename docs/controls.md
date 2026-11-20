@@ -21,3 +21,16 @@ Controls are implemented in `internal/ui`; the root package re-exports their typ
 The additive UA rules for `checkbox`, `radio`, `slider`, `separator`, `spacer`, and `icon` live in `internal/css/ua.css`. Their dimensions and colors are regular computed CSS and can be overridden by author styles. The control helpers hard-code no paint values; only the indicator painter fixes the shape details listed above.
 
 Sliders are left-to-right: minimum is at the left edge. CSS `direction` is not part of the supported CSS dialect; this is an explicit limitation, not an inferred text direction. Primary-pointer press/drag/release maps the computed content-box track to the min+n*step grid, clamps at both ends (a partial final step is not a stop) and keeps capture while dragging outside the slider. Keyboard steps use the same grid; NaN/Inf values normalize to the minimum.
+
+## Pressable
+
+`Node.Pressable(options...)` returns a container `Node` and a `PressEvent`. Children are ordinary nodes; a press on a non-interactive child (text, box, image) targets the pressable, while an interactive child such as a `Button` keeps its own events. It accepts `Key`, `ID`, `Class`, `Inline`, `Disabled` and `Focusable`.
+
+- `Activated()`: primary press and release on the pressable, or Enter/Space while focused.
+- `DoubleActivated()`: a second primary press within 500 ms and 4 logical pixels of the first.
+- `SecondaryPressed()`: a secondary (right) button press; focus does not move.
+- `Hovered()`: the pointer is over the pressable or a non-interactive child; CSS `pressable:hover` matches at the same time.
+- `Held()`, `Dragging()`, `DragEnded()`: a primary press becomes a drag once the pointer moves more than 4 logical pixels, inside or outside the node. A drag ends on release, focus loss or input reset, and never also activates.
+- `Pointer()`: the position of the last pointer event delivered this frame, else the last known pointer position. `Origin()`: the press point while held and in the frame reporting `DragEnded()`.
+
+Pressables are not focusable unless `Focusable(true)` is set. A disabled pressable reports no events and uses `cursor: not-allowed`; the UA sheet sets `cursor: pointer` otherwise. Give a dragged pressable a `Key` so its identity survives sibling changes during the drag.

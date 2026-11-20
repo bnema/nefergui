@@ -9,3 +9,21 @@
 `Options.Arena` supplies reusable storage for the tree and display list. An `Output` is valid until its arena is passed to `Layout` again; the runtime alternates two arenas so the committed layout stays readable while the next frame is laid out. The superseded layout, including its images and text, stays reachable until the next build reuses its arena. Without an arena, `Layout` returns a detached `Output`.
 
 Known bounds: layout does not implement CSS margin collapse, absolute positioning, baseline alignment, `align-content`, or CSS transforms. Shadow and border commands carry geometry/style data for the renderer; decoration rasterization is not owned here. Text requires a provided `text.Engine` or a synchronous measure callback. Computed line-height repositions shaped baselines, text-align offsets runs within each content line, and letter-spacing is applied to shaped clusters before the text engine wraps (via the additive `text.Request.LetterSpacing` option). A synchronous callback's result must be immutable for the duration of layout; do not share a mutable shaping engine across goroutines.
+
+## Layers and anchors
+
+`Frame.Layer(options...)` adds an overlay plane, returning a `Node` and a `LayerEvent`. It must be called after `Root`. Layers inherit root CSS, cover the viewport and stack in call order above the root content: they paint after it and hit-test first. Empty layer areas pass the pointer through to what lies below. A wheel over a layer never scrolls the root. Layers do not contribute to the root's flow, content size, `Natural` or `Renderer.Measure`. An overflow clip on the root also clips layers. The application still owns `Frame.SetInputRects`; include layer rectangles when it restricts input.
+
+Layer children are positioned like Stack children: `Rect(x, y, w, h)`, or one of:
+
+- `Anchor(to, side, gap)`: place the node on `SideBelow`, `SideAbove`, `SideRight` or `SideLeft` of the border box of `to`, `gap` logical pixels away. `to` is any `Node` of the frame, typically a `Pressable` or a keyed `Box` wrapping a control. When `to` is not laid out, the node goes to the viewport origin.
+- `AnchorPoint(x, y, side)`: the same placement next to a logical point, such as a context-menu press position.
+
+An anchored node takes its natural size, capped to the viewport. It flips to the opposite side when it would overflow and that side has more room, then clamps inside the viewport. `Rect`, `Anchor` and `AnchorPoint` replace one another; on a node that is not a direct child of a Layer, `Anchor` is ignored (reported by `Frame.Diagnostics` in debug builds).
+
+`LayerEvent.Dismissed()` reports:
+
+- a press outside the layer and the layers above it: every layer above the pressed one is dismissed, and the press still reaches its target. A press on the anchor target of a layer's child (its opener) counts as inside that layer, so a toggle button closes its menu on release.
+- Escape while it is the topmost layer, also with a focused editor inside it, but not while an input method composes text.
+
+The application closes a layer by no longer calling `Layer` for it.

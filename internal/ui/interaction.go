@@ -90,6 +90,10 @@ func identityPath(i *identity) string {
 	switch {
 	case i.parent == nil:
 		return "root"
+	case i.layer && i.explicit:
+		return idKey(i.parent) + "/lk" + strconv.Itoa(len(i.key)) + ":" + i.key
+	case i.layer:
+		return idKey(i.parent) + "/l" + strconv.Itoa(i.position)
 	case i.explicit:
 		return idKey(i.parent) + "/k" + strconv.Itoa(len(i.key)) + ":" + i.key
 	default:
@@ -97,6 +101,9 @@ func identityPath(i *identity) string {
 	}
 }
 func layoutKind(e *element) layout.Kind {
+	if e.layer {
+		return layout.Layer
+	}
 	switch e.typ {
 	case "row":
 		return layout.Row
@@ -125,6 +132,7 @@ func (r *runtime) layoutTree(e *element) *layout.Node {
 		n.Style = e.computed.Style
 	}
 	n.Rect, n.HasRect = e.rect, e.hasRect
+	n.Anchor, n.HasAnchor = e.anchor, e.hasAnchor
 	if offset, ok := r.state.scroll[n.ID]; ok {
 		n.ScrollX, n.ScrollY = offset.W, offset.H
 	}
@@ -365,6 +373,9 @@ func (r *runtime) route(in platformInput) {
 		}
 		switch in.Kind {
 		case "press":
+			if !s.down && r.dismissOnPress(hit) {
+				changed = true
+			}
 			if !s.down {
 				if in.Button != pointerPrimary || target == nil || (target.typ != "input" && target.typ != "textarea") {
 					s.lastTextPress = time.Time{}
@@ -442,6 +453,9 @@ func (r *runtime) route(in platformInput) {
 			for e := hit; e != nil; e = e.parent {
 				n := resultByID(r.output.Tree, idKey(e.identity))
 				if !scrollable(e, n) {
+					if e.layer {
+						break // wheel input over a layer never reaches the root
+					}
 					continue
 				}
 				old := s.scroll[n.ID]
@@ -470,6 +484,13 @@ func (r *runtime) route(in platformInput) {
 		}
 		if !in.Key.Pressed {
 			break
+		}
+		if name == "escape" && !in.Key.Repeat && !r.composing(s.focus) {
+			if top := r.topLayer(); top != nil {
+				queue(top, "dismiss")
+				s.space = nil
+				break
+			}
 		}
 		if e := r.lookup(idKey(s.focus)); focusable(e) && (e.typ == "input" || e.typ == "textarea" || e.typ == "slider") {
 			if name == "tab" || name == "iso_left_tab" {

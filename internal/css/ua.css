@@ -19,3 +19,4 @@ icon { min-width: 16px; min-height: 16px; }
 checkbox:disabled, radio:disabled, slider:disabled { opacity: 0.5; cursor: not-allowed; }
 pressable { display: block; cursor: pointer; }
 pressable:disabled { cursor: not-allowed; }
+layer { display: block; }

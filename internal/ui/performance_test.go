@@ -153,3 +153,42 @@ func TestAllocPressableRows(t *testing.T) {
 		t.Fatalf("pressable rows allocations: %.0f > box rows %.0f", pressables, boxes)
 	}
 }
+
+// TestAllocLayerFrame guards that an open layer holding one anchored
+// pressable costs no more than the same widgets in the root.
+func TestAllocLayerFrame(t *testing.T) {
+	measure := func(view func(*Frame)) float64 {
+		r := demoRuntime(t)
+		for range 3 { // settle style and arena caches
+			r.Redraw()
+			if !r.Build(view) {
+				t.Fatal("initial build failed")
+			}
+		}
+		return testing.AllocsPerRun(10, func() {
+			r.Redraw()
+			if !r.Build(view) {
+				panic("layer frame failed")
+			}
+		})
+	}
+	rootOnly := measure(func(f *Frame) {
+		root := f.Root()
+		root.Box(Key("opener")).Button("Menu", Key("menu"))
+		item, _ := root.Pressable(Key("item"))
+		item.Text("Open")
+	})
+	layered := measure(func(f *Frame) {
+		root := f.Root()
+		opener := root.Box(Key("opener"))
+		opener.Button("Menu", Key("menu"))
+		layer, _ := f.Layer()
+		item, _ := layer.Pressable(Key("item"))
+		item.Anchor(opener, SideBelow, 4)
+		item.Text("Open")
+	})
+	t.Logf("layer frame %.0f, root-only frame %.0f", layered, rootOnly)
+	if layered > rootOnly {
+		t.Fatalf("layer frame allocations: %.0f > root-only %.0f", layered, rootOnly)
+	}
+}
