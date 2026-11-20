@@ -923,6 +923,10 @@ type flexItem struct {
 	base, size, cross, grow, shrink, marginMain, marginCross float64 // sizes are border boxes
 	min, max                                                 float64
 	frozen                                                   bool
+	// Stretch applies only to an auto cross size, within the item's cross bounds.
+	autoCross, borderBox bool
+	minCross, maxCross   css.Length
+	inCross              float64
 }
 
 // flexInsets computes effective border-box insets, using the same border-style
@@ -1122,6 +1126,8 @@ func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int
 		} else {
 			it.cross = intrinsicCross + inCross
 		}
+		it.autoCross = !ok
+		it.minCross, it.maxCross, it.inCross, it.borderBox = minCross, maxCross, inCross, st.BoxSizing == css.KeywordBorderBox
 		it.min, it.max = flexBounds(st, row, mainSize, inMain)
 		it.cross = boxBound(it.cross, minCross, maxCross, crossSize, inCross, st.BoxSizing == css.KeywordBorderBox)
 		items = append(items, it)
@@ -1186,8 +1192,8 @@ func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int
 				align = s.AlignItems
 			}
 			cross := it.cross
-			if align == css.KeywordStretch {
-				cross = safe(lineCross - it.marginCross)
+			if align == css.KeywordStretch && it.autoCross {
+				cross = boxBound(safe(lineCross-it.marginCross), it.minCross, it.maxCross, crossSize, it.inCross, it.borderBox)
 			}
 			offset := 0.0
 			switch align {

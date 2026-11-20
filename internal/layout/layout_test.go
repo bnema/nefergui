@@ -643,3 +643,38 @@ func TestFlexRowForcedHeightCenters(t *testing.T) {
 		t.Fatalf("item %+v not centered in a 100px forced row", got)
 	}
 }
+
+// Stretch fills only auto cross sizes, clamped by the item's cross bounds.
+func TestFlexStretchRespectsItemCross(t *testing.T) {
+	col := css.Style{Display: css.KeywordFlex, FlexDirection: css.KeywordColumn, AlignItems: css.KeywordStretch}
+	for _, tc := range []struct {
+		name string
+		item css.Style
+		want float64
+	}{
+		{"explicit width", css.Style{Display: css.KeywordBlock, Width: px(50), Height: px(10)}, 50},
+		{"max-width", css.Style{Display: css.KeywordBlock, MaxWidth: px(50), Height: px(10)}, 50},
+		{"min-width", css.Style{Display: css.KeywordBlock, MinWidth: px(300), Height: px(10)}, 300},
+		{"auto", css.Style{Display: css.KeywordBlock, Height: px(10)}, 200},
+	} {
+		item := node("item", Box, tc.item)
+		out, err := Layout(node("root", Box, css.Style{Display: css.KeywordBlock}, node("col", Column, col, item)), Options{Width: 200, Height: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := out.Tree.Children[0].Children[0].Border.W; got != tc.want {
+			t.Errorf("%s: width %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	// A row grown to 100px by its column parent keeps an explicit 10px item.
+	item := node("item", Box, css.Style{Display: css.KeywordBlock, Width: px(20), Height: px(10)})
+	row := node("row", Row, css.Style{Display: css.KeywordFlex, AlignItems: css.KeywordStretch, FlexGrow: 1}, item)
+	parent := node("col", Column, css.Style{Display: css.KeywordFlex, FlexDirection: css.KeywordColumn, Height: px(100)}, row)
+	out, err := Layout(parent, Options{Width: 200, Height: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := out.Tree.Children[0]; r.Border.H != 100 || r.Children[0].Border.H != 10 {
+		t.Fatalf("row %v, item %v", r.Border.H, r.Children[0].Border.H)
+	}
+}
