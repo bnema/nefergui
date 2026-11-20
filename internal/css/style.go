@@ -89,7 +89,7 @@ type Style struct {
 	LetterSpacing                                               Length
 	LetterSpacingNormal                                         bool
 	Cursor                                                      Keyword
-	AccentColor                                                 Color // checkbox, radio and slider indicators
+	AccentColor                                                 Color // checkbox, radio, switch, slider and progress indicators
 }
 
 // propertyID indexes the fixed cascade winner array.

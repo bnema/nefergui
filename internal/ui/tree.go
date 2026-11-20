@@ -89,7 +89,7 @@ type element struct {
 	anchor        layout.Anchor
 	hasAnchor     bool
 	checked       bool
-	fraction      float64 // slider value position in [0,1]; negative when unknown
+	fraction      float64 // slider or progress position in [0,1]; negative when unknown
 	indeterminate bool    // progress without a known fraction
 	numeric       bool    // input owned by Number: Up/Down/Page keys step
 	placeholder   string
