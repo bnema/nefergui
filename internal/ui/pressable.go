@@ -101,7 +101,7 @@ func (n Node) Pressable(options ...PressOption) (Node, PressEvent) {
 func interactive(e *element) *element {
 	for p := e; p != nil && !p.layer; p = p.parent {
 		switch p.typ {
-		case "button", "checkbox", "input", "radio", "slider", "textarea", "pressable":
+		case "button", "checkbox", "input", "radio", "slider", "textarea", "pressable", "select", "menubutton", "menuitem":
 			return p
 		}
 	}
@@ -110,8 +110,18 @@ func interactive(e *element) *element {
 
 // pressHover is the identity of the pressable owning a hit element, or nil.
 func pressHover(hit *element) *identity {
-	if t := interactive(hit); t != nil && t.typ == "pressable" {
+	if t := interactive(hit); t != nil && pressLike(t.typ) {
 		return t.identity
 	}
 	return nil
+}
+
+// pressLike reports element types that take presses like a Pressable:
+// activation, double and secondary presses, drags and pressed hover.
+func pressLike(typ string) bool {
+	switch typ {
+	case "pressable", "select", "menubutton", "menuitem":
+		return true
+	}
+	return false
 }

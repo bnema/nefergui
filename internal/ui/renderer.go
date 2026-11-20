@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"slices"
+	"time"
 
 	"bnema.dev/nefergui/internal/css"
 	"bnema.dev/nefergui/internal/edit"
@@ -179,6 +180,16 @@ func newRenderer(cfg RendererConfig, t target, fonts text.FontSource) (*Renderer
 // Wake returns a channel signaled when work arrives from another goroutine
 // (for example a finished paste); call Render after receiving. Safe from any goroutine.
 func (r *Renderer) Wake() <-chan struct{} { return r.rt.wake }
+
+// Deadline reports when the last frame wants another one without input, for
+// example to show a tooltip after a hover delay. Arm a timer for it and call
+// Render when it fires; a loop that ignores it shows delayed effects at the
+// next input.
+func (r *Renderer) Deadline() (time.Time, bool) {
+	r.rt.mu.Lock()
+	defer r.rt.mu.Unlock()
+	return r.rt.deadline, !r.rt.deadline.IsZero()
+}
 
 // Pending reports that a built frame is waiting for the GPU (a buffer still
 // being drawn, or a release wait not yet installed) rather than for the

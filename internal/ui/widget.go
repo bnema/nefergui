@@ -1,0 +1,44 @@
+package ui
+
+import "time"
+
+// widgetState is the runtime state of one component, keyed by the idKey of
+// the element that owns it. It lives while the owner is built every frame.
+type widgetState struct {
+	open            bool
+	highlight       int // highlighted item index, -1 none
+	count           int // items built this frame at this level
+	sub             int // index of the item whose submenu is open, -1 none
+	hoverItem       int // last item highlighted by the pointer, -1 none
+	hoverAt         time.Time
+	x, y            float64 // context menu point
+	keyOpened       bool    // highlight the first or current item on open
+	scrollHighlight bool    // scroll the highlighted item into view after layout
+	layerKey        string  // internal layer key, allocated once
+	restore         *identity
+	shown           bool
+	seen            uint64 // last frame generation that used the state
+}
+
+// widget returns the state owned by owner, creating it on first use, and
+// keeps it alive for this frame.
+func (f *Frame) widget(owner *element) *widgetState {
+	key := idKey(owner.identity)
+	w := f.owner.widgets[key]
+	if w == nil {
+		w = &widgetState{highlight: -1, sub: -1, hoverItem: -1}
+		if f.owner.widgets == nil {
+			f.owner.widgets = make(map[string]*widgetState)
+		}
+		f.owner.widgets[key] = w
+	}
+	w.seen = f.generation
+	return w
+}
+
+// wakeAt asks for a frame at t, without input. The earliest request wins.
+func (f *Frame) wakeAt(t time.Time) {
+	if f.wake.IsZero() || t.Before(f.wake) {
+		f.wake = t
+	}
+}

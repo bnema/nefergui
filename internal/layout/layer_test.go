@@ -239,3 +239,20 @@ func TestAllocLayerLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestNoHit(t *testing.T) {
+	pop := at(sized("pop", 30, 30, at(sized("inner", 10, 10), Rect{0, 0, 10, 10})), Rect{10, 10, 30, 30})
+	pop.NoHit = true
+	out, err := Layout(sized("root", 200, 100, layer(pop)), Options{Width: 200, Height: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Tree.Children[0].Children[0].NoHit {
+		t.Fatal("NoHit not copied to the result")
+	}
+	for _, p := range [][2]float64{{12, 12}, {30, 30}} {
+		if id := Hit(out.Tree, p[0], p[1]); id != "root" {
+			t.Fatalf("hit at %v = %q, want root", p, id)
+		}
+	}
+}

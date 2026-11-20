@@ -153,6 +153,8 @@ type Node struct {
 	// the child and takes precedence over Rect; it is ignored elsewhere.
 	Anchor    Anchor
 	HasAnchor bool
+	// NoHit excludes the node and its subtree from hit testing.
+	NoHit bool
 }
 
 // Result is a detached layout snapshot. Style is deliberately not retained.
@@ -166,6 +168,7 @@ type Result struct {
 	Lines                         []text.Line `json:"-"`
 	Children                      []*Result
 	Clipped                       bool
+	NoHit                         bool `json:"-"` // copied from Node.NoHit; Hit skips this subtree
 }
 
 // Command is a paint operation. Text line ranges refer to rune offsets
@@ -706,7 +709,7 @@ func (c context) place(n *Node, x, y, availableW, availableH float64, forcedW, f
 	if !explicitH {
 		h = boxBound(h, s.MinHeight, s.MaxHeight, availableH, insetH, borderBox)
 	}
-	r := c.arena.results.one(Result{ID: n.ID, Kind: n.Kind, Border: Rect{coord(x + margin.Left), coord(y + margin.Top), w, h}, Margin: margin, Padding: padding, BorderWidths: border, Lines: lines})
+	r := c.arena.results.one(Result{ID: n.ID, Kind: n.Kind, Border: Rect{coord(x + margin.Left), coord(y + margin.Top), w, h}, Margin: margin, Padding: padding, BorderWidths: border, Lines: lines, NoHit: n.NoHit})
 	r.Content = Rect{coord(r.Border.X + border.Left + padding.Left), coord(r.Border.Y + border.Top + padding.Top), contentW, safe(h - insetH)}
 	r.ContentSize = Size{measured.W, measured.H}
 	// Block and stack auto heights depend on their children's envelopes.
@@ -1493,7 +1496,7 @@ func Hit(r *Result, x, y float64) string {
 	return hit(r, x, y, Rect{-limit, -limit, 2 * limit, 2 * limit})
 }
 func hit(r *Result, x, y float64, clip Rect) string {
-	if r == nil || !clip.Contains(x, y) {
+	if r == nil || r.NoHit || !clip.Contains(x, y) {
 		return ""
 	}
 	childClip := clip

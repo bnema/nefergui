@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"sync"
+	"time"
 
 	"bnema.dev/nefergui/internal/css"
 	"bnema.dev/nefergui/internal/edit"
@@ -25,24 +26,28 @@ type inputEvent struct {
 // runtime serializes frame construction; Queue and Redraw may be called concurrently.
 // Re-entrant or concurrent Build requests a follow-up redraw instead of waiting.
 type runtime struct {
-	buildMu               sync.Mutex
-	mu                    sync.Mutex
-	pending               []inputEvent
-	layerScratch          []*element // visibleLayers storage, guarded by mu
-	wake                  chan struct{}
-	generation            uint64
-	committed             *element
-	frame                 Frame           // reused every build; Node handles are fenced by generation
-	arenas                [2]elementArena // one holds the committed tree, the other builds the next
-	committedArena        int
-	styles                *css.Engine
-	output                layout.Output
-	layouts               [2]layout.Arena // one holds output, the other builds the next
-	outputArena           int
-	state                 interactionState
-	width, height, scale  float64
-	textEngine            *text.Engine
-	edits                 map[string]*edit.State
+	buildMu              sync.Mutex
+	mu                   sync.Mutex
+	pending              []inputEvent
+	layerScratch         []*element // visibleLayers storage, guarded by mu
+	wake                 chan struct{}
+	generation           uint64
+	committed            *element
+	frame                Frame           // reused every build; Node handles are fenced by generation
+	arenas               [2]elementArena // one holds the committed tree, the other builds the next
+	committedArena       int
+	styles               *css.Engine
+	output               layout.Output
+	layouts              [2]layout.Arena // one holds output, the other builds the next
+	outputArena          int
+	state                interactionState
+	width, height, scale float64
+	textEngine           *text.Engine
+	edits                map[string]*edit.State
+	widgets              map[string]*widgetState // component state by owner idKey
+	// deadline is the earliest wakeAt of the last committed frame; zero when
+	// none. Build runs without input once it has passed.
+	deadline              time.Time
 	clipboard             edit.Clipboard
 	pasteCtx              context.Context
 	pasteCancel           context.CancelFunc
@@ -61,7 +66,7 @@ type runtime struct {
 }
 
 func newRuntime() *runtime {
-	return &runtime{wake: make(chan struct{}, 1), styles: css.Compile(css.UA(), css.Sheet{}), width: 800, height: 600, scale: 1, edits: make(map[string]*edit.State)}
+	return &runtime{wake: make(chan struct{}, 1), styles: css.Compile(css.UA(), css.Sheet{}), width: 800, height: 600, scale: 1, edits: make(map[string]*edit.State), widgets: make(map[string]*widgetState)}
 }
 func (r *runtime) Queue(ev inputEvent) {
 	if ev.Target == nil {
@@ -120,7 +125,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	case <-r.wake:
 	default:
 	}
-	if len(r.pending) == 0 && !r.redraw && r.generation != 0 {
+	if len(r.pending) == 0 && !r.redraw && r.generation != 0 && (r.deadline.IsZero() || time.Now().Before(r.deadline)) {
 		r.mu.Unlock()
 		return false
 	}
@@ -138,7 +143,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	next := 1 - r.committedArena
 	arena := &r.arenas[next]
 	arena.reset()
-	r.frame = Frame{arena: arena, layers: arena.layers[:0], width: width, height: height, generation: gen, active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
+	r.frame = Frame{arena: arena, layers: arena.layers[:0], width: width, height: height, generation: gen, now: time.Now(), active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
 	f := &r.frame
 	defer func() {
 		f.active = false
@@ -197,6 +202,12 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		r.output, r.outputArena = out, nextLayout
 	}
 	r.committed, r.committedArena = f.root, next
+	r.deadline = f.wake
+	for key, w := range r.widgets {
+		if w.seen != gen {
+			delete(r.widgets, key)
+		}
+	}
 	// Events mutate the model while the view runs, so elements declared before
 	// the handling control painted the previous value. One follow-up frame,
 	// without events, shows the settled state; it cannot schedule another.

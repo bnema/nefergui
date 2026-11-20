@@ -90,6 +90,8 @@ func identityPath(i *identity) string {
 	switch {
 	case i.parent == nil:
 		return "root"
+	case i.internal:
+		return idKey(i.parent) + "/i" + strconv.Itoa(len(i.key)) + ":" + i.key
 	case i.layer && i.explicit:
 		return idKey(i.parent) + "/lk" + strconv.Itoa(len(i.key)) + ":" + i.key
 	case i.layer:
@@ -114,7 +116,7 @@ func layoutKind(e *element) layout.Kind {
 	case "scroll":
 		return layout.Scroll
 	// Labelled controls measure and paint their label like text.
-	case "text", "heading", "input", "textarea", "button", "checkbox", "radio", "slider":
+	case "text", "heading", "input", "textarea", "button", "checkbox", "radio", "slider", "menuarrow":
 		return layout.Text
 	case "image":
 		return layout.Image
@@ -133,6 +135,7 @@ func (r *runtime) layoutTree(e *element) *layout.Node {
 	}
 	n.Rect, n.HasRect = e.rect, e.hasRect
 	n.Anchor, n.HasAnchor = e.anchor, e.hasAnchor
+	n.NoHit = e.layerKind == layerTooltip
 	if offset, ok := r.state.scroll[n.ID]; ok {
 		n.ScrollX, n.ScrollY = offset.W, offset.H
 	}
@@ -191,6 +194,8 @@ func focusable(e *element) bool {
 	switch e.typ {
 	case "pressable":
 		return e.focusable
+	case "select", "menubutton":
+		return true
 	case "button", "checkbox", "input", "radio", "slider", "textarea":
 		return true
 	}
@@ -290,7 +295,7 @@ func (r *runtime) route(in platformInput) {
 		}
 	case "focus-out":
 		if s.dragged {
-			if captured := r.lookup(idKey(s.capture)); captured != nil && captured.typ == "pressable" {
+			if captured := r.lookup(idKey(s.capture)); captured != nil && pressLike(captured.typ) {
 				r.pending = append(r.pending, inputEvent{Target: captured.identity, Kind: "drag-end", X: s.x, Y: s.y})
 				changed = true
 			}
@@ -354,7 +359,7 @@ func (r *runtime) route(in platformInput) {
 		target = interactive(target)
 		if s.down && s.button == pointerPrimary && in.Kind == "motion" {
 			captured := r.lookup(idKey(s.capture))
-			if captured != nil && captured.typ == "pressable" && !captured.disabled {
+			if captured != nil && pressLike(captured.typ) && !captured.disabled {
 				if !s.dragged && math.Hypot(in.X-s.pressX, in.Y-s.pressY) > 4 {
 					s.dragged = true
 					s.lastPress, s.lastPressTarget = time.Time{}, nil // a drag is not half of a double press
@@ -382,7 +387,7 @@ func (r *runtime) route(in platformInput) {
 				if in.Button != pointerPrimary || target == nil || (target.typ != "input" && target.typ != "textarea") {
 					s.lastTextPress = time.Time{}
 				}
-				if pressable := target != nil && target.typ == "pressable" && !target.disabled; pressable && in.Button == pointerPrimary {
+				if pressable := target != nil && pressLike(target.typ) && !target.disabled; pressable && in.Button == pointerPrimary {
 					at := in.Time
 					if at.IsZero() {
 						at = time.Now()
@@ -431,7 +436,7 @@ func (r *runtime) route(in platformInput) {
 		case "release":
 			if s.down && in.Button == s.button {
 				if s.button == pointerPrimary && s.dragged {
-					if captured := r.lookup(idKey(s.capture)); captured != nil && captured.typ == "pressable" {
+					if captured := r.lookup(idKey(s.capture)); captured != nil && pressLike(captured.typ) {
 						r.pending = append(r.pending, inputEvent{Target: captured.identity, Kind: "drag-end", X: s.x, Y: s.y}) // after leave, the last inside point
 					}
 				} else if s.button == pointerPrimary {
@@ -439,8 +444,8 @@ func (r *runtime) route(in platformInput) {
 						r.pending = append(r.pending, inputEvent{Target: captured.identity, Kind: "slider-pointer", X: in.X, Track: resultByID(r.output.Tree, idKey(captured.identity)).Content})
 						changed = true
 					}
-					if captured := r.lookup(idKey(s.capture)); captured != nil && captured == target && resultByID(r.output.Tree, idKey(s.capture)) != nil && (focusable(captured) || (captured.typ == "pressable" && !captured.disabled)) {
-						if captured.typ == "button" || captured.typ == "checkbox" || captured.typ == "radio" || captured.typ == "pressable" {
+					if captured := r.lookup(idKey(s.capture)); captured != nil && captured == target && resultByID(r.output.Tree, idKey(s.capture)) != nil && (focusable(captured) || (pressLike(captured.typ) && !captured.disabled)) {
+						if captured.typ == "button" || captured.typ == "checkbox" || captured.typ == "radio" || pressLike(captured.typ) {
 							queue(captured, "activate")
 						}
 					}
@@ -554,11 +559,11 @@ func (r *runtime) route(in platformInput) {
 				changed = true
 			}
 		case "return", "kp_enter":
-			if e := r.lookup(idKey(s.focus)); focusable(e) && resultByID(r.output.Tree, idKey(s.focus)) != nil && (e.typ == "button" || e.typ == "checkbox" || e.typ == "radio" || e.typ == "pressable") {
+			if e := r.lookup(idKey(s.focus)); focusable(e) && resultByID(r.output.Tree, idKey(s.focus)) != nil && (e.typ == "button" || e.typ == "checkbox" || e.typ == "radio" || (pressLike(e.typ) && e.typ != "menuitem")) {
 				queue(e, "activate")
 			}
 		case "space":
-			if e := r.lookup(idKey(s.focus)); s.space == nil && focusable(e) && resultByID(r.output.Tree, idKey(s.focus)) != nil && (e.typ == "button" || e.typ == "checkbox" || e.typ == "radio" || e.typ == "pressable") {
+			if e := r.lookup(idKey(s.focus)); s.space == nil && focusable(e) && resultByID(r.output.Tree, idKey(s.focus)) != nil && (e.typ == "button" || e.typ == "checkbox" || e.typ == "radio" || (pressLike(e.typ) && e.typ != "menuitem")) {
 				s.space = e.identity
 				changed = true
 			}

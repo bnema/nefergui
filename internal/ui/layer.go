@@ -37,20 +37,13 @@ func (f *Frame) Layer(options ...ContainerOption) (Node, LayerEvent) {
 	e := f.arena.newElement()
 	e.typ, e.layer, e.parent = "layer", true, f.root
 	applyContainer(e, options)
-	index := len(f.layers)
-	if prev := f.root.prev; prev != nil {
-		// Layers are the trailing children of the previous root.
-		for i := len(prev.children) - 1; i >= 0 && prev.children[i].layer; i-- {
-			old := prev.children[i]
-			id := old.identity
-			if id == nil || id.parent != f.root.identity {
-				continue
-			}
-			if (e.hasKey && id.explicit && id.key == e.key) || (!e.hasKey && !id.explicit && id.position == index) {
-				e.identity, e.prev = id, old
-				break
-			}
-		}
+	// Only app layers count, so internal layers never shift app identities.
+	index := f.appLayers
+	f.appLayers++
+	if e.hasKey {
+		f.reuseLayer(e, func(id *identity) bool { return !id.internal && id.explicit && id.key == e.key })
+	} else {
+		f.reuseLayer(e, func(id *identity) bool { return !id.internal && !id.explicit && id.position == index })
 	}
 	if e.identity == nil {
 		i := &identity{parent: f.root.identity, typ: "layer", position: index, layer: true}
@@ -62,12 +55,63 @@ func (f *Frame) Layer(options ...ContainerOption) (Node, LayerEvent) {
 	}
 	if e.hasKey && debugDiagnostics {
 		for _, l := range f.layers {
-			if l.hasKey && l.key == e.key {
+			if l.hasKey && l.layerKind == layerApp && l.key == e.key {
 				f.diagnostics = append(f.diagnostics, fmt.Sprintf("duplicate layer key %q", e.key))
 				break
 			}
 		}
 	}
+	return f.addLayer(e)
+}
+
+// layerKind tells app layers from the internal layers of components.
+type layerKind uint8
+
+const (
+	layerApp layerKind = iota
+	layerMenu
+	layerDialog
+	layerTooltip
+)
+
+// internalLayer adds a component-owned layer. Its identity is keyed by key in
+// a namespace separate from app layer keys; owner is the component element
+// that opened it.
+func (f *Frame) internalLayer(kind layerKind, key string, owner *element) (Node, LayerEvent) {
+	if !f.active {
+		panic("nefergui: Layer outside frame")
+	}
+	if f.root == nil {
+		panic("nefergui: Layer before Root")
+	}
+	e := f.arena.newElement()
+	e.typ, e.layer, e.parent, e.layerKind, e.opener = "layer", true, f.root, kind, owner
+	f.reuseLayer(e, func(id *identity) bool { return id.internal && id.key == key })
+	if e.identity == nil {
+		i := &identity{parent: f.root.identity, key: key, layer: true, internal: true}
+		i.path = identityPath(i)
+		e.identity = i
+	}
+	return f.addLayer(e)
+}
+
+// reuseLayer takes the identity of the matching trailing layer of the
+// previous root.
+func (f *Frame) reuseLayer(e *element, match func(*identity) bool) {
+	prev := f.root.prev
+	if prev == nil {
+		return
+	}
+	for i := len(prev.children) - 1; i >= 0 && prev.children[i].layer; i-- {
+		old := prev.children[i]
+		if id := old.identity; id != nil && id.parent == f.root.identity && match(id) {
+			e.identity, e.prev = id, old
+			return
+		}
+	}
+}
+
+func (f *Frame) addLayer(e *element) (Node, LayerEvent) {
 	f.layers = append(f.layers, e)
 	f.compute(e)
 	f.deliver(e)
@@ -123,7 +167,7 @@ func (n Node) anchorable() bool {
 
 // visibleLayers returns the committed layers that are laid out (not
 // display:none) and hold at least one laid-out child, in call order. Only
-// these take part in dismissal. The slice is runtime scratch storage, valid until the
+// these take part in dismissal. Tooltip layers never do. The slice is runtime scratch storage, valid until the
 // next call.
 func (r *runtime) visibleLayers() []*element {
 	r.layerScratch = r.layerScratch[:0]
@@ -136,6 +180,9 @@ func (r *runtime) visibleLayers() []*element {
 		first--
 	}
 	for _, l := range children[first:] {
+		if l.layerKind == layerTooltip {
+			continue
+		}
 		if res := resultByID(r.output.Tree, idKey(l.identity)); res != nil && len(res.Children) > 0 {
 			r.layerScratch = append(r.layerScratch, l)
 		}

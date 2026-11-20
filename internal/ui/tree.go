@@ -5,6 +5,7 @@ package ui
 import (
 	"fmt"
 	"image"
+	"time"
 
 	"bnema.dev/nefergui/internal/css"
 	"bnema.dev/nefergui/internal/edit"
@@ -20,6 +21,7 @@ type identity struct {
 	typ      string
 	explicit bool
 	layer    bool   // a Frame.Layer; position is its call index
+	internal bool   // a layer built by a component (internalLayer); key is component-scoped
 	path     string // idKey result, set when the identity is built
 }
 
@@ -27,7 +29,7 @@ func (i *identity) same(j *identity) bool {
 	if i == nil || j == nil {
 		return i == j
 	}
-	return i.key == j.key && i.position == j.position && i.typ == j.typ && i.explicit == j.explicit && i.layer == j.layer && i.parent.same(j.parent)
+	return i.key == j.key && i.position == j.position && i.typ == j.typ && i.explicit == j.explicit && i.layer == j.layer && i.internal == j.internal && i.parent.same(j.parent)
 }
 
 // Frame is valid only during one call to the view function.
@@ -47,6 +49,9 @@ type Frame struct {
 	layout        layout.Output
 	diagnostics   []string
 	layers        []*element // Frame.Layer calls, appended to root children after the view
+	appLayers     int        // Frame.Layer calls so far; unkeyed app layer index
+	now           time.Time  // frame clock, read once at the start of Build
+	wake          time.Time  // earliest wakeAt request; zero when none
 	width, height float64
 }
 
@@ -72,6 +77,8 @@ type element struct {
 	disabled      bool
 	focusable     bool // Focusable option, pressable only
 	layer         bool // a Frame.Layer; never set by Element("layer")
+	layerKind     layerKind
+	opener        *element // owner of an internal layer
 	anchor        layout.Anchor
 	hasAnchor     bool
 	checked       bool
