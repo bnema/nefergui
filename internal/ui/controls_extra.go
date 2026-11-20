@@ -41,23 +41,11 @@ func (n Node) Radio(label, option string, selected *string, options ...ButtonOpt
 	return ChangeEvent{}
 }
 func (n Node) Slider(label string, value *float64, min, max, step float64, options ...ValueOption) ChangeEvent {
-	var common []ContainerOption
-	for _, o := range options {
-		if c, ok := o.(ContainerOption); ok {
-			common = append(common, c)
-		}
-	}
-	child := n.child("slider", "slider", common)
+	child := childOf(n, "slider", "slider", options)
 	if !child.valid() {
 		return ChangeEvent{}
 	}
 	child.element.text = label
-	for _, o := range options {
-		if _, ok := o.(ContainerOption); !ok {
-			o.valueOption(child.element)
-		}
-	}
-	child.frame.compute(child.element)
 	child.element.fraction = -1
 	if value != nil && finiteRange(min, max, step) {
 		// Painted from the value after this call's changes.

@@ -12,7 +12,9 @@ type ValueOption interface{ valueOption(*element) }
 
 // CommonOption is the concrete type of Key, ID, Class and Inline; it belongs
 // to every option family. It is exported only so the root facade can return it.
-// It is plain data rather than a closure, so creating one never allocates.
+// Options are plain data applied through applyOption's type switch rather
+// than dynamic calls, so passing them to a control does not heap-allocate;
+// Inline still parses its CSS on every call.
 type CommonOption struct {
 	kind commonKind
 	s    string
@@ -39,18 +41,45 @@ func (o CommonOption) apply(e *element) {
 		e.inline, _ = css.ParseInline(o.s)
 	}
 }
-func (o CommonOption) container(e *element)   { o.apply(e) }
-func (o CommonOption) button(e *element)      { o.apply(e) }
-func (o CommonOption) edit(e *element)        { o.apply(e) }
-func (o CommonOption) valueOption(e *element) { o.apply(e) }
-func Key(key string) CommonOption             { return CommonOption{optKey, key} }
-func ID(id string) CommonOption               { return CommonOption{optID, id} }
-func Class(class string) CommonOption         { return CommonOption{optClass, class} }
-func Inline(src string) CommonOption          { return CommonOption{optInline, src} }
-func (o CommonOption) press(e *element)       { o.apply(e) }
-func applyContainer(e *element, opts []ContainerOption) {
+func (o CommonOption) container(e *element)             { o.apply(e) }
+func (o CommonOption) button(e *element)                { o.apply(e) }
+func (o CommonOption) edit(e *element)                  { o.apply(e) }
+func (o CommonOption) valueOption(e *element)           { o.apply(e) }
+func Key(key string) CommonOption                       { return CommonOption{optKey, key} }
+func ID(id string) CommonOption                         { return CommonOption{optID, id} }
+func Class(class string) CommonOption                   { return CommonOption{optClass, class} }
+func Inline(src string) CommonOption                    { return CommonOption{optInline, src} }
+func (o CommonOption) press(e *element)                 { o.apply(e) }
+func applyContainer(e *element, opts []ContainerOption) { applyOptions(e, opts) }
+
+func applyOptions[O any](e *element, opts []O) {
 	for _, o := range opts {
-		o.container(e)
+		applyOption(e, o)
+	}
+}
+
+// applyOption applies any option to e. The marker methods only seal the
+// families at compile time; applying through a concrete type switch keeps
+// escape analysis precise, so boxed option values stay on the caller's stack.
+// Options must never be retained: copy fields out.
+func applyOption(e *element, o any) {
+	switch o := o.(type) {
+	case CommonOption:
+		o.apply(e)
+	case TooltipOption:
+		e.tooltip = o.text
+	case DisabledOption:
+		e.disabled = o.disabled
+	case FocusableOption:
+		e.focusable = o.focusable
+	case headingLevel:
+		e.level = int(o)
+	case editOnly:
+		e.placeholder = o.placeholder
+	case passwordOption:
+		e.password = bool(o)
+	case OpenOption:
+		// Read by menuTrigger and ContextMenu, not stored on the element.
 	}
 }
 
@@ -118,11 +147,17 @@ func (o DisabledOption) menu(e *element) { e.disabled = o.disabled }
 func (o DisabledOption) item(e *element) { e.disabled = o.disabled }
 
 // OpenOption is the concrete type of Open. Exported only so the root facade
-// can return it.
-type OpenOption struct{ p *bool }
+// can return it. The padding field keeps it from being pointer-shaped: a
+// lone pointer would be stored directly in the interface word, and escape
+// analysis would then confuse the retained *bool with the boxed values of
+// the other options in the same slice, moving them all to the heap.
+type OpenOption struct {
+	p *bool
+	_ bool
+}
 
 func (OpenOption) menu(*element) {}
 
 // Open hands the open state of a menu to the application: the menu reads *p
 // every frame and writes it back when it opens or closes itself.
-func Open(p *bool) OpenOption { return OpenOption{p} }
+func Open(p *bool) OpenOption { return OpenOption{p: p} }

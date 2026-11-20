@@ -41,29 +41,18 @@ func (n Node) MenuButton(label string, options ...MenuOption) (Menu, bool) {
 // activations to its state. It reports whether the menu opened this frame.
 // A disabled trigger, or one forced closed, never opens.
 func (n Node) menuTrigger(typ, role string, options []MenuOption, closed bool) (Node, *widgetState, *bool, bool) {
-	var stack [8]ContainerOption
-	opts := stack[:0]
 	var open *bool
 	for _, o := range options {
-		switch o := o.(type) {
-		case ContainerOption:
-			opts = append(opts, o)
-		case OpenOption:
+		if o, ok := o.(OpenOption); ok {
 			open = o.p
 		}
 	}
-	child := n.child(typ, role, opts)
+	child := childOf(n, typ, role, options)
 	if !child.valid() {
 		return child, nil, nil, false
 	}
 	e := child.element
-	for _, o := range options {
-		if _, common := o.(ContainerOption); !common {
-			o.menu(e)
-		}
-	}
 	f := child.frame
-	f.compute(e) // disabled is set by control-only options
 	st := f.widget(e)
 	was := st.open
 	syncOpen(st, open)
@@ -258,21 +247,8 @@ func (m Menu) item(label string, options []ItemOption) (Node, int, ItemEvent, bo
 	if m.frame == nil || !m.node().check() {
 		return Node{}, 0, ItemEvent{}, false
 	}
-	var stack [8]ContainerOption
-	opts := stack[:0]
-	for _, o := range options {
-		if c, ok := o.(ContainerOption); ok {
-			opts = append(opts, c)
-		}
-	}
-	child := m.node().child("menuitem", "menuitem", opts)
+	child := childOf(m.node(), "menuitem", "menuitem", options)
 	e := child.element
-	for _, o := range options {
-		if _, common := o.(ContainerOption); !common {
-			o.item(e)
-		}
-	}
-	child.frame.compute(e)
 	child.Text(label)
 	i := m.st.count
 	m.st.count++

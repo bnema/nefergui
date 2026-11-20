@@ -166,12 +166,20 @@ func (f *Frame) deliver(e *element) {
 	}
 }
 func (n Node) child(typ, role string, options []ContainerOption) Node {
+	return childOf(n, typ, role, options)
+}
+
+// childOf appends a child element and applies options of any family to it
+// before its identity and style are resolved. Options are applied in place
+// rather than filtered into a new slice: storing boxed options into a slice
+// would make escape analysis move every option value to the heap.
+func childOf[O any](n Node, typ, role string, options []O) Node {
 	if !n.check() {
 		return Node{}
 	}
 	e := n.frame.arena.newElement()
 	e.typ, e.role, e.parent = typ, role, n.element
-	applyContainer(e, options)
+	applyOptions(e, options)
 	position := len(n.element.children)
 	i := n.reuseIdentity(e, position)
 	if i == nil {

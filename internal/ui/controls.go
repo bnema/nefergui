@@ -1,8 +1,8 @@
 package ui
 
 import (
-	"fmt"
 	"bnema.dev/nefergui/internal/edit"
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -26,23 +26,11 @@ func (n Node) Button(label string, options ...ButtonOption) ButtonEvent {
 }
 
 func (n Node) buttonLike(typ, role, label string, options []ButtonOption) Node {
-	opts := make([]ContainerOption, 0, len(options))
-	for _, o := range options {
-		if c, ok := o.(ContainerOption); ok {
-			opts = append(opts, c)
-		}
-	}
-	child := n.child(typ, role, opts)
+	child := childOf(n, typ, role, options)
 	if !child.valid() {
 		return child
 	}
 	child.element.text = label
-	for _, o := range options {
-		if _, common := o.(ContainerOption); !common {
-			o.button(child.element)
-		}
-	}
-	child.frame.compute(child.element) // disabled is set by control-only options
 	return child
 }
 
@@ -64,22 +52,11 @@ func (n Node) Textarea(label string, value *string, options ...EditOption) EditE
 	return n.editControl("textarea", label, value, options)
 }
 func (n Node) editControl(typ, label string, value *string, options []EditOption) EditEvent {
-	opts := make([]ContainerOption, 0, len(options))
-	for _, o := range options {
-		if c, ok := o.(ContainerOption); ok {
-			opts = append(opts, c)
-		}
-	}
-	child := n.child(typ, "textbox", opts)
+	child := childOf(n, typ, "textbox", options)
 	if !child.valid() {
 		return EditEvent{}
 	}
 	child.element.text = label
-	for _, o := range options {
-		if _, common := o.(ContainerOption); !common {
-			o.edit(child.element)
-		}
-	}
 	var ev EditEvent
 	if value == nil {
 		return ev
@@ -214,22 +191,13 @@ func (n Node) Text(text string, options ...ContainerOption) {
 	}
 }
 func (n Node) Heading(text string, options ...HeadingOption) {
-	opts := make([]ContainerOption, 0, len(options))
-	for _, o := range options {
-		if c, ok := o.(ContainerOption); ok {
-			opts = append(opts, c)
-		}
-	}
-	child := n.child("heading", "heading", opts)
+	child := childOf(n, "heading", "heading", options)
 	if !child.valid() {
 		return
 	}
 	child.element.text = text
-	child.element.level = 2
-	for _, o := range options {
-		if _, common := o.(ContainerOption); !common {
-			o.heading(child.element)
-		}
+	if child.element.level == 0 {
+		child.element.level = 2
 	}
 }
 

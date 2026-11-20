@@ -45,23 +45,10 @@ func (e PressEvent) Hovered() bool { return e.hovered }
 // as a whole. Presses on non-interactive descendants (text, boxes) target the
 // pressable; interactive descendants such as buttons keep their own events.
 func (n Node) Pressable(options ...PressOption) (Node, PressEvent) {
-	var stack [8]ContainerOption
-	opts := stack[:0]
-	for _, o := range options {
-		if c, ok := o.(ContainerOption); ok {
-			opts = append(opts, c)
-		}
-	}
-	child := n.child("pressable", "", opts)
+	child := childOf(n, "pressable", "", options)
 	if !child.valid() {
 		return child, PressEvent{}
 	}
-	for _, o := range options {
-		if _, common := o.(ContainerOption); !common {
-			o.press(child.element)
-		}
-	}
-	child.frame.compute(child.element) // disabled is set by control-only options
 	if child.element.disabled {
 		return child, PressEvent{}
 	}

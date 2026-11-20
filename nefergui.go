@@ -109,7 +109,8 @@ func ID(id string) commonOption { return ui.ID(id) }
 // Class adds a CSS class.
 func Class(class string) commonOption { return ui.Class(class) }
 
-// Inline applies inline CSS declarations.
+// Inline applies inline CSS declarations. src is parsed every time the
+// option is applied, which may allocate; prefer Class in hot views.
 func Inline(src string) commonOption { return ui.Inline(src) }
 
 // Disabled blocks focus and interaction on an interactive control.

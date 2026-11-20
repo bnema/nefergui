@@ -105,6 +105,7 @@ func TestAllocDemoFrame(t *testing.T) {
 			panic("demo frame failed")
 		}
 	})
+	t.Logf("demo frame allocations: %.0f", allocs)
 	const budget = 600
 	if allocs > budget {
 		t.Fatalf("demo frame allocations: %.0f > %d", allocs, budget)
@@ -325,5 +326,91 @@ func TestAllocShownTooltip(t *testing.T) {
 		if tip > layered {
 			t.Fatalf("shown tooltip allocations: %.0f > layer label %.0f", tip, layered)
 		}
+	})
+}
+
+var optionRowKeys = func() [200]string {
+	var keys [200]string
+	for i := range keys {
+		keys[i] = "opt" + string(rune('a'+i/26%26)) + string(rune('a'+i%26)) + string(rune('a'+i/676))
+	}
+	return keys
+}()
+
+// optionsFree asserts that adding options to a steady view costs nothing.
+func optionsFree(t *testing.T, name string, bare, opts func(*Frame)) {
+	t.Helper()
+	without := steadyAllocs(t, bare)
+	with := steadyAllocs(t, opts)
+	t.Logf("%s: %.0f allocs with options, %.0f without", name, with, without)
+	if with > without {
+		t.Fatalf("%s: options allocate: %.0f > %.0f", name, with, without)
+	}
+}
+
+// TestAllocOptionRows guards that Key, ID, Class, Tooltip and Disabled do
+// not heap-allocate when passed to controls.
+func TestAllocOptionRows(t *testing.T) {
+	if debugDiagnostics {
+		t.Skip("debug builds allocate a duplicate-key map per keyed parent")
+	}
+	ids := func() [200]string {
+		var ids [200]string
+		for i, k := range optionRowKeys {
+			ids[i] = "id-" + k
+		}
+		return ids
+	}()
+	optionsFree(t, "rows", func(f *Frame) {
+		list := f.Root().Column()
+		for range optionRowKeys {
+			row, _ := list.Pressable()
+			row.Text("label")
+			row.Button("Go")
+		}
+	}, func(f *Frame) {
+		list := f.Root().Column()
+		for i, key := range optionRowKeys {
+			row, _ := list.Pressable(Key(key), ID(ids[i]), Class("row"), Tooltip("tip"))
+			row.Text("label", Class("label"))
+			row.Button("Go", Key("go"), Class("go"), Disabled(false))
+		}
+	})
+}
+
+// TestAllocControlOptions guards that control-specific options do not
+// heap-allocate. Inputs hold text so the placeholder is not painted, and
+// Password is false: painting a placeholder and masking a password cost
+// their own rendering allocations, unrelated to applying the option.
+func TestAllocControlOptions(t *testing.T) {
+	if debugDiagnostics {
+		t.Skip("debug builds allocate a duplicate-key map per keyed parent")
+	}
+	name, note := "name", "note"
+	volume := 0.5
+	open := false
+	choice := "a"
+	choices := []string{"a", "b"}
+	shown := true
+	optionsFree(t, "controls", func(f *Frame) {
+		root := f.Root()
+		root.Heading("Title")
+		root.Input("Name", &name)
+		root.Textarea("Note", &note)
+		root.Slider("Volume", &volume, 0, 1, 0.1)
+		root.Select("Choice", choices, &choice)
+		root.MenuButton("Menu")
+		d, _ := f.Dialog(&shown)
+		d.Text("body")
+	}, func(f *Frame) {
+		root := f.Root()
+		root.Heading("Title", Level(3), Class("h"), Tooltip("t"))
+		root.Input("Name", &name, Placeholder("name"), Password(false), Key("in"), Disabled(false))
+		root.Textarea("Note", &note, Placeholder("note"), Class("ta"), Tooltip("t"))
+		root.Slider("Volume", &volume, 0, 1, 0.1, Key("vol"), Class("s"), Disabled(false), Tooltip("t"))
+		root.Select("Choice", choices, &choice, Open(&open), Tooltip("t"), Class("sel"))
+		root.MenuButton("Menu", Open(&open), Key("mb"), Tooltip("t"), Disabled(false))
+		d, _ := f.Dialog(&shown, Key("dlg"), ID("dlg"), Class("dialog"))
+		d.Text("body")
 	})
 }
