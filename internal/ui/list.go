@@ -13,13 +13,12 @@ import (
 type selectOp uint8
 
 const (
-	opSet          selectOp = iota + 1 // select only the item
-	opToggle                           // flip the item (single mode: set)
-	opRange                            // anchor to item in visible order (single mode or no anchor: set)
-	opLead                             // move the lead only
-	opAll                              // select every visible item
-	opActivate                         // Enter or double click
-	opToggleBranch                     // expand or collapse a tree branch
+	opSet      selectOp = iota + 1 // select only the item
+	opToggle                       // flip the item (single mode: set)
+	opRange                        // anchor to item in visible order (single mode or no anchor: set)
+	opLead                         // move the lead only
+	opAll                          // select every visible item
+	opActivate                     // Enter or double click
 )
 
 // pressOp maps the modifiers held at press time to a click operation.
