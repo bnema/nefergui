@@ -61,28 +61,43 @@ func dialogTrap(layers []*element) int {
 	return -1
 }
 
-// trapFocus runs after commit. A dialog shown for the first time remembers
-// the focus and focuses its first control; focus outside the topmost dialog
-// and the layers above it moves to the first control of that trap. It
-// reports whether focus changed.
+// trapFocus runs after commit. A dialog panel shown, for the first time or
+// again after display:none, focuses its first control; the first show
+// remembers the focus to restore on close. Focus (not nil) outside the
+// topmost dialog and the layers above it moves to the first control of that
+// trap. It reports whether focus changed.
 func (r *runtime) trapFocus() bool {
 	changed := false
-	for _, l := range r.visibleLayers() {
-		if l.layerKind != layerDialog {
-			continue
-		}
-		st := r.widgets[idKey(l.identity)]
-		if st == nil || st.shown {
-			continue
-		}
-		st.restore, st.shown = r.state.focus, true
-		if first := r.firstFocusable(l); first != nil {
-			changed = r.setFocus(first, r.state.visible) || changed
+	if r.committed != nil {
+		for _, l := range r.committed.children {
+			if !l.layer || l.layerKind != layerDialog {
+				continue
+			}
+			st := r.widgets[idKey(l.identity)]
+			if st == nil {
+				continue
+			}
+			if !dialogShown(r, l) {
+				st.shown = false // shows again later; restore is kept
+				continue
+			}
+			if st.shown {
+				continue
+			}
+			if !st.restoreSet {
+				st.restore, st.restoreSet = r.state.focus, true
+			}
+			st.shown = true
+			if first := r.firstFocusable(l); first != nil {
+				changed = r.setFocus(first, r.state.visible) || changed
+			}
 		}
 	}
 	layers := r.visibleLayers()
 	k := dialogTrap(layers)
-	if k < 0 {
+	if k < 0 || r.state.focus == nil {
+		// No focus is not outside the trap: a press on a blank dialog area
+		// clears focus, and Tab then starts inside the trap.
 		return changed
 	}
 	for e := r.lookup(idKey(r.state.focus)); e != nil; e = e.parent {
@@ -99,6 +114,14 @@ func (r *runtime) trapFocus() bool {
 		changed = r.setFocus(order[0], r.state.visible) || changed
 	}
 	return changed
+}
+
+// dialogShown reports whether the panel of dialog layer l is laid out.
+func dialogShown(r *runtime, l *element) bool {
+	if len(l.children) == 0 || len(l.children[0].children) == 0 {
+		return false
+	}
+	return resultByID(r.output.Tree, idKey(l.children[0].children[0].identity)) != nil
 }
 
 // firstFocusable is the first laid-out focusable element under layer l.

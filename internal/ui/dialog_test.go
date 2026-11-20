@@ -150,3 +150,101 @@ func TestDialogNested(t *testing.T) {
 		t.Fatalf("inner close: inner %v, outer %v, focus %q, want more", inner, outer, focusKey(r))
 	}
 }
+
+func TestDialogBlankPressKeepsFocus(t *testing.T) {
+	r := dialogRuntime()
+	open := true
+	view := func(f *Frame) {
+		f.Root().Button("Behind", Key("behind"))
+		if d, ok := f.Dialog(&open); ok {
+			d.Button("A", Key("a"))
+			d.Button("B", Key("b"))
+			d.Button("C", Key("c"))
+		}
+	}
+	r.Build(view)
+	settle(r, view)
+	press(r, view, "tab")
+	press(r, view, "tab")
+	if focusKey(r) != "c" {
+		t.Fatalf("setup: focus %q", focusKey(r))
+	}
+	panel := resultByID(r.output.Tree, idKey(layerOf(r, 0).children[0].children[0].identity)).Border
+	click(r, view, panel.X+panel.W-5, panel.Y+panel.H-5) // dialog padding
+	settle(r, view)
+	if k := focusKey(r); k == "a" || k == "b" {
+		t.Fatalf("blank dialog press moved focus to %q", k)
+	}
+	press(r, view, "tab")
+	if k := focusKey(r); k != "a" && k != "b" && k != "c" {
+		t.Fatalf("tab after blank press: focus %q outside the dialog", k)
+	}
+}
+
+func TestDialogEscapeRestoresOpener(t *testing.T) {
+	r := dialogRuntime()
+	open := false
+	view := func(f *Frame) {
+		if f.Root().Button("Open", Key("open")).Activated() {
+			open = true
+		}
+		if d, ok := f.Dialog(&open); ok {
+			d.Button("A", Key("a"))
+		}
+	}
+	r.Build(view)
+	press(r, view, "tab")
+	press(r, view, "return")
+	settle(r, view)
+	if !open || focusKey(r) != "a" {
+		t.Fatalf("setup: open %v, focus %q", open, focusKey(r))
+	}
+	press(r, view, "escape")
+	settle(r, view)
+	if open || focusKey(r) != "open" {
+		t.Fatalf("escape: open %v, focus %q, want open", open, focusKey(r))
+	}
+}
+
+func TestDialogHiddenThenShown(t *testing.T) {
+	r := dialogRuntime()
+	r.styles = css.Compile(css.UA(), css.Parse(`button,text{display:block;width:80px;height:20px} dialog{width:200px;height:120px} .hidden{display:none}`))
+	open, hidden := false, false
+	view := func(f *Frame) {
+		if f.Root().Button("Open", Key("open")).Activated() {
+			open = true
+		}
+		var opts []ContainerOption
+		if hidden {
+			opts = append(opts, Class("hidden"))
+		}
+		if d, ok := f.Dialog(&open, opts...); ok {
+			d.Button("A", Key("a"))
+			if d.Button("Close", Key("close")).Activated() {
+				open = false
+			}
+		}
+	}
+	r.Build(view)
+	press(r, view, "tab")
+	press(r, view, "return")
+	settle(r, view)
+	press(r, view, "tab")
+	if focusKey(r) != "close" {
+		t.Fatalf("setup: focus %q", focusKey(r))
+	}
+	hidden = true
+	r.Redraw()
+	settle(r, view)
+	hidden = false
+	r.Redraw()
+	settle(r, view)
+	if focusKey(r) != "a" && focusKey(r) != "close" {
+		t.Fatalf("re-shown dialog: focus %q not inside", focusKey(r))
+	}
+	press(r, view, "escape")
+	settle(r, view)
+	if open || focusKey(r) != "open" {
+		t.Fatalf("close after re-show: open %v, focus %q, want open", open, focusKey(r))
+	}
+}

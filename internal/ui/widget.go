@@ -16,7 +16,8 @@ type widgetState struct {
 	scrollHighlight bool    // scroll the highlighted item into view after layout
 	layerKey        string  // internal layer key, allocated once
 	restore         *identity
-	shown           bool
+	shown           bool   // dialog panel laid out and focused
+	restoreSet      bool   // restore was captured on the first show
 	seen            uint64 // last frame generation that used the state
 }
 

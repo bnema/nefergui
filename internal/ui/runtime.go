@@ -211,7 +211,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	r.deadline = f.wake
 	for key, w := range r.widgets {
 		if w.seen != gen {
-			if w.shown {
+			if w.restoreSet {
 				r.restoreFocus(w)
 			}
 			delete(r.widgets, key)
