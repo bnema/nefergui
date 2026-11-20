@@ -13,6 +13,7 @@ import (
 
 	"bnema.dev/nefergui/internal/css"
 	"bnema.dev/nefergui/internal/edit"
+	"bnema.dev/nefergui/internal/layout"
 	"bnema.dev/nefergui/internal/text"
 )
 
@@ -175,6 +176,68 @@ func TestControlDisplaySnapshots(t *testing.T) {
 			})
 		}
 	}
+	// Data display controls: each case builds once, then applies its state.
+	data := []struct {
+		name  string
+		view  func(f *Frame)
+		state func(t *testing.T, r *runtime, view func(*Frame))
+	}{
+		{"splitpane_horizontal", splitSnapView(Horizontal), nil},
+		{"splitpane_vertical", splitSnapView(Vertical), nil},
+		{"splitpane_hover", splitSnapView(Horizontal), func(t *testing.T, r *runtime, view func(*Frame)) {
+			snapHover(t, r, view, r.committed.children[0].children[1])
+		}},
+		{"splitpane_focus-visible", splitSnapView(Horizontal), snapTab},
+		{"list_selected", listSnapView(), nil},
+		{"list_focus-visible", listSnapView(), snapTab},
+		{"virtuallist_scrolled", func(f *Frame) {
+			sel := &IndexSelection{}
+			sel.Set(26)
+			rows := f.Root().VirtualList(100, 20, sel, Inline("width:200px;height:100px"))
+			for i := rows.First(); i < rows.Last(); i++ {
+				rows.Row(i).Text(fmt.Sprint("row ", i))
+			}
+		}, func(t *testing.T, r *runtime, view func(*Frame)) {
+			id := idKey(r.committed.children[0].identity)
+			r.state.scroll = map[string]layout.Size{id: {H: 500}}
+			r.Redraw()
+			r.Build(view)
+			if rows := r.committed.children[0].children[0].children; len(rows) < 2 || rows[1].index != 23 {
+				t.Fatalf("rows not scrolled: %d", len(rows))
+			}
+		}},
+		{"tree_expanded", func(f *Frame) {
+			sel := &Selection{}
+			sel.Set("a/1")
+			tree, _ := f.Root().Tree(sel, Inline("width:200px"))
+			group, _ := tree.TreeBranch("a", "a", true)
+			group.TreeItem("a1", "a/1")
+			group.TreeItem("a2", "a/2")
+			tree.TreeBranch("b", "b", false)
+		}, nil},
+		{"table_sorted-ascending", tableSnapView(false), nil},
+		{"table_sorted-descending", tableSnapView(true), nil},
+		{"table_header-hover", tableSnapView(false), func(t *testing.T, r *runtime, view func(*Frame)) {
+			snapHover(t, r, view, r.committed.children[0].children[0].children[0])
+		}},
+	}
+	for _, tc := range data {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRuntime()
+			r.setTextEngine(text.NewEngine(catalog))
+			r.styles = css.Compile(css.UA(), css.Parse(`text {font-size:16px}`))
+			r.Build(tc.view)
+			r.Build(tc.view)
+			if tc.state != nil {
+				tc.state(t, r, tc.view)
+			}
+			out, err := json.MarshalIndent(r.output.Display, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertSnapshot(t, tc.name, out)
+		})
+	}
 	for _, name := range []string{"selection-ltr", "selection-arabic", "preedit"} {
 		t.Run("input/"+name, func(t *testing.T) {
 			r := newRuntime()
@@ -205,6 +268,60 @@ func TestControlDisplaySnapshots(t *testing.T) {
 		})
 	}
 }
+func splitSnapView(o Orientation) func(*Frame) {
+	return func(f *Frame) {
+		size := 100.0
+		a, b, _ := f.Root().SplitPane(o, &size, 0, 1000, Inline("width:300px;height:120px"))
+		a.Text("first")
+		b.Text("second")
+	}
+}
+
+func listSnapView() func(*Frame) {
+	return func(f *Frame) {
+		sel := &Selection{}
+		sel.Set("b")
+		list, _ := f.Root().List(sel, Inline("width:200px"))
+		for _, v := range []string{"a", "b", "c"} {
+			list.ListItem(v).Text(v)
+		}
+	}
+}
+
+func tableSnapView(descending bool) func(*Frame) {
+	return func(f *Frame) {
+		columns := []TableColumn{{Title: "Name", Width: 100, Sortable: true}, {Title: "Size", Sortable: true}}
+		sort := &TableSort{Column: 0, Descending: descending}
+		t := f.Root().Table(columns, sort, 3, 20, nil, Inline("width:300px;height:120px"))
+		for i := t.First(); i < t.Last(); i++ {
+			row := t.Row(i)
+			row.Cell().Text(fmt.Sprint("file ", i))
+			row.Cell().Text(fmt.Sprint(i * 10))
+		}
+	}
+}
+
+// snapHover moves the pointer into e and rebuilds.
+func snapHover(t *testing.T, r *runtime, view func(*Frame), e *element) {
+	t.Helper()
+	b := resultByID(r.output.Tree, idKey(e.identity)).Border
+	r.route(platformInput{Kind: "motion", X: b.X + b.W/2, Y: b.Y + b.H/2})
+	r.Build(view)
+	if r.state.hover == nil {
+		t.Fatal("no hover")
+	}
+}
+
+// snapTab focuses the first stop by keyboard and rebuilds.
+func snapTab(t *testing.T, r *runtime, view func(*Frame)) {
+	t.Helper()
+	r.route(key("Tab"))
+	r.Build(view)
+	if !r.state.visible {
+		t.Fatal("no keyboard focus")
+	}
+}
+
 func assertSnapshot(t *testing.T, name string, data []byte) {
 	t.Helper()
 	path := filepath.Join("testdata", "control-display", name+".json")
