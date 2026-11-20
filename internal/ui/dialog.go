@@ -110,10 +110,13 @@ func (r *runtime) trapFocus() bool {
 			break
 		}
 	}
+	// A trap without controls clears focus, so keys never reach the
+	// content behind the modal.
+	var first *element
 	if order := r.focusOrder(); len(order) > 0 {
-		changed = r.setFocus(order[0], r.state.visible) || changed
+		first = order[0]
 	}
-	return changed
+	return r.setFocus(first, r.state.visible) || changed
 }
 
 // dialogShown reports whether the panel of dialog layer l is laid out.

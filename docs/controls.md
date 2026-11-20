@@ -68,7 +68,7 @@ Keyboard: Down or Up on a focused trigger opens its menu. In an open menu, Up/Do
 
 ## Dialog
 
-`Frame.Dialog(&open, options...)` adds a modal dialog above everything built so far while `open` is true, and returns the dialog panel and true. A backdrop covers the viewport and blocks input below; pressing it does nothing. Escape sets `open` to false. Focus moves into the dialog, Tab cycles inside it, and focus returns to the previous control when it closes. Without `Key`, dialogs are identified by call order.
+`Frame.Dialog(&open, options...)` adds a modal dialog above everything built so far while `open` is true, and returns the dialog panel and true. A backdrop covers the viewport and blocks input below; pressing it does nothing. Escape sets `open` to false. Focus moves into the dialog, Tab cycles inside it, and focus returns to the previous control when it closes. Without `Key`, dialogs are identified by call order. Hiding the panel with CSS keeps the backdrop; set `open` to false to close the dialog.
 
 ```go
 if d, ok := f.Dialog(&m.about); ok {

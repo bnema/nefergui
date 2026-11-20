@@ -248,3 +248,34 @@ func TestDialogHiddenThenShown(t *testing.T) {
 		t.Fatalf("close after re-show: open %v, focus %q, want open", open, focusKey(r))
 	}
 }
+
+func TestDialogWithoutControlsClearsFocus(t *testing.T) {
+	r := dialogRuntime()
+	open := false
+	opened := 0
+	view := func(f *Frame) {
+		if f.Root().Button("Open", Key("open")).Activated() {
+			open = true
+			opened++
+		}
+		if d, ok := f.Dialog(&open); ok {
+			d.Text("Busy")
+		}
+	}
+	r.Build(view)
+	press(r, view, "tab")
+	press(r, view, "return")
+	settle(r, view)
+	if !open || r.state.focus != nil {
+		t.Fatalf("open %v, focus %q behind the dialog", open, focusKey(r))
+	}
+	press(r, view, "return")
+	if opened != 1 {
+		t.Fatalf("return activated the opener behind the dialog: %d", opened)
+	}
+	press(r, view, "escape")
+	settle(r, view)
+	if open || focusKey(r) != "open" {
+		t.Fatalf("close: open %v, focus %q, want open", open, focusKey(r))
+	}
+}
