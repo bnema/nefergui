@@ -16,6 +16,7 @@ import (
 // color, so author CSS drives them like any other paint.
 func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 	r.paintCmds, r.deferred = r.paintCmds[:0], r.deferred[:0]
+	r.paintResults.reset()
 	var visit func(*element)
 	visit = func(e *element) {
 		if e == nil {
@@ -23,19 +24,19 @@ func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 		}
 		if e.typ == "treetoggle" && e.computed != nil {
 			id := idKey(e.identity)
-			if n := resultByID(out.Tree, id); n != nil {
+			if n := r.paintResults.find(out.Tree, id); n != nil {
 				r.deferPaint(e, chevronCommands(r.paintCmds, e, n, e.computed.Style))
 			}
 		}
 		if e.typ == "sortindicator" && e.sortDir != 0 && e.computed != nil {
 			id := idKey(e.identity)
-			if n := resultByID(out.Tree, id); n != nil {
+			if n := r.paintResults.find(out.Tree, id); n != nil {
 				r.deferPaint(e, sortCommands(r.paintCmds, e, n, e.computed.Style))
 			}
 		}
 		if (e.typ == "checkbox" || e.typ == "radio" || e.typ == "slider" || e.typ == "switch" || e.typ == "progress") && e.computed != nil {
 			id := idKey(e.identity)
-			if n := resultByID(out.Tree, id); n != nil {
+			if n := r.paintResults.find(out.Tree, id); n != nil {
 				if e.typ == "progress" {
 					commands := progressCommands(e, n, e.computed.Style, r.frame.now)
 					insertOwnCommands(out, id, commands)

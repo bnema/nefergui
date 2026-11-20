@@ -124,7 +124,7 @@ func (h *treeHarness) selected() []string {
 
 func TestTreeNesting(t *testing.T) {
 	h := newTree(&Selection{})
-	if got := (Node{frame: &Frame{layout: h.r.output}, element: &element{prev: h.tree()}}).listOrder(); !slices.Equal(got, []string{"a", "b", "b1", "c", "c1", "d"}) {
+	if got := (Node{frame: &Frame{layout: h.r.output, owner: h.r}, element: &element{prev: h.tree()}}).listOrder(); !slices.Equal(got, []string{"a", "b", "b1", "c", "c1", "d"}) {
 		t.Fatalf("order %v", got)
 	}
 	a := resultByID(h.r.output.Tree, idKey(h.find("a", "treerow").identity)).Content

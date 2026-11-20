@@ -786,3 +786,39 @@ func BenchmarkTableFrame(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkTreeKeyFrame presses Down on the focused 1200-row tree each frame.
+func BenchmarkTreeKeyFrame(b *testing.B) {
+	r := demoRuntime(b)
+	sel := &Selection{}
+	view := func(f *Frame) {
+		tree, _ := f.Root().Tree(sel)
+		for _, n := range treeBenchNames {
+			g, _ := tree.TreeBranch(n[0], n[0], true)
+			for _, leaf := range n[1:] {
+				g.TreeItem(leaf, leaf)
+			}
+		}
+	}
+	r.Build(view)
+	r.mu.Lock()
+	r.setFocus(r.committed.children[0], true)
+	r.mu.Unlock()
+	r.Redraw()
+	r.Build(view)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		name := "down"
+		if i%1000 >= 500 {
+			name = "up"
+		}
+		r.route(platformInput{Kind: "key", Key: keyEvent{Name: name, Pressed: true}})
+		if !r.Build(view) {
+			b.Fatal("build failed")
+		}
+	}
+	if sel.Len() != 1 {
+		b.Fatalf("selection %d", sel.Len())
+	}
+}

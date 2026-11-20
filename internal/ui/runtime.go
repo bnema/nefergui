@@ -35,6 +35,9 @@ type runtime struct {
 	paintCmds            []layout.Command     // paintIndicators: deferred commands
 	deferred             []deferredPaint      // paintIndicators: runs of paintCmds
 	paintIndex           map[string]paintSpan // paintIndicators: own commands by ID
+	outputIndex          resultIndex          // results of r.output.Tree; guarded by mu
+	frameIndex           resultIndex          // results of the building frame's layout; build goroutine only
+	paintResults         resultIndex          // paintIndicators: results of the new output
 	wake                 chan struct{}
 	generation           uint64
 	committed            *element
@@ -158,6 +161,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	clear(r.frame.virtuals)
 	r.frame = Frame{virtuals: virtuals, arena: arena, layers: arena.layers[:0], width: width, height: height, menus: r.menus[:0], generation: gen, now: time.Now(), active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
 	f := &r.frame
+	r.frameIndex.reset()
 	locked := false // r.mu is held by a commit step below
 	defer func() {
 		f.active = false
@@ -229,6 +233,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		r.paintIndicators(f.root, &out)
 		opts.Arena.Keep(out.Display) // recycle the list grown by the decorations
 		r.output, r.outputArena = out, nextLayout
+		r.outputIndex.reset()
 	}
 	r.committed, r.committedArena, r.committedGen = f.root, next, gen
 	if r.output.Tree != nil && f.root != nil && r.virtualsShort(f.virtuals) {

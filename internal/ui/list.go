@@ -84,6 +84,14 @@ func (box Node) selectEvents(sel *Selection) ListEvent {
 	if sel != nil {
 		rev = sel.rev
 	}
+	// The committed order does not change during this build: compute it once.
+	var order []string
+	for _, in := range box.element.events {
+		if sel != nil && (in.Kind == "select-key" || in.Kind == "select" && in.Op == opRange) {
+			order = box.listOrder()
+			break
+		}
+	}
 	for _, in := range box.element.events {
 		if in.Kind != "select" {
 			continue
@@ -93,14 +101,13 @@ func (box Node) selectEvents(sel *Selection) ListEvent {
 			continue
 		}
 		if sel != nil {
-			box.applySelect(sel, in)
+			applySelect(sel, in, order)
 		}
 	}
 	for _, in := range box.element.events {
 		if in.Kind != "select-key" || sel == nil {
 			continue
 		}
-		order := box.listOrder()
 		lead, hasLead := sel.Lead()
 		op, target, ok := selectKey(order, lead, hasLead, sel.Multiple, in.Text, in.Shift, in.Ctrl, in.Index)
 		if !ok {
@@ -114,7 +121,7 @@ func (box Node) selectEvents(sel *Selection) ListEvent {
 			sel.selectRange(order, 0, len(order)-1)
 			sel.lead, sel.hasLead = lead, hasLead
 		default:
-			box.applySelect(sel, inputEvent{Op: op, Text: target})
+			applySelect(sel, inputEvent{Op: op, Text: target}, order)
 			if l, _ := sel.Lead(); l != lead || !hasLead {
 				box.frame.reveals = append(box.frame.reveals, reveal{box.element, l})
 			}
@@ -124,7 +131,9 @@ func (box Node) selectEvents(sel *Selection) ListEvent {
 	return ev
 }
 
-func (n Node) applySelect(sel *Selection, in inputEvent) {
+// applySelect applies a select operation; order is the container's
+// listOrder, read by range selection.
+func applySelect(sel *Selection, in inputEvent, order []string) {
 	switch in.Op {
 	case opSet:
 		sel.Set(in.Text)
@@ -137,7 +146,6 @@ func (n Node) applySelect(sel *Selection, in inputEvent) {
 			sel.Set(in.Text)
 			return
 		}
-		order := n.listOrder()
 		from, to := -1, -1
 		for i, v := range order {
 			if v == sel.anchor {
@@ -170,7 +178,7 @@ func (n Node) listOrder() []string {
 		for _, c := range e.children {
 			switch {
 			case c.typ == "listitem" && prev.typ == "list", c.typ == "treerow" && prev.typ == "tree":
-				if !c.disabled && resultByID(tree, idKey(c.identity)) != nil {
+				if !c.disabled && n.frame.owner.frameIndex.find(tree, idKey(c.identity)) != nil {
 					order = append(order, c.value)
 				}
 			case prev.typ == "tree" && (c.typ == "treeitem" || c.typ == "treegroup"):
@@ -221,7 +229,7 @@ func (r *runtime) pageRows(c *element) int {
 	var row float64
 	if c.typ == "tree" { // measure a row, not a whole subtree
 		if lead := findFirst(c); lead != nil {
-			if n := resultByID(r.output.Tree, idKey(lead.identity)); n != nil {
+			if n := r.outputIndex.find(r.output.Tree, idKey(lead.identity)); n != nil {
 				row = n.Border.H
 			}
 		}
@@ -230,14 +238,14 @@ func (r *runtime) pageRows(c *element) int {
 		if row > 0 {
 			break
 		}
-		if n := resultByID(r.output.Tree, idKey(ch.identity)); n != nil && n.Border.H > 0 {
+		if n := r.outputIndex.find(r.output.Tree, idKey(ch.identity)); n != nil && n.Border.H > 0 {
 			row = n.Border.H
 			break
 		}
 	}
 	view := 0.0
 	for e := c; e != nil && !e.layer; e = e.parent {
-		n := resultByID(r.output.Tree, idKey(e.identity))
+		n := r.outputIndex.find(r.output.Tree, idKey(e.identity))
 		if e == c && n != nil {
 			view = n.Content.H
 		}
