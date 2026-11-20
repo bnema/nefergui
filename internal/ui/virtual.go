@@ -36,20 +36,32 @@ func virtualExtent(count int, rowHeight float64) (total, height float64) {
 	return total, math.Min(total, virtualCap)
 }
 
-// virtualOffset maps a layout scroll s to the virtual offset o. When the
-// content is capped, the scroll range [0, H−V] maps proportionally onto
-// [0, T−V].
-func virtualOffset(count int, rowHeight, viewport, s float64) float64 {
+// virtualSlope returns the exact zone a = 3·rowHeight and the extra slope c
+// of the capped scroll mapping, or ok false when the content is not capped
+// or too short for it, where the mapping is the identity.
+func virtualSlope(count int, rowHeight, viewport float64) (a, c float64, ok bool) {
 	total, height := virtualExtent(count, rowHeight)
+	a = 3 * rowHeight
+	room := height - viewport - a
+	if total <= height || room <= 0 {
+		return 0, 0, false
+	}
+	return a, (total - height) / room, true
+}
+
+// virtualOffset maps a layout scroll s to the virtual offset o. When the
+// content is capped, o = s up to a = 3·rowHeight, so the rows near the top
+// sit exactly where the layout puts them, then o = s + c·(s − a), which maps
+// the scroll end H − V onto T − V.
+func virtualOffset(count int, rowHeight, viewport, s float64) float64 {
+	_, height := virtualExtent(count, rowHeight)
 	viewport = math.Max(0, viewport)
 	s = math.Max(0, math.Min(s, math.Max(0, height-viewport)))
-	if total <= height {
+	a, c, ok := virtualSlope(count, rowHeight, viewport)
+	if !ok || s <= a {
 		return s
 	}
-	if height <= viewport {
-		return 0
-	}
-	return s * (total - viewport) / (height - viewport)
+	return s + c*(s-a)
 }
 
 // virtualScroll is the inverse of virtualOffset: the layout scroll that
@@ -57,20 +69,21 @@ func virtualOffset(count int, rowHeight, viewport, s float64) float64 {
 func virtualScroll(count int, rowHeight, viewport, o float64) float64 {
 	total, height := virtualExtent(count, rowHeight)
 	viewport = math.Max(0, viewport)
-	o = math.Max(0, math.Min(o, math.Max(0, total-viewport)))
-	if total <= height {
+	a, c, ok := virtualSlope(count, rowHeight, viewport)
+	if !ok {
+		return math.Max(0, math.Min(o, math.Max(0, height-viewport)))
+	}
+	o = math.Max(0, math.Min(o, total-viewport))
+	if o <= a {
 		return o
 	}
-	if height <= viewport {
-		return 0
-	}
-	return o * (height - viewport) / (total - viewport)
+	return (o + c*a) / (1 + c)
 }
 
 // virtualWindow returns, for layout scroll s, the virtual offset, the row
 // range to build, and the spacer height placing row i at layout y
-// s + i·rowHeight − o. Rows whose spacer would be negative are dropped
-// from the front; they lie above the viewport.
+// s + i·rowHeight − o. The mapping keeps the spacer non-negative; dropping
+// rows from the front only guards against rounding.
 func virtualWindow(count int, rowHeight, viewport, s float64) (o float64, first, last int, spacer float64) {
 	o = virtualOffset(count, rowHeight, viewport, s)
 	first, last = virtualRange(count, rowHeight, viewport, o)

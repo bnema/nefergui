@@ -187,7 +187,8 @@ func TestVirtualWindowCapped(t *testing.T) {
 	}
 	mid := end / 2
 	o, first, _, spacer = virtualWindow(count, rh, v, mid)
-	if math.Abs(o-(total-v)/2) > 1e-6 || spacer < 0 || first > int(o/rh) {
+	c := (total - height) / (height - v - 3*rh)
+	if math.Abs(o-(mid+c*(mid-3*rh))) > 1e-6 || spacer < 0 || first > int(o/rh) {
 		t.Fatalf("middle o %g first %d spacer %g", o, first, spacer)
 	}
 	// Row floor(o/rh) sits at layout y = s + i·rh − o, which is within one row of the viewport top.
@@ -195,9 +196,25 @@ func TestVirtualWindowCapped(t *testing.T) {
 	if y := spacer + float64(i-first)*rh; y > mid || y <= mid-rh {
 		t.Fatalf("row %d at %g, viewport top %g", i, y, mid)
 	}
-	for _, s := range []float64{0, 1234.5, mid, end} {
+	for _, s := range []float64{0, 5, 59.5, 60, 61, 1234.5, mid, end - 1, end} {
 		if back := virtualScroll(count, rh, v, virtualOffset(count, rh, v, s)); math.Abs(back-s) > 1e-6 {
 			t.Fatalf("round trip %g -> %g", s, back)
+		}
+	}
+}
+
+// TestVirtualWindowCappedTop pins the rows near the top of a capped list:
+// a partly scrolled first row is still built, with no blank band above it.
+func TestVirtualWindowCappedTop(t *testing.T) {
+	const count, rh, v = 1_000_000, 20.0, 200.0
+	if o, first, _, spacer := virtualWindow(count, rh, v, 5); o != 5 || first != 0 || spacer != 0 {
+		t.Fatalf("o %g first %d spacer %g", o, first, spacer)
+	}
+	_, height := virtualExtent(count, rh)
+	for s := 0.0; s <= height-v; s += (height - v) / 997 {
+		o, first, _, spacer := virtualWindow(count, rh, v, s)
+		if spacer < 0 || spacer+float64(int(o/rh)-first)*rh > s {
+			t.Fatalf("s %g: o %g first %d spacer %g", s, o, first, spacer)
 		}
 	}
 }
