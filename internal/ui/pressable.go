@@ -88,7 +88,7 @@ func (n Node) Pressable(options ...PressOption) (Node, PressEvent) {
 func interactive(e *element) *element {
 	for p := e; p != nil && !p.layer; p = p.parent {
 		switch p.typ {
-		case "button", "checkbox", "input", "radio", "slider", "textarea", "switch", "tab", "stepper", "pressable", "select", "menubutton", "menuitem", "splitter", "listitem", "list":
+		case "button", "checkbox", "input", "radio", "slider", "textarea", "switch", "tab", "stepper", "pressable", "select", "menubutton", "menuitem", "splitter", "listitem", "list", "vlrow", "virtuallist":
 			return p
 		}
 	}
@@ -107,7 +107,7 @@ func pressHover(hit *element) *identity {
 // activation, double and secondary presses, drags and pressed hover.
 func pressLike(typ string) bool {
 	switch typ {
-	case "pressable", "select", "menubutton", "menuitem", "stepper", "splitter", "listitem":
+	case "pressable", "select", "menubutton", "menuitem", "stepper", "splitter", "listitem", "vlrow":
 		return true
 	}
 	return false

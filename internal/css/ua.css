@@ -67,3 +67,10 @@ listitem { display: block; flex-shrink: 0; padding: 4px 8px; cursor: default; }
 listitem:hover { background: #eef3fa; }
 listitem:checked { background: #d7e6f8; }
 listitem:disabled { opacity: 0.5; }
+virtuallist { display: block; overflow-y: auto; }
+virtuallist:focus-visible { outline: 2px solid #3584e4; }
+vlcontent { display: flex; flex-direction: column; }
+vlspacer { display: block; flex-shrink: 0; }
+vlrow { display: block; flex-shrink: 0; padding: 0 8px; cursor: default; }
+vlrow:hover { background: #eef3fa; }
+vlrow:checked { background: #d7e6f8; }

@@ -49,14 +49,15 @@ type Frame struct {
 	state         interactionState
 	layout        layout.Output
 	diagnostics   []string
-	layers        []*element // Frame.Layer calls, appended to root children after the view
-	menus         []menuRef  // menu panels built this frame
-	reveals       []reveal   // selection leads moved by a key this frame
-	dialogs       int        // Dialog calls so far; unkeyed dialog index
-	hasTooltip    bool       // an element of this frame has a Tooltip
-	appLayers     int        // Frame.Layer calls so far; unkeyed app layer index
-	now           time.Time  // frame clock, read once at the start of Build
-	wake          time.Time  // earliest wakeAt request; zero when none
+	layers        []*element   // Frame.Layer calls, appended to root children after the view
+	menus         []menuRef    // menu panels built this frame
+	reveals       []reveal     // selection leads moved by a key this frame
+	virtuals      []virtualRef // virtual lists built this frame, checked after layout
+	dialogs       int          // Dialog calls so far; unkeyed dialog index
+	hasTooltip    bool         // an element of this frame has a Tooltip
+	appLayers     int          // Frame.Layer calls so far; unkeyed app layer index
+	now           time.Time    // frame clock, read once at the start of Build
+	wake          time.Time    // earliest wakeAt request; zero when none
 	width, height float64
 }
 
@@ -103,6 +104,7 @@ type element struct {
 	rect          layout.Rect // absolute geometry, see Node.Rect
 	hasRect       bool
 	value         string     // listitem value
+	index         int        // vlrow data index
 	listSel       *Selection // list: the app selection, read by its items
 	// fixedW and fixedH, when hasFixedW or hasFixedH is set, are border-box
 	// sizes set by a component; see layout.Node.FixedW.

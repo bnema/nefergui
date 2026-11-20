@@ -125,7 +125,7 @@ func layoutKind(e *element) layout.Kind {
 		return layout.Column
 	case "stack":
 		return layout.Stack
-	case "scroll":
+	case "scroll", "virtuallist":
 		return layout.Scroll
 	// Labelled controls measure and paint their label like text.
 	case "text", "heading", "input", "textarea", "button", "checkbox", "radio", "slider", "menuarrow", "switch", "progress", "tab", "stepper":
@@ -207,7 +207,7 @@ func focusable(e *element) bool {
 	switch e.typ {
 	case "pressable":
 		return e.focusable
-	case "select", "menubutton", "splitter", "list":
+	case "select", "menubutton", "splitter", "list", "virtuallist":
 		return true
 	case "button", "checkbox", "input", "radio", "slider", "textarea", "switch", "tab":
 		return true
@@ -306,7 +306,7 @@ func scrollable(e *element, n *layout.Result) bool {
 		return false
 	}
 	st := e.computed.Style
-	return e.typ == "scroll" || st.OverflowX == css.KeywordScroll || st.OverflowX == css.KeywordAuto || st.OverflowY == css.KeywordScroll || st.OverflowY == css.KeywordAuto
+	return e.typ == "scroll" || e.typ == "virtuallist" || st.OverflowX == css.KeywordScroll || st.OverflowX == css.KeywordAuto || st.OverflowY == css.KeywordScroll || st.OverflowY == css.KeywordAuto
 }
 
 // physicalToLogical is used only at the platform boundary, never for layout or Hit.

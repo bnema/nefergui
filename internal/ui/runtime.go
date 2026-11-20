@@ -212,6 +212,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		r.output, r.outputArena = out, nextLayout
 	}
 	r.committed, r.committedArena, r.committedGen = f.root, next, gen
+	if r.output.Tree != nil && f.root != nil && r.virtualsShort(f.virtuals) {
+		f.wake = f.now // the laid-out viewport needs rows that were not built
+	}
 	r.deadline = f.wake
 	for key, w := range r.widgets {
 		if w.seen != gen {
