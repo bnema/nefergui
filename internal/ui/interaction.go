@@ -47,10 +47,11 @@ type interactionState struct {
 	lastPress                    time.Time // last primary press on a pressable
 	lastPressX, lastPressY       float64
 	lastPressTarget              *identity
-	pressX, pressY               float64   // primary press point on a pressable
-	dragged                      bool      // the captured pressable passed the drag threshold
-	hoverSince                   time.Time // when hover last changed
-	tipHidden                    *identity // tooltip owner hidden by a press, until hover leaves it
+	pressX, pressY               float64     // primary press point on a pressable
+	dragged                      bool        // the captured pressable passed the drag threshold
+	hoverSince                   time.Time   // when hover last changed
+	tipHidden                    *identity   // tooltip owner hidden by a press, until hover leaves it
+	menuPending                  menuPending // last highlight queued in the top menu, until it commits
 	scroll                       map[string]layout.Size
 }
 
@@ -400,9 +401,9 @@ func (r *runtime) route(in platformInput) {
 		if ph := pressHover(target); !s.pressHover.same(ph) {
 			s.pressHover = ph
 			changed = true
-			if t := interactive(target); t != nil && t.typ == "menuitem" {
-				r.pending = append(r.pending, inputEvent{Target: t.identity, Kind: "highlight", Text: "pointer"})
-			}
+		}
+		if r.pointerHighlight(interactive(target)) {
+			changed = true
 		}
 		// Presses, capture and activation go to the owning control.
 		hit := target // wheel scrolling bubbles from the deepest element
@@ -555,8 +556,11 @@ func (r *runtime) route(in platformInput) {
 			}
 		}
 		if top := r.topLayer(); top != nil && top.layerKind == layerMenu && len(top.children) > 0 && !r.composing(s.focus) {
-			if r.menuKey(top, name, in.Key.Repeat) {
+			handled, queued := r.menuKey(top, name, in.Key.Repeat)
+			if handled || queued {
 				changed = true
+			}
+			if handled {
 				break
 			}
 		}
@@ -624,12 +628,12 @@ func (r *runtime) route(in platformInput) {
 				changed = true
 			}
 		case "return", "kp_enter":
-			if e := r.lookup(idKey(s.focus)); focusable(e) && resultByID(r.output.Tree, idKey(s.focus)) != nil && (e.typ == "button" || e.typ == "checkbox" || e.typ == "radio" || (pressLike(e.typ) && e.typ != "menuitem")) {
+			if e := r.lookup(idKey(s.focus)); focusable(e) && resultByID(r.output.Tree, idKey(s.focus)) != nil && keyActivatable(e) {
 				queue(e, "activate")
 				keyOpen(r.pending, e)
 			}
 		case "space":
-			if e := r.lookup(idKey(s.focus)); s.space == nil && focusable(e) && resultByID(r.output.Tree, idKey(s.focus)) != nil && (e.typ == "button" || e.typ == "checkbox" || e.typ == "radio" || (pressLike(e.typ) && e.typ != "menuitem")) {
+			if e := r.lookup(idKey(s.focus)); s.space == nil && focusable(e) && resultByID(r.output.Tree, idKey(s.focus)) != nil && keyActivatable(e) {
 				s.space = e.identity
 				changed = true
 			}

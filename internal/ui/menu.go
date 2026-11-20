@@ -427,24 +427,65 @@ func (f *Frame) paintHighlights() {
 	}
 }
 
-// menuKey handles navigation keys for the open top menu panel against the
-// committed tree. It reports whether the key was consumed; Tab dismisses
-// every open menu and is left to focus traversal.
-func (r *runtime) menuKey(top *element, name string, repeat bool) bool {
-	panel := top.children[0]
-	queue := func(e *element, kind, text string) {
-		r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: kind, Text: text})
+// menuPending is the last highlight route queued in a menu panel. Until the
+// next Build takes it, it is newer than the committed highlighted flag, so
+// keys pressed before that frame continue from it.
+type menuPending struct {
+	panel, item *element
+	generation  uint64 // r.generation when queued; the next Build invalidates it
+}
+
+// highlighted is the panel's current item: the pending highlight while no
+// Build committed since it was queued, else the committed flag. It also
+// returns the item's index among the panel's items and the item count.
+func (r *runtime) highlighted(panel *element) (*element, int, int) {
+	p := r.state.menuPending
+	var want *element
+	if p.generation == r.generation && p.item != nil && p.panel == panel {
+		want = p.item
 	}
 	var current *element
 	cur, n := -1, 0
 	for _, c := range panel.children {
-		if c.typ == "menuitem" {
-			if c.highlighted {
-				current, cur = c, n
-			}
-			n++
+		if c.typ != "menuitem" {
+			continue
 		}
+		if (want != nil && c == want) || (want == nil && c.highlighted) {
+			current, cur = c, n
+		}
+		n++
 	}
+	return current, cur, n
+}
+
+// queueHighlight queues a highlight of item and remembers it as pending.
+func (r *runtime) queueHighlight(item *element, text string) {
+	r.pending = append(r.pending, inputEvent{Target: item.identity, Kind: "highlight", Text: text})
+	r.state.menuPending = menuPending{panel: item.parent, item: item, generation: r.generation}
+}
+
+// pointerHighlight highlights the enabled menu item under the pointer when it
+// is not already the panel's current item. It reports whether it queued.
+func (r *runtime) pointerHighlight(t *element) bool {
+	if t == nil || t.typ != "menuitem" || t.disabled || t.parent == nil {
+		return false
+	}
+	if current, _, _ := r.highlighted(t.parent); current == t {
+		return false
+	}
+	r.queueHighlight(t, "pointer")
+	return true
+}
+
+// menuKey handles navigation keys for the open top menu panel. handled
+// reports a consumed key; queued reports events queued for a key left to
+// other handling (Tab dismisses every open menu, then moves focus).
+func (r *runtime) menuKey(top *element, name string, repeat bool) (handled, queued bool) {
+	panel := top.children[0]
+	queue := func(e *element, kind, text string) {
+		r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: kind, Text: text})
+	}
+	current, cur, n := r.highlighted(panel)
 	switch name {
 	case "up", "down", "home", "end":
 		var next *element
@@ -459,32 +500,33 @@ func (r *runtime) menuKey(top *element, name string, repeat bool) bool {
 			next = menuItemFrom(panel, cur-1, -1, n)
 		}
 		if next != nil {
-			queue(next, "highlight", "key")
+			r.queueHighlight(next, "key")
 		}
-		return true
+		return true, false
 	case "return", "kp_enter", "space":
 		if !repeat && current != nil && !current.disabled {
 			queue(current, "activate", "key")
 		}
-		return true
+		return true, false
 	case "right":
 		if current != nil && current.submenu && !current.disabled {
 			queue(current, "activate", "key")
 		}
-		return true
+		return true, false
 	case "left":
 		if top.menuLevel > 0 {
 			queue(top, "dismiss", "")
 		}
-		return true
+		return true, false
 	case "tab", "iso_left_tab":
 		for _, l := range r.visibleLayers() {
 			if l.layerKind == layerMenu {
 				queue(l, "dismiss", "")
+				queued = true
 			}
 		}
 	}
-	return false
+	return false, queued
 }
 
 // menuItemFrom returns the first enabled menuitem of panel from index i,
@@ -508,6 +550,15 @@ func menuItemFrom(panel *element, i, step, n int) *element {
 		i += step
 	}
 	return nil
+}
+
+// keyActivatable reports controls that Enter and Space activate while focused.
+func keyActivatable(e *element) bool {
+	switch e.typ {
+	case "button", "checkbox", "radio", "pressable", "menubutton", "select":
+		return true
+	}
+	return false
 }
 
 // keyOpen marks the activation just queued for a menu trigger as keyboard

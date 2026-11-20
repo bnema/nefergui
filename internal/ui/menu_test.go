@@ -369,3 +369,72 @@ func TestMenuItemPressKeepsTriggerFocus(t *testing.T) {
 		t.Fatal("Down did not reopen the menu")
 	}
 }
+
+func TestMenuPointerRehighlights(t *testing.T) {
+	r := menuRuntime()
+	var hits [4]int
+	var open bool
+	view := fourItems(&hits, &open)
+	r.Build(view)
+	click(r, view, 5, 5)
+	x, y := menuItemBox(t, r, 0)
+	r.route(platformInput{Kind: "motion", X: x, Y: y})
+	settle(r, view)
+	press(r, view, "down")
+	if got := highlighted(r); len(got) != 1 || got[0] != 1 {
+		t.Fatalf("down: highlighted %v", got)
+	}
+	// Moving inside the same item takes the highlight back.
+	r.route(platformInput{Kind: "motion", X: x + 1, Y: y})
+	settle(r, view)
+	if got := highlighted(r); len(got) != 1 || got[0] != 0 {
+		t.Fatalf("motion: highlighted %v, want [0]", got)
+	}
+}
+
+func TestMenuKeysBeforeBuild(t *testing.T) {
+	r := menuRuntime()
+	var hits [4]int
+	var open bool
+	view := fourItems(&hits, &open)
+	r.Build(view)
+	click(r, view, 5, 5)
+	settle(r, view)
+	r.route(key("down"))
+	r.route(key("down"))
+	settle(r, view)
+	if got := highlighted(r); len(got) != 1 || got[0] != 1 {
+		t.Fatalf("down, down: highlighted %v, want [1]", got)
+	}
+	r.route(key("down"))
+	r.route(key("return"))
+	settle(r, view)
+	if hits != [4]int{0, 0, 0, 1} || open {
+		t.Fatalf("down, return: hits %v, open %v", hits, open)
+	}
+}
+
+func TestMenuTabWithoutFocusMoveRedraws(t *testing.T) {
+	r := menuRuntime()
+	var open bool
+	view := func(f *Frame) {
+		var m Menu
+		m, open = f.Root().MenuButton("File")
+		m.Item("A")
+	}
+	r.Build(view)
+	press(r, view, "tab")
+	press(r, view, "down")
+	if !open {
+		t.Fatal("setup: menu closed")
+	}
+	r.redraw = false
+	r.route(key("tab")) // the trigger is the only focusable control
+	if !r.redraw || len(r.pending) == 0 {
+		t.Fatal("tab dismissal did not request a frame")
+	}
+	settle(r, view)
+	if open {
+		t.Fatal("tab did not close the menu")
+	}
+}
