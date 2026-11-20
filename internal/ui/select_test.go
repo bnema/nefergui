@@ -146,3 +146,45 @@ func TestContextMenuNotPressable(t *testing.T) {
 		}
 	}
 }
+
+func TestContextMenuOptions(t *testing.T) {
+	r := selectRuntime()
+	r.styles = css.Compile(css.UA(), css.Parse(`text,menuarrow{display:block;height:20px} menuitem{height:20px} pressable{width:100px;height:40px} .ctx{min-width:300px}`))
+	b := true
+	var diags []string
+	view := func(f *Frame) {
+		area, _ := f.Root().Pressable()
+		m, _ := area.ContextMenu(Open(&b), Class("ctx"), ID("menu"), Key("k"), Tooltip("t"))
+		m.Item("Copy")
+		diags = f.Diagnostics()
+	}
+	r.Build(view)
+	l := r.topLayer()
+	if l == nil {
+		t.Fatal("Open(true) did not open the menu")
+	}
+	panel := l.children[0]
+	b0 := resultByID(r.output.Tree, idKey(panel.identity)).Border
+	if b0.X != 0 || b0.Y != 40 {
+		t.Fatalf("panel at %v,%v, want below the pressable at 0,40", b0.X, b0.Y)
+	}
+	if panel.id != "menu" || b0.W < 300 {
+		t.Fatalf("panel id %q width %v; ID and Class not applied", panel.id, b0.W)
+	}
+	if panel.identity.explicit {
+		t.Fatal("Key applied to the panel")
+	}
+	want := 0
+	if debugDiagnostics {
+		want = 1
+	}
+	if len(diags) != want || (want == 1 && diags[0] != "ContextMenu ignores Key and Tooltip") {
+		t.Fatalf("diagnostics %q", diags)
+	}
+	// A secondary press moves it to the point.
+	rightClick(r, view, 30, 20)
+	b1 := resultByID(r.output.Tree, idKey(r.topLayer().children[0].identity)).Border
+	if b1.X != 30 || b1.Y != 20 {
+		t.Fatalf("panel at %v,%v after a right-click, want 30,20", b1.X, b1.Y)
+	}
+}

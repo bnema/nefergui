@@ -155,6 +155,8 @@ func (n Node) Select(label string, options []string, selected *string, opts ...M
 // ContextMenu attaches a menu to n, which must be a Pressable, opened by a
 // secondary press at the pointer. A new secondary press while it is open
 // reopens it at the new point. It returns the menu and true while it is open.
+// ID, Class and Inline style the menu panel; Key and Tooltip are ignored.
+// Open(true) before any secondary press shows the menu below n.
 func (n Node) ContextMenu(options ...MenuOption) (Menu, bool) {
 	if !n.check() {
 		return Menu{}, false
@@ -168,15 +170,33 @@ func (n Node) ContextMenu(options ...MenuOption) (Menu, bool) {
 	}
 	var open *bool
 	disabled := e.disabled
+	var stack [8]CommonOption
+	styles := stack[:0]
+	ignored := false
 	for _, o := range options {
 		switch o := o.(type) {
 		case OpenOption:
 			open = o.p
 		case DisabledOption:
 			disabled = o.disabled
+		case CommonOption:
+			if o.kind == optKey {
+				ignored = true
+			} else {
+				styles = append(styles, o)
+			}
+		case TooltipOption:
+			ignored = true
 		}
 	}
+	if ignored && debugDiagnostics {
+		f.diagnostics = append(f.diagnostics, "ContextMenu ignores Key and Tooltip")
+	}
+	_, existed := f.owner.widgets[idKey(e.identity)]
 	st := f.widget(e)
+	if !existed {
+		st.x, st.y = math.NaN(), math.NaN() // no secondary press yet
+	}
 	if open != nil && *open != st.open {
 		if *open {
 			st.open = true
@@ -196,7 +216,18 @@ func (n Node) ContextMenu(options ...MenuOption) (Menu, bool) {
 		}
 	}
 	m, ok := f.openMenu(e, st, open, reopened)
-	if ok {
+	if !ok {
+		return m, ok
+	}
+	if len(styles) > 0 {
+		for _, o := range styles {
+			o.apply(m.panel)
+		}
+		f.compute(m.panel)
+	}
+	if math.IsNaN(st.x) {
+		m.node().Anchor(n, SideBelow, 0) // opened by Open(true) before any secondary press
+	} else {
 		m.node().AnchorPoint(st.x, st.y, SideBelow)
 	}
 	return m, ok

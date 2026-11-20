@@ -56,7 +56,7 @@ if m, open := bar.MenuButton("File"); open {
 
 Keyboard: Down or Up on a focused trigger opens its menu. In an open menu, Up/Down move the highlight over enabled items and wrap, Home/End jump to the first/last one, Enter/Space activate, Escape closes the top menu level and Tab closes every menu and moves focus as usual. A click outside closes the menu.
 
-`Open(&b)` hands the open state to the application: the menu reads `b` every frame and writes it back when it opens or closes itself. `MenuButton`, `Select` and `ContextMenu` accept `Open`, `Disabled`, `Tooltip` and the CSS options; a disabled trigger never opens.
+`Open(&b)` hands the open state to the application: the menu reads `b` every frame and writes it back when it opens or closes itself. `MenuButton` and `Select` accept `Open`, `Disabled`, `Tooltip` and the CSS options; a disabled trigger never opens. `ContextMenu` options are listed below.
 
 ## Select
 
@@ -64,7 +64,7 @@ Keyboard: Down or Up on a focused trigger opens its menu. In an open menu, Up/Do
 
 ## Context menu
 
-`Node.ContextMenu(options...)` on a `Pressable` opens a menu at the pointer on a secondary press; a new secondary press reopens it at the new point. It returns a `Menu` and true while it is open. On any other node it does nothing (a diagnostic in debug builds).
+`Node.ContextMenu(options...)` on a `Pressable` opens a menu at the pointer on a secondary press; a new secondary press reopens it at the new point. It returns a `Menu` and true while it is open. It accepts `Open`, `Disabled`, `ID`, `Class` and `Inline`; the CSS options style the menu panel. `Key` and `Tooltip` are ignored (a diagnostic in debug builds). `Open(&b)` with `b` true before any secondary press shows the menu below the pressable. On any node other than a `Pressable` it does nothing (a diagnostic in debug builds).
 
 ## Dialog
 
