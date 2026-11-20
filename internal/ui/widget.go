@@ -37,7 +37,12 @@ func (f *Frame) widget(owner *element) *widgetState {
 }
 
 // wakeAt asks for a frame at t, without input. The earliest request wins.
+// A time not after the frame time is ignored, so an expired request never
+// forces a build on every loop.
 func (f *Frame) wakeAt(t time.Time) {
+	if !t.After(f.now) {
+		return
+	}
 	if f.wake.IsZero() || t.Before(f.wake) {
 		f.wake = t
 	}

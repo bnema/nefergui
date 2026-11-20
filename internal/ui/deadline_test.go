@@ -173,3 +173,24 @@ func TestNoHitTooltipLayer(t *testing.T) {
 		t.Fatal("tooltip layer must not be a visible layer")
 	}
 }
+
+func TestDeadlineIgnoresPast(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := layerRuntime("")
+		builds := 0
+		view := func(f *Frame) {
+			builds++
+			f.Root()
+			f.wakeAt(f.now)
+			f.wakeAt(f.now.Add(-time.Second))
+		}
+		r.Build(view)
+		if _, ok := (&Renderer{rt: r}).Deadline(); ok {
+			t.Fatal("past wake request kept as a deadline")
+		}
+		time.Sleep(time.Second)
+		if r.Build(view) || builds != 1 {
+			t.Fatalf("built for a past request: builds %d", builds)
+		}
+	})
+}
