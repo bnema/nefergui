@@ -90,9 +90,8 @@ type (
 	ItemOption      = ui.ItemOption
 )
 
-// commonOption belongs to every option family; disabledOption to every
-// interactive control family. Both are concrete internal types, aliased so
-// the constructors below can return them without a second implementation.
+// These are the concrete internal option types, aliased so the constructors
+// below can return them without a second implementation.
 type (
 	commonOption    = ui.CommonOption
 	disabledOption  = ui.DisabledOption

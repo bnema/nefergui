@@ -206,8 +206,8 @@ func TestAllocClosedMenus(t *testing.T) {
 		root.MenuButton("File")
 	})
 	t.Logf("closed menus %.0f, buttons %.0f", menus, buttons)
-	if menus != 0 || menus > buttons {
-		t.Fatalf("closed menu allocations: %.0f > buttons %.0f", menus, buttons)
+	if menus != 0 {
+		t.Fatalf("closed menu allocations: %.0f, want 0 (buttons %.0f)", menus, buttons)
 	}
 }
 
@@ -241,8 +241,8 @@ func TestAllocOpenMenu(t *testing.T) {
 		}
 	})
 	t.Logf("open menu %.0f, layer pressables %.0f", menu, layered)
-	if menu != 0 || menu > layered {
-		t.Fatalf("open menu allocations: %.0f > layer pressables %.0f", menu, layered)
+	if menu != 0 {
+		t.Fatalf("open menu allocations: %.0f, want 0 (layer pressables %.0f)", menu, layered)
 	}
 }
 
@@ -283,8 +283,8 @@ func TestAllocOpenDialog(t *testing.T) {
 		d.Button("Close")
 	})
 	t.Logf("open dialog %.0f, layer content %.0f", dialog, layered)
-	if dialog != 0 || dialog > layered {
-		t.Fatalf("open dialog allocations: %.0f > layer content %.0f", dialog, layered)
+	if dialog != 0 {
+		t.Fatalf("open dialog allocations: %.0f, want 0 (layer content %.0f)", dialog, layered)
 	}
 }
 
