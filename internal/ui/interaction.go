@@ -49,6 +49,7 @@ type interactionState struct {
 	lastPressTarget              *identity
 	pressX, pressY               float64     // primary press point on a pressable
 	dragged                      bool        // the captured pressable passed the drag threshold
+	pressShift, pressCtrl        bool        // modifiers held at the last press
 	hoverSince                   time.Time   // when hover last changed
 	tipHidden                    *identity   // tooltip owner hidden by a press, until hover leaves it
 	tipOwner                     *identity   // tooltip owner of the hovered element; hoverSince restarts when it changes
@@ -466,6 +467,7 @@ func (r *runtime) route(in platformInput) {
 					}
 				}
 				s.down = true
+				s.pressShift, s.pressCtrl = in.Shift, in.Ctrl
 				s.button = in.Button
 				changed = true
 				if target != nil {

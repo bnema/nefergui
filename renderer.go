@@ -67,6 +67,8 @@ const (
 	CursorPointer    = ui.CursorPointer
 	CursorText       = ui.CursorText
 	CursorNotAllowed = ui.CursorNotAllowed
+	CursorColResize  = ui.CursorColResize
+	CursorRowResize  = ui.CursorRowResize
 )
 
 // NewRenderer opens the GPU named by cfg.MainDevice and loads fonts and

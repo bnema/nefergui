@@ -362,6 +362,10 @@ func (d *demo) setCursor() error {
 		d.cursor = neferclient.CursorText
 	case nefergui.CursorNotAllowed:
 		d.cursor = neferclient.CursorNotAllowed
+	case nefergui.CursorColResize:
+		d.cursor = neferclient.CursorColResize
+	case nefergui.CursorRowResize:
+		d.cursor = neferclient.CursorRowResize
 	default:
 		d.cursor = neferclient.CursorDefault
 	}
