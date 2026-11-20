@@ -1,6 +1,6 @@
 # Controls
 
-Import `bnema.dev/nefergui`. Public `Frame`, `Node` and event types alias their implementation types, so `go doc` does not list their methods at the root. Inspect signatures with `go doc bnema.dev/nefergui/internal/ui.Node` (or `.Frame`, `.ButtonEvent`, `.EditEvent`, `.ChangeEvent`). Applications still use the public package; do not import `internal/ui`.
+Import `bnema.dev/nefergui`. Public `Frame`, `Node` and event types alias their implementation types, so `go doc` does not list their methods at the root. Inspect signatures with `go doc bnema.dev/nefergui/internal/ui.Node` (or `.Frame`, `.ButtonEvent`, `.EditEvent`, `.ChangeEvent`, `.AlertEvent`). Applications still use the public package; do not import `internal/ui`.
 
 `ButtonEvent.Activated()` reports activation; `EditEvent.Changed()` and `.Submitted()` report edits and submission; `ChangeEvent.Changed()` reports value changes. These snapshots can be queried repeatedly without consuming an event.
 
@@ -12,7 +12,7 @@ Checkbox and radio paint a one-em indicator, centered vertically, in their left 
 
 The pointer cursor follows the CSS `cursor` of the hovered element (`pointer`, `text`, `not-allowed`; `auto` and `default` use the default arrow). While a primary button is held, the pressed element keeps its cursor. The UA sheet sets `pointer` on buttons, checkboxes, radios and sliders, `text` on inputs and textareas, and `not-allowed` on disabled controls. `Renderer` reports the shape in `Output.Cursor`; the application applies it, for example through `wp_cursor_shape_manager_v1`. `Placeholder` paints dimmed text (half opacity) in an empty `Input` or `Textarea` until a value or preedit exists; it never enters the bound value. The `label` argument of `Input` and `Textarea` is not painted; place a visible label with `Text`.
 
-`Checkbox` toggles `*bool`; `Radio(label, option, *string, ...)` selects an option in a string-valued group; `Slider(label, *float64, min, max, step, ...)` changes its pointer-backed value on arrow, Home/End and PageUp/Down keys. These controls never retain the model pointer. `Disabled(true)` blocks interaction. `Input` and `Textarea` bind `*string`; `Password(true)` masks the displayed string per Unicode grapheme and blocks copy/cut, but not paste. The editor stores cursor and anchor in UTF-8 byte offsets at extended-grapheme boundaries. Left/Right and selections are **logical**, not visual. Primary pointer press places the caret at the nearest shaped grapheme boundary, Shift+press extends from the existing anchor, and captured dragging extends even outside the control. A second press on the same control within 500 ms and 4 logical pixels selects exactly the word-iterator segment under that boundary; at a boundary the segment to the right wins, including whitespace or punctuation segments. An unrelated press resets this sequence. Pointer hit testing requires a measured text layout. Textarea Up/Down traverse wrapped visual lines at a retained preferred x; horizontal movement and edits reset it. The per-identity editor viewport scrolls vertically in Textarea and horizontally in unwrapped Input to keep the caret visible, clamping at the measured extent. Focused editors emit visual cluster highlight rectangles and a one-pixel caret inside the editor clip. At LTR/RTL run boundaries and soft wraps, caret painting, scrolling and preedit positioning use the preceding character's trailing edge. Up/Down navigation treats a shared soft-wrap offset as belonging to the following line. Password geometry maps offsets by grapheme, like the displayed mask. No undo/redo is implemented.
+`Checkbox` toggles `*bool`; `Radio(label, option, *string, ...)` selects an option in a string-valued group; `Slider(label, *float64, min, max, step, ...)` changes its pointer-backed value on arrow, Home/End and PageUp/Down keys. These controls never retain the model pointer. `Disabled(true)` blocks interaction. `Input` and `Textarea` bind `*string`; `Password(true)` masks the displayed string per Unicode grapheme and blocks copy/cut, but not paste. The editor stores cursor and anchor in UTF-8 byte offsets at extended-grapheme boundaries. Left/Right and selections are **logical**, not visual. Primary pointer press places the caret at the nearest shaped grapheme boundary, Shift+press extends from the existing anchor, and captured dragging extends even outside the control. A second press on the same control within 500 ms and 4 logical pixels selects exactly the word-iterator segment under that boundary; at a boundary the segment to the right wins, including whitespace or punctuation segments. An unrelated press resets this sequence. Pointer hit testing requires a measured text layout. Textarea Up/Down traverse wrapped visual lines at a retained preferred x; horizontal movement and edits reset it. The per-identity editor viewport scrolls vertically in Textarea and horizontally in unwrapped Input to keep the caret visible, clamping at the measured extent. Focused editors emit visual cluster highlight rectangles and a one-pixel caret inside the editor clip. At LTR/RTL run boundaries and soft wraps, caret painting, scrolling and preedit positioning use the preceding character's trailing edge. Up/Down navigation treats a shared soft-wrap offset as belonging to the following line. Password geometry maps offsets by grapheme, like the displayed mask.
 
 `internal/edit` supplies the headless clipboard (`ReadText(limit)`, `WriteText`) and IME (`Enable`, `Disable`, `Surrounding`, `CursorRect`, `ContentType`) ports. A read is limited to 1 MiB and rejected unless UTF-8. IME batches represent preedit, commit and delete-surrounding relative to the UTF-8 cursor, processed at done. The preedit is shaped inline at the model cursor with an underline and its own cursor commands, without changing the model or its normal text run until commit. Password preedit is masked per grapheme before shaping or entering the display list. Ordinary keyboard text is inserted while an IME port is active, except while a preedit is shown; an input method that grabs the keyboard receives its keys instead of the editor. The ports do not negotiate MIME types or own FDs; the application implements them and passes them in `RendererConfig`.
 
@@ -21,6 +21,58 @@ Controls are implemented in `internal/ui`; the root package re-exports their typ
 The additive UA rules for `checkbox`, `radio`, `slider`, `separator`, `spacer`, and `icon` live in `internal/css/ua.css`. Their dimensions and colors are regular computed CSS and can be overridden by author styles. The control helpers hard-code no paint values; only the indicator painter fixes the shape details listed above.
 
 Sliders are left-to-right: minimum is at the left edge. CSS `direction` is not part of the supported CSS dialect; this is an explicit limitation, not an inferred text direction. Primary-pointer press/drag/release maps the computed content-box track to the min+n*step grid, clamps at both ends (a partial final step is not a stop) and keeps capture while dragging outside the slider. Keyboard steps use the same grid; NaN/Inf values normalize to the minimum.
+
+## Undo and redo
+
+`Input` and `Textarea` keep an undo history per editor. Ctrl+Z undoes; Ctrl+Shift+Z and Ctrl+Y redo (key repeat allowed). Without Ctrl, Z and Y type text.
+
+- Typing groups into words: a run of typed text is one step, and a step ends after a whitespace character. Runs of single-character Backspace or Delete are one step each.
+- Paste, cut, word deletes, selection replacement and an IME commit are single steps.
+- Moving the caret or the selection ends the current step.
+- Undo and redo restore the caret and selection, and report `Changed()`.
+- A new edit clears the redo steps. A model change from outside the editor clears the history.
+- `Password(true)` editors keep no history. Undo and redo do nothing while a preedit is shown.
+- The history holds at most 200 steps and 1 MiB of text; the oldest steps drop first.
+
+## Switch
+
+`Switch(label, *bool, ...)` toggles `*bool` on click, Enter or Space, like `Checkbox`, and matches `:checked` when on. It paints a `2em × 1em` track in its left padding (UA `padding-left: 2.5em`): outlined in `color` at 45% alpha when off, filled with `accent-color` when on. A `0.75em` thumb sits at the left when off (45% `color`) and at the right when on (white).
+
+## Progress
+
+`Progress(label, fraction, ...)` paints a rail across the content width in the bottom padding (UA `padding-bottom: 0.75em`), in `color` at 20% alpha, filled with `accent-color` up to `fraction`. The fraction is clamped to [0, 1], and NaN counts as 0. `ProgressIndeterminate(label, ...)` paints a 30% segment that sweeps across the rail every 1.5 s. It requests frames through `Renderer.Deadline` only while the bar is laid out; a `display: none` bar requests none. The label is painted as text.
+
+## Tabs
+
+`Tabs(...)` returns a tab-list row. `Tab(label, value, &selected, ...)` in it sets `selected` to `value` on click, Enter or Space, and reports `Changed()` only when the selection differs. The selected tab matches `:checked`.
+
+- Tab reaches one tab per list: the selected one, or the first enabled tab when none is selected.
+- On a focused tab, Left/Up and Right/Down select and focus the previous or next enabled tab, wrapping; Home and End jump to the first and last. Disabled tabs are skipped.
+
+`TabPanel(value, ...)` returns a container keyed by `value`, so each tab's subtree keeps its own control state (an Input in one panel keeps its editor when another panel is shown). A `Key` option replaces the value key.
+
+```go
+tabs := root.Tabs()
+tabs.Tab("General", "general", &m.tab)
+tabs.Tab("Advanced", "advanced", &m.tab)
+panel := root.TabPanel(m.tab)
+```
+
+## Number
+
+`Number(label, *float64, min, max, step, ...)` is an `input` with − and + steppers inside a `number` row. The options apply to the input. The value shows with as many decimals as `step` has (at most 6).
+
+- Typing edits a draft only; the model does not change.
+- The draft commits on Enter, when the field loses focus (Tab away or a click elsewhere), on a stepper press, and on Up/Down (±step) or PageUp/PageDown (±10 steps).
+- A committed value snaps to the min+n×step grid within [min, max]. Empty or invalid text, NaN and infinities revert to the current value.
+- `Changed()` is true only when the value changes.
+- Pressing a stepper keeps focus in the field; steppers are not Tab stops.
+- While the field is focused, an outside change of the model does not replace the draft; it shows once the field loses focus.
+- A nil value, an invalid range or `Disabled(true)` make the control inert, steppers included.
+
+## Alert
+
+`Alert(kind, title, message, dismissible, ...)` adds an inline banner with the kind class `info`, `success`, `warning` or `error` (before author classes). Its role is `alert` for warnings and errors and `status` otherwise. A bold `text.title` child appears when `title` is not empty, followed by the message. When `dismissible`, a `button.dismiss` "×" follows; `AlertEvent.Dismissed()` reports its click, Enter or Space. The application hides the alert. Restyle a kind with CSS such as `alert.error { background: #ffe0e0 }`.
 
 ## Pressable
 

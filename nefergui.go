@@ -28,10 +28,11 @@ type Frame = ui.Frame
 
 // Node is an ephemeral handle into the current frame. Do not retain it between
 // frames. Container methods (Box, Row, Column, Stack, Scroll, Header, Nav,
-// Main, Section, Aside, Footer, Element, Pressable) return child nodes; Rect,
-// Anchor and AnchorPoint position a node in a Stack or Layer; control methods
-// (Button, Checkbox, Radio, Slider, Select, Input, Textarea, Text, Heading,
-// Image, Icon, Separator, Spacer) declare controls; MenuButton and ContextMenu
+// Main, Section, Aside, Footer, Element, Pressable, Tabs, TabPanel) return
+// child nodes; Rect, Anchor and AnchorPoint position a node in a Stack or
+// Layer; control methods (Button, Checkbox, Radio, Switch, Slider, Number,
+// Select, Input, Textarea, Tab, Progress, ProgressIndeterminate, Alert, Text,
+// Heading, Image, Icon, Separator, Spacer) declare controls; MenuButton and ContextMenu
 // return a Menu while it is open. Interactive controls return event snapshots.
 // Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Node.
 type Node = ui.Node
@@ -75,6 +76,21 @@ const (
 // ChangeEvent is an immutable snapshot queried with Changed.
 // Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.ChangeEvent.
 type ChangeEvent = ui.ChangeEvent
+
+// AlertKind selects an Alert's kind class (info, success, warning, error) and
+// role. An unknown kind is AlertInfo.
+type AlertKind = ui.AlertKind
+
+const (
+	AlertInfo    = ui.AlertInfo
+	AlertSuccess = ui.AlertSuccess
+	AlertWarning = ui.AlertWarning
+	AlertError   = ui.AlertError
+)
+
+// AlertEvent is an immutable snapshot queried with Dismissed.
+// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.AlertEvent.
+type AlertEvent = ui.AlertEvent
 
 // Option families are sealed: ContainerOption, ButtonOption, EditOption,
 // ValueOption, HeadingOption, PressOption, MenuOption and ItemOption accept the common CSS options (Key, ID,

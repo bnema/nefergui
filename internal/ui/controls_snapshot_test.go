@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"bnema.dev/nefergui/internal/css"
 	"bnema.dev/nefergui/internal/edit"
@@ -73,6 +75,87 @@ func TestControlDisplaySnapshots(t *testing.T) {
 				switch state {
 				case "hover":
 					r.route(platformInput{Kind: "motion", X: 2, Y: 2})
+					r.Build(view)
+					if r.state.hover == nil {
+						t.Fatal("no hover")
+					}
+				case "focus-visible":
+					r.route(key("Tab"))
+					r.Build(view)
+					if !r.state.visible {
+						t.Fatal("no keyboard focus")
+					}
+				}
+				data, err := json.MarshalIndent(r.output.Display, "", "  ")
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertSnapshot(t, kind+"_"+state, data)
+			})
+		}
+	}
+	phase3 := map[string][]string{
+		"switch":   {"normal", "hover", "focus-visible", "disabled", "checked"},
+		"progress": {"normal", "indeterminate"},
+		"tab":      {"normal", "hover", "focus-visible", "disabled", "checked"},
+		"number":   {"normal", "hover", "focus-visible", "disabled"},
+		"alert":    {"normal", "hover", "focus-visible"},
+	}
+	for _, kind := range []string{"switch", "progress", "tab", "number", "alert"} {
+		for _, state := range phase3[kind] {
+			t.Run(kind+"/"+state, func(t *testing.T) {
+				r := newRuntime()
+				r.setTextEngine(text.NewEngine(catalog))
+				r.styles = css.Compile(css.UA(), css.Parse(`switch,progress,tab,input,stepper,alert {width:120px;font-size:16px} switch,tab,input,stepper {height:28px} stepper {width:28px} switch:hover,tab:hover,stepper:hover,alert > button:hover {background:#aaccee} switch:focus-visible,tab:focus-visible,input:focus-visible,alert > button:focus-visible {outline:2px solid red} switch:disabled,tab:disabled,input:disabled {opacity:0.5}`))
+				checked := state == "checked"
+				selected := ""
+				if checked {
+					selected = "a"
+				}
+				disabled := state == "disabled"
+				v := 2.5
+				view := func(f *Frame) {
+					root := f.Root()
+					switch kind {
+					case "switch":
+						root.Switch("abc", &checked, Disabled(disabled))
+					case "progress":
+						if state == "indeterminate" {
+							root.ProgressIndeterminate("abc")
+						} else {
+							root.Progress("abc", 0.5)
+						}
+					case "tab":
+						root.Tabs().Tab("abc", "a", &selected, Disabled(disabled))
+					case "number":
+						root.Number("abc", &v, 0, 10, 0.5, Disabled(disabled))
+					case "alert":
+						root.Alert(AlertError, "Title", "abc", true)
+					}
+				}
+				if state == "indeterminate" {
+					// The segment position depends on the frame clock.
+					synctest.Test(t, func(t *testing.T) {
+						time.Sleep(300 * time.Millisecond)
+						r.Build(view)
+						data, err := json.MarshalIndent(r.output.Display, "", "  ")
+						if err != nil {
+							t.Fatal(err)
+						}
+						assertSnapshot(t, kind+"_"+state, data)
+					})
+					return
+				}
+				r.Build(view)
+				switch state {
+				case "hover":
+					x, y := 2.0, 2.0
+					if kind == "alert" {
+						b := r.committed.children[0].children[2]
+						n := resultByID(r.output.Tree, idKey(b.identity))
+						x, y = n.Border.X+2, n.Border.Y+2
+					}
+					r.route(platformInput{Kind: "motion", X: x, Y: y})
 					r.Build(view)
 					if r.state.hover == nil {
 						t.Fatal("no hover")
