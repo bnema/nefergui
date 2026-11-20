@@ -148,7 +148,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	next := 1 - r.committedArena
 	arena := &r.arenas[next]
 	arena.reset()
-	r.frame = Frame{arena: arena, layers: arena.layers[:0], width: width, height: height, menus: r.menus[:0], generation: gen, now: time.Now(), active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
+	virtuals := r.frame.virtuals[:0] // reused across frames
+	clear(r.frame.virtuals)
+	r.frame = Frame{virtuals: virtuals, arena: arena, layers: arena.layers[:0], width: width, height: height, menus: r.menus[:0], generation: gen, now: time.Now(), active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
 	f := &r.frame
 	defer func() {
 		f.active = false
