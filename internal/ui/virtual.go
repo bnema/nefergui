@@ -377,40 +377,36 @@ func (box Node) indexRows(count int, rowHeight float64, sel *IndexSelection) Row
 		rev = sel.rev
 		sel.clamp(count)
 	}
-	for _, in := range box.element.events {
-		if in.Kind != "select" || in.Index < 0 || in.Index >= count {
-			continue
-		}
-		if in.Op == opActivate {
-			rows.activated, rows.hasActivated = in.Index, true
-		} else if sel != nil {
-			applyIndexSelect(sel, in.Op, in.Index)
-		}
-	}
 	f := box.frame
 	viewport := virtualViewport(box)
 	s := f.state.scroll[idKey(box.element.identity)].H
 	moved := false
-	for _, in := range box.element.events {
-		if in.Kind != "select-key" || sel == nil {
-			continue
-		}
-		lead, hasLead := sel.Lead()
-		page := max(1, int(viewport/rowHeight))
-		op, target, ok := selectIndexKey(count, lead, hasLead, sel.Multiple, in.Text, in.Shift, in.Ctrl, page)
-		if !ok {
-			continue
-		}
-		switch op {
-		case opActivate:
-			rows.activated, rows.hasActivated = target, true
-		case opAll:
-			sel.SelectAll(count)
-		default:
-			applyIndexSelect(sel, op, target)
-			if l, _ := sel.Lead(); l != lead || !hasLead {
-				if next := virtualScrollTo(count, rowHeight, viewport, s, l); next != s {
-					s, moved = next, true
+	for _, in := range box.element.events { // in arrival order
+		switch {
+		case in.Kind == "select" && in.Index >= 0 && in.Index < count:
+			if in.Op == opActivate {
+				rows.activated, rows.hasActivated = in.Index, true
+			} else if sel != nil {
+				applyIndexSelect(sel, in.Op, in.Index)
+			}
+		case in.Kind == "select-key" && sel != nil:
+			lead, hasLead := sel.Lead()
+			page := max(1, int(viewport/rowHeight))
+			op, target, ok := selectIndexKey(count, lead, hasLead, sel.Multiple, in.Text, in.Shift, in.Ctrl, page)
+			if !ok {
+				continue
+			}
+			switch op {
+			case opActivate:
+				rows.activated, rows.hasActivated = target, true
+			case opAll:
+				sel.SelectAll(count)
+			default:
+				applyIndexSelect(sel, op, target)
+				if l, _ := sel.Lead(); l != lead || !hasLead {
+					if next := virtualScrollTo(count, rowHeight, viewport, s, l); next != s {
+						s, moved = next, true
+					}
 				}
 			}
 		}

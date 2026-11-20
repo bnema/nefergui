@@ -77,7 +77,8 @@ func (n Node) List(sel *Selection, options ...ContainerOption) (Node, ListEvent)
 }
 
 // selectEvents applies the "select" and "select-key" events of a value
-// selection container (List, Tree) to sel.
+// selection container (List, Tree) to sel, in arrival order. A tree also
+// takes Left and Right here.
 func (box Node) selectEvents(sel *Selection) ListEvent {
 	var ev ListEvent
 	var rev uint64
@@ -93,42 +94,41 @@ func (box Node) selectEvents(sel *Selection) ListEvent {
 		}
 	}
 	for _, in := range box.element.events {
-		if in.Kind != "select" {
-			continue
-		}
-		if in.Op == opActivate {
+		switch {
+		case in.Kind == "select" && in.Op == opActivate:
 			ev.activated, ev.hasActivated = in.Text, true
-			continue
-		}
-		if sel != nil {
+		case in.Kind == "select" && sel != nil:
 			applySelect(sel, in, order)
-		}
-	}
-	for _, in := range box.element.events {
-		if in.Kind != "select-key" || sel == nil {
-			continue
-		}
-		lead, hasLead := sel.Lead()
-		op, target, ok := selectKey(order, lead, hasLead, sel.Multiple, in.Text, in.Shift, in.Ctrl, in.Index)
-		if !ok {
-			continue
-		}
-		switch op {
-		case opActivate:
-			ev.activated, ev.hasActivated = target, true
-		case opAll:
-			lead, hasLead := sel.lead, sel.hasLead
-			sel.selectRange(order, 0, len(order)-1)
-			sel.lead, sel.hasLead = lead, hasLead
-		default:
-			applySelect(sel, inputEvent{Op: op, Text: target}, order)
-			if l, _ := sel.Lead(); l != lead || !hasLead {
-				box.frame.reveals = append(box.frame.reveals, reveal{box.element, l})
-			}
+		case in.Kind == "select-key" && sel != nil && box.element.typ == "tree" && (in.Text == "left" || in.Text == "right"):
+			box.treeArrow(sel, in.Text == "right")
+		case in.Kind == "select-key" && sel != nil:
+			box.selectKeyEvent(sel, in, order, &ev)
 		}
 	}
 	ev.changed = sel != nil && sel.rev != rev
 	return ev
+}
+
+// selectKeyEvent applies one "select-key" event of a value container.
+func (box Node) selectKeyEvent(sel *Selection, in inputEvent, order []string, ev *ListEvent) {
+	lead, hasLead := sel.Lead()
+	op, target, ok := selectKey(order, lead, hasLead, sel.Multiple, in.Text, in.Shift, in.Ctrl, in.Index)
+	if !ok {
+		return
+	}
+	switch op {
+	case opActivate:
+		ev.activated, ev.hasActivated = target, true
+	case opAll:
+		lead, hasLead := sel.lead, sel.hasLead
+		sel.selectRange(order, 0, len(order)-1)
+		sel.lead, sel.hasLead = lead, hasLead
+	default:
+		applySelect(sel, inputEvent{Op: op, Text: target}, order)
+		if l, _ := sel.Lead(); l != lead || !hasLead {
+			box.frame.reveals = append(box.frame.reveals, reveal{box.element, l})
+		}
+	}
 }
 
 // applySelect applies a select operation; order is the container's
@@ -271,17 +271,6 @@ func selectKey(order []string, lead string, hasLead, multiple bool, name string,
 	idx := -1
 	if hasLead {
 		idx = slices.Index(order, lead)
-	}
-	if idx < 0 && hasLead {
-		switch name {
-		case "space":
-			if ctrl && multiple {
-				return opToggle, lead, true
-			}
-			return opSet, lead, true
-		case "return", "kp_enter":
-			return opActivate, lead, true
-		}
 	}
 	op, i, ok := selectIndexKey(len(order), idx, idx >= 0, multiple, name, shift, ctrl, page)
 	if !ok {

@@ -196,6 +196,38 @@ func TestTreeDisabledBranchDoesNotToggle(t *testing.T) {
 	}
 }
 
+func TestTreeHiddenLeadIsNoLead(t *testing.T) {
+	sel := &Selection{}
+	h := newTree(sel)
+	sel.Set("c1")
+	h.open["c"] = false // collapsing c hides the lead
+	h.build()
+	h.focus()
+	h.key("return", false, false)
+	h.key("space", false, false)
+	if len(h.activated) != 0 || !slices.Equal(h.selected(), []string{"c1"}) {
+		t.Fatalf("hidden lead used: activated %v selected %v", h.activated, h.selected())
+	}
+	h.key("down", false, false)
+	if lead, _ := sel.Lead(); lead != "a" {
+		t.Fatalf("down from a hidden lead went to %q", lead)
+	}
+}
+
+func TestTreeBatchedKeysInOrder(t *testing.T) {
+	sel := &Selection{}
+	h := newTree(sel)
+	sel.Set("b")
+	h.focus()
+	for _, name := range []string{"right", "down"} {
+		h.r.route(platformInput{Kind: "key", Key: keyEvent{Name: name, Pressed: true}})
+	}
+	h.build()
+	if lead, _ := sel.Lead(); lead != "c" {
+		t.Fatalf("right then down in one build: lead %q, want c", lead)
+	}
+}
+
 func TestTreeClickGestures(t *testing.T) {
 	h := newTree(&Selection{Multiple: true})
 	h.click("a", false, false)

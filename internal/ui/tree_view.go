@@ -35,20 +35,14 @@ func (n Node) Tree(sel *Selection, options ...ContainerOption) (Node, TreeEvent)
 		return box, TreeEvent{}
 	}
 	box.element.listSel = sel
-	ev := TreeEvent{box.selectEvents(sel)}
-	for _, in := range box.element.events {
-		if in.Kind == "select-key" && (in.Text == "left" || in.Text == "right") && sel != nil {
-			box.treeArrow(sel, in.Text == "right", &ev)
-		}
-	}
-	return box, ev
+	return box, TreeEvent{box.selectEvents(sel)}
 }
 
 // treeArrow applies Right or Left to the lead row of the committed tree:
 // Right expands a collapsed branch or moves to its first child, Left
 // collapses an expanded branch or moves to the parent row. Shift and Ctrl do
 // the same.
-func (box Node) treeArrow(sel *Selection, right bool, ev *TreeEvent) {
+func (box Node) treeArrow(sel *Selection, right bool) {
 	lead, ok := sel.Lead()
 	prev := box.element.prev
 	if !ok || prev == nil {
@@ -88,9 +82,7 @@ func (box Node) treeArrow(sel *Selection, right bool, ev *TreeEvent) {
 	if target == nil || target.disabled {
 		return
 	}
-	rev := sel.rev
 	sel.Set(target.value)
-	ev.changed = ev.changed || sel.rev != rev
 	box.frame.reveals = append(box.frame.reveals, reveal{box.element, target.value})
 }
 
