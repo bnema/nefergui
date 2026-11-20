@@ -1525,7 +1525,16 @@ func Physical(r Rect, scale float64) (x, y, w, h int) {
 	scale = math.Min(scale, 1024)
 	x = int(math.Round(coord(r.X) * scale))
 	y = int(math.Round(coord(r.Y) * scale))
-	w = int(math.Round(coord(r.X+safe(r.W))*scale)) - x
-	h = int(math.Round(coord(r.Y+safe(r.H))*scale)) - y
+	// Only NaN and negative sizes are dropped: an unbounded clip axis spans
+	// [-limit, +limit], so clamping its size to limit would end it at 0.
+	w = int(math.Round(coord(r.X+extent(r.W))*scale)) - x
+	h = int(math.Round(coord(r.Y+extent(r.H))*scale)) - y
 	return
+}
+
+func extent(v float64) float64 {
+	if math.IsNaN(v) || v < 0 {
+		return 0
+	}
+	return v
 }

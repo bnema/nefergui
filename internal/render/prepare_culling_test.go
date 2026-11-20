@@ -45,3 +45,25 @@ func TestPrepareGrowsBeyondReservationForVisibleQuads(t *testing.T) {
 		t.Fatalf("visible quads: got %d want %d, error %v", len(f.Quads), len(cmds), err)
 	}
 }
+
+// A single-axis scroll container clips the other axis to [-limit, +limit];
+// its text must still produce glyph quads.
+func TestPrepareTextInUnboundedAxisClip(t *testing.T) {
+	p, err := NewPreparer(256, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const limit = 1 << 24
+	cmds := []layout.Command{
+		{Op: "clip-push", Rect: layout.Rect{X: -limit, Y: 0, W: 2 * limit, H: 50}},
+		glyphCommand(t, "a"),
+		{Op: "clip-pop"},
+	}
+	f, err := p.Prepare(cmds, 1, 100, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Quads) == 0 {
+		t.Fatal("text inside an unbounded-axis clip produced no quads")
+	}
+}

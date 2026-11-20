@@ -154,6 +154,15 @@ func TestScale(t *testing.T) {
 		}
 	}
 }
+func TestPhysicalUnboundedClipAxis(t *testing.T) {
+	x, y, w, h := Physical(Rect{X: -limit, Y: 5, W: 2 * limit, H: 10}, 2)
+	if x != -2*limit || x+w != 2*limit || y != 10 || h != 20 {
+		t.Fatalf("unbounded axis: x=%d w=%d y=%d h=%d", x, w, y, h)
+	}
+	if _, _, w, h := Physical(Rect{W: math.NaN(), H: -3}, 1); w != 0 || h != 0 {
+		t.Fatalf("invalid sizes: w=%d h=%d", w, h)
+	}
+}
 func TestCSSMalformed(t *testing.T) {
 	sheet := css.Parse(`box {width: nope; padding: 5px; border: bad} image {height: 10px}`)
 	if len(sheet.Diagnostics) == 0 {
