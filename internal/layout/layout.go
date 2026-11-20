@@ -242,6 +242,9 @@ type Arena struct {
 	intrinsic map[intrinsicKey]intrinsicMemo
 }
 
+// intrinsicMemoOff disables memo hits; tests compare against it.
+var intrinsicMemoOff bool
+
 type intrinsicKey struct {
 	n *Node
 	w float64
@@ -451,10 +454,7 @@ func newContext(options Options) context {
 	arena.children.reset(arena.children.need)
 	arena.flexItems.reset(arena.flexItems.need)
 	arena.flexEnds.reset(arena.flexEnds.need)
-	if arena.intrinsic == nil {
-		arena.intrinsic = make(map[intrinsicKey]intrinsicMemo)
-	}
-	clear(arena.intrinsic)
+	clear(arena.intrinsic) // created on first store
 	return context{options: options, arena: arena}
 }
 
@@ -573,12 +573,15 @@ func (c context) intrinsicDepth(n *Node, w float64, depth int) (Size, []text.Lin
 	// Nested flex containers measure the same subtree at each level: reuse a
 	// result measured at no smaller depth, so the depth limit still holds.
 	key := intrinsicKey{n, w}
-	if m, ok := c.arena.intrinsic[key]; ok && depth <= m.depth {
+	if m, ok := c.arena.intrinsic[key]; ok && depth <= m.depth && !intrinsicMemoOff {
 		return m.size, nil, nil
 	}
 	size, err := c.measureChildren(n, st, w, depth)
 	if err != nil {
 		return Size{}, nil, err
+	}
+	if c.arena.intrinsic == nil {
+		c.arena.intrinsic = make(map[intrinsicKey]intrinsicMemo)
 	}
 	c.arena.intrinsic[key] = intrinsicMemo{size, depth}
 	return size, nil, nil
