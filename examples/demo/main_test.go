@@ -95,7 +95,7 @@ func TestModKeysFollowModifierKeys(t *testing.T) {
 }
 
 func TestSidebarOpensTheOneSelectedItem(t *testing.T) {
-	m := Model{Page: "home", Files: nefergui.Selection{Multiple: true}}
+	m := Model{Page: "data", Files: nefergui.Selection{Multiple: true}}
 	m.Files.Set("home")
 	m.Files.Toggle("settings")
 	m.Files.Toggle("settings") // the lead is now settings, but only home is selected

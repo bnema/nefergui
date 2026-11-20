@@ -427,13 +427,29 @@ func TestTinyChevronKeepsEarlierChevrons(t *testing.T) {
 	r.Build(view)
 	r.Redraw()
 	r.Build(view)
-	painted := map[string]bool{}
-	for _, c := range r.output.Display {
-		if c.Op == "rect" && strings.Contains(c.ID, "treetoggle") {
-			painted[c.ID[:strings.Index(c.ID, "/p0:7")]] = true
+	toggles := map[string]string{} // toggle id -> branch value
+	var walk func(e *element)
+	walk = func(e *element) {
+		if e.typ == "treetoggle" {
+			toggles[idKey(e.identity)] = e.parent.value
+		}
+		for _, c := range e.children {
+			walk(c)
 		}
 	}
-	if !painted["root/p0:4:tree/k1:a"] || !painted["root/p0:4:tree/k1:b"] || painted["root/p0:4:tree/k1:c"] {
+	walk(r.committed)
+	if len(toggles) != 3 {
+		t.Fatalf("toggles %v", toggles)
+	}
+	painted := map[string]bool{}
+	for _, c := range r.output.Display {
+		for id, v := range toggles {
+			if c.Op == "rect" && (c.ID == id || strings.HasPrefix(c.ID, id+"/")) {
+				painted[v] = true
+			}
+		}
+	}
+	if !painted["a"] || !painted["b"] || painted["c"] {
 		t.Fatalf("painted chevrons %v", painted)
 	}
 }
