@@ -24,14 +24,14 @@ func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 			id := idKey(e.identity)
 			if n := resultByID(out.Tree, id); n != nil {
 				var buf [16]layout.Command // a 16px toggle needs 5 strips; stays on the stack
-				insertOwnCommands(out, id, chevronCommands(buf[:0], e, n, e.computed.Style))
+				insertOwnCommands(out, e, id, chevronCommands(buf[:0], e, n, e.computed.Style))
 			}
 		}
 		if e.typ == "sortindicator" && e.sortDir != 0 && e.computed != nil {
 			id := idKey(e.identity)
 			if n := resultByID(out.Tree, id); n != nil {
 				var buf [16]layout.Command // a 1em indicator needs a few strips; stays on the stack
-				insertOwnCommands(out, id, sortCommands(buf[:0], e, n, e.computed.Style))
+				insertOwnCommands(out, e, id, sortCommands(buf[:0], e, n, e.computed.Style))
 			}
 		}
 		if (e.typ == "checkbox" || e.typ == "radio" || e.typ == "slider" || e.typ == "switch" || e.typ == "progress") && e.computed != nil {
@@ -39,14 +39,14 @@ func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 			if n := resultByID(out.Tree, id); n != nil {
 				if e.typ == "progress" {
 					commands := progressCommands(e, n, e.computed.Style, r.frame.now)
-					insertOwnCommands(out, id, commands)
+					insertOwnCommands(out, e, id, commands)
 					if e.indeterminate && len(commands) > 0 {
 						// Animate only while painted: display:none has no result,
 						// and no bottom padding paints no rail.
 						r.frame.wakeAt(r.frame.now.Add(progressFrame))
 					}
 				} else {
-					insertOwnCommands(out, id, indicatorCommands(e, n, e.computed.Style))
+					insertOwnCommands(out, e, id, indicatorCommands(e, n, e.computed.Style))
 				}
 			}
 		}
@@ -215,7 +215,7 @@ func sliderCommands(e *element, n *layout.Result, base layout.Command, size floa
 // insertOwnCommands places padding paint after the element's box paint and
 // before its content: at its clip-push when it clips (the clip is the content
 // box, which would hide the padding), otherwise after its last command.
-func insertOwnCommands(out *layout.Output, id string, commands []layout.Command) {
+func insertOwnCommands(out *layout.Output, e *element, id string, commands []layout.Command) {
 	at := -1
 	for i := range out.Display {
 		if out.Display[i].ID != id {
@@ -227,7 +227,60 @@ func insertOwnCommands(out *layout.Output, id string, commands []layout.Command)
 		}
 		at = i + 1
 	}
+	if at < 0 && len(commands) > 0 {
+		at = paintSlot(out.Display, e)
+	}
 	insertAt(out, at, commands)
+}
+
+// paintSlot returns where commands of e go when e has no command of its own:
+// before the first command of an element later in tree order (a later
+// sibling subtree of e or of an ancestor) or an ancestor's clip-pop, so they
+// stay inside the ancestors' clips. It returns len(display) when there is
+// none.
+func paintSlot(display []layout.Command, e *element) int {
+	for i := range display {
+		id := display[i].ID
+		for a := e; a.parent != nil; a = a.parent {
+			p := a.parent
+			pid := idKey(p.identity)
+			if id == pid {
+				if display[i].Op == "clip-pop" {
+					return i
+				}
+				break // the ancestor's own paint comes first
+			}
+			if !underPath(id, pid) {
+				continue
+			}
+			if laterSibling(id, p, a) {
+				return i
+			}
+			break
+		}
+	}
+	return len(display)
+}
+
+// laterSibling reports whether id belongs to the subtree of a child of p
+// after a.
+func laterSibling(id string, p, a *element) bool {
+	after := false
+	for _, c := range p.children {
+		if c == a {
+			after = true
+			continue
+		}
+		if cid := idKey(c.identity); id == cid || underPath(id, cid) {
+			return after
+		}
+	}
+	return false
+}
+
+// underPath reports whether id is a strict descendant path of parent.
+func underPath(id, parent string) bool {
+	return len(id) > len(parent) && id[len(parent)] == '/' && id[:len(parent)] == parent
 }
 
 // insertClippedCommands places content decorations inside the element's clip,

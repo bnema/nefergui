@@ -178,3 +178,78 @@ func TestIndicatorEdgeCases(t *testing.T) {
 		}
 	}
 }
+
+// TestIndicatorsWithoutOwnCommand checks through a real Build that a tree
+// chevron and a sort triangle, which paint no background of their own, land
+// in the display list inside their ancestors' clips.
+func TestIndicatorsWithoutOwnCommand(t *testing.T) {
+	r := newRuntime()
+	view := func(f *Frame) {
+		root := f.Root()
+		tree, _ := root.Tree(nil)
+		tree.TreeBranch("a", "a", false)
+		columns := []TableColumn{{Title: "Name", Width: 100, Sortable: true}, {Title: "Size"}}
+		tb := root.Table(columns, &TableSort{Column: 0}, 1, 20, nil, Inline("height:100px"))
+		tb.Row(0).Cell()
+	}
+	r.Build(view)
+	r.Build(view)
+	var toggle, indicator *element
+	var find func(e *element)
+	find = func(e *element) {
+		switch e.typ {
+		case "treetoggle":
+			toggle = e
+		case "sortindicator":
+			if e.sortDir != 0 {
+				indicator = e
+			}
+		}
+		for _, c := range e.children {
+			find(c)
+		}
+	}
+	find(r.committed)
+	if toggle == nil || indicator == nil {
+		t.Fatal("missing toggle or indicator")
+	}
+	first := func(id string) int {
+		for i, c := range r.output.Display {
+			if c.ID == id && c.Op == "rect" {
+				return i
+			}
+		}
+		return -1
+	}
+	if first(idKey(toggle.identity)) < 0 {
+		t.Fatal("no chevron painted")
+	}
+	at := first(idKey(indicator.identity))
+	if at < 0 {
+		t.Fatal("no sort triangle painted")
+	}
+	// The triangle sits inside the table and header clips.
+	for _, clipper := range []*element{indicator.parent, indicator.parent.parent.parent} {
+		push, pop := -1, -1
+		for i, c := range r.output.Display {
+			if c.ID == idKey(clipper.identity) {
+				switch c.Op {
+				case "clip-push":
+					push = i
+				case "clip-pop":
+					pop = i
+				}
+			}
+		}
+		if push < 0 || !(push < at && at < pop) {
+			t.Fatalf("%s clip [%d,%d], triangle at %d", clipper.typ, push, pop, at)
+		}
+	}
+	// It comes before the table body, a later subtree.
+	body := idKey(indicator.parent.parent.parent.children[1].identity)
+	for i, c := range r.output.Display {
+		if (c.ID == body || underPath(c.ID, body)) && i < at {
+			t.Fatalf("body command %d before the triangle at %d", i, at)
+		}
+	}
+}
