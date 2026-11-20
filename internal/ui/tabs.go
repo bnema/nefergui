@@ -21,7 +21,7 @@ func (n Node) Tab(label, value string, selected *string, options ...ButtonOption
 // TabPanel is keyed by value, so each tab's subtree keeps its own state.
 // An author Key option overrides the value key.
 func (n Node) TabPanel(value string, options ...ContainerOption) Node {
-	return childKeyed(n, "tabpanel", "tabpanel", value, true, options)
+	return childPreset(n, "tabpanel", "tabpanel", value, true, "", options)
 }
 
 // enabledTabs calls visit for each enabled sibling tab of e in order until

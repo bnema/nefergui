@@ -27,6 +27,14 @@ tab:disabled { opacity: 0.5; cursor: not-allowed; }
 number { display: flex; flex-direction: row; align-items: center; gap: 4px; }
 stepper { padding: 2px 8px; border: 1px solid #b0b0b0; border-radius: 4px; background: #ffffff; text-align: center; cursor: pointer; }
 stepper:disabled { opacity: 0.5; cursor: not-allowed; }
+alert { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; padding: 8px 12px; border-radius: 6px; border-left: 4px solid; }
+alert.info { background: #e8f1fc; border-left-color: #3584e4; }
+alert.success { background: #e6f6ea; border-left-color: #2ec27e; }
+alert.warning { background: #fdf3dc; border-left-color: #e5a50a; }
+alert.error { background: #fbe7e7; border-left-color: #e01b24; }
+alert > text { flex-grow: 1; }
+alert > text.title { flex-grow: 0; font-weight: bold; }
+alert > button.dismiss { background: transparent; border: none; padding: 0 4px; }
 pressable { display: block; cursor: pointer; }
 pressable:disabled { cursor: not-allowed; }
 layer { display: block; }
