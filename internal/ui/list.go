@@ -42,6 +42,9 @@ func selectContainer(e *element) *element {
 	if e.typ == "listitem" && e.parent.typ == "list" {
 		return e.parent
 	}
+	if p := e.parent; e.typ == "vlrow" && p.typ == "vlcontent" && p.parent != nil && p.parent.typ == "virtuallist" {
+		return p.parent
+	}
 	return nil
 }
 

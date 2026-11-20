@@ -122,6 +122,12 @@ type IndexSelection struct {
 	ranges             []indexRange
 	anchor, lead       int
 	hasAnchor, hasLead bool
+	rev                uint64 // bumped when the set changes
+}
+
+// only reports whether the selection is exactly [lo, hi).
+func (s *IndexSelection) only(lo, hi int) bool {
+	return len(s.ranges) == 1 && s.ranges[0] == indexRange{lo, hi}
 }
 
 type indexRange struct{ lo, hi int }
@@ -165,7 +171,10 @@ func (s *IndexSelection) Set(i int) {
 	if i < 0 {
 		return
 	}
-	s.ranges = append(s.ranges[:0], indexRange{i, i + 1})
+	if !s.only(i, i+1) {
+		s.ranges = append(s.ranges[:0], indexRange{i, i + 1})
+		s.rev++
+	}
 	s.anchor, s.lead, s.hasAnchor, s.hasLead = i, i, true, true
 }
 
@@ -209,6 +218,7 @@ func (s *IndexSelection) Toggle(i int) {
 			s.ranges = slices.Insert(s.ranges, k, indexRange{i, i + 1})
 		}
 	}
+	s.rev++
 	s.anchor, s.lead, s.hasAnchor, s.hasLead = i, i, true, true
 }
 
@@ -218,16 +228,22 @@ func (s *IndexSelection) SelectAll(count int) {
 	if !s.Multiple {
 		return
 	}
-	if count <= 0 {
+	switch {
+	case count <= 0 && len(s.ranges) > 0:
 		s.ranges = s.ranges[:0]
-	} else {
+		s.rev++
+	case count > 0 && !s.only(0, count):
 		s.ranges = append(s.ranges[:0], indexRange{0, count})
+		s.rev++
 	}
 	s.clamp(count)
 }
 
 // Clear empties the selection and forgets the anchor and the lead.
 func (s *IndexSelection) Clear() {
+	if len(s.ranges) > 0 {
+		s.rev++
+	}
 	s.ranges = s.ranges[:0]
 	s.anchor, s.lead, s.hasAnchor, s.hasLead = 0, 0, false, false
 }
@@ -243,7 +259,10 @@ func (s *IndexSelection) selectRange(a, b int) {
 		s.Set(b)
 		return
 	}
-	s.ranges = append(s.ranges[:0], indexRange{min(a, b), max(a, b) + 1})
+	if lo, hi := min(a, b), max(a, b)+1; !s.only(lo, hi) {
+		s.ranges = append(s.ranges[:0], indexRange{lo, hi})
+		s.rev++
+	}
 	if !s.hasAnchor {
 		s.anchor, s.hasAnchor = a, true
 	}
@@ -262,11 +281,18 @@ func (s *IndexSelection) clamp(count int) {
 	count = max(count, 0)
 	k := s.find(count - 1) // first range with hi > count-1, i.e. hi >= count
 	if k < len(s.ranges) {
+		n := len(s.ranges)
 		if s.ranges[k].lo < count {
-			s.ranges[k].hi = count
+			if s.ranges[k].hi != count {
+				s.ranges[k].hi = count
+				s.rev++
+			}
 			k++
 		}
-		s.ranges = s.ranges[:k]
+		if k < n {
+			s.ranges = s.ranges[:k]
+			s.rev++
+		}
 	}
 	if s.anchor >= count {
 		s.anchor, s.hasAnchor = 0, false

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 )
@@ -15,6 +16,8 @@ type virtualHarness struct {
 	last       int
 	built      int
 	listHeight string
+	changed    int
+	activated  []int
 }
 
 func newVirtual(count int, rh float64) *virtualHarness {
@@ -31,6 +34,12 @@ func (h *virtualHarness) view(f *Frame) {
 	for i := rows.First(); i < rows.Last(); i++ {
 		rows.Row(i).Text("row")
 		h.built++
+	}
+	if rows.Changed() {
+		h.changed++
+	}
+	if i, ok := rows.Activated(); ok {
+		h.activated = append(h.activated, i)
 	}
 }
 
@@ -219,5 +228,200 @@ func TestVirtualReachesLastRow(t *testing.T) {
 	list := resultByID(h.r.output.Tree, idKey(h.list().identity))
 	if math.Abs(last.Border.Y+last.Border.H-(list.Content.Y+list.Content.H)) > 1e-3 {
 		t.Fatalf("last row bottom %g, viewport bottom %g", last.Border.Y+last.Border.H, list.Content.Y+list.Content.H)
+	}
+}
+
+func (h *virtualHarness) row(i int) *element {
+	for _, c := range h.list().children[0].children {
+		if c.typ == "vlrow" && c.index == i {
+			return c
+		}
+	}
+	return nil
+}
+
+func (h *virtualHarness) click(i int, shift, ctrl bool) {
+	b := resultByID(h.r.output.Tree, idKey(h.row(i).identity)).Border
+	x, y := b.X+b.W/2, b.Y+b.H/2
+	h.r.route(platformInput{Kind: "motion", X: x, Y: y})
+	h.r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary, Shift: shift, Ctrl: ctrl})
+	h.r.route(platformInput{Kind: "release", X: x, Y: y, Button: pointerPrimary})
+	h.build()
+}
+
+func (h *virtualHarness) key(name string, shift, ctrl bool) {
+	h.r.route(platformInput{Kind: "key", Key: keyEvent{Name: name, Pressed: true, Shift: shift, Ctrl: ctrl}, Shift: shift, Ctrl: ctrl})
+	h.r.Build(h.view) // one frame: the lead must show without a follow-up
+}
+
+func (h *virtualHarness) ranges() [][2]int {
+	var out [][2]int
+	for lo, hi := range h.sel.Ranges() {
+		out = append(out, [2]int{lo, hi})
+	}
+	return out
+}
+
+// rowVisible reports whether row i is laid out fully inside the list viewport.
+func (h *virtualHarness) rowVisible(i int) bool {
+	e := h.row(i)
+	if e == nil {
+		return false
+	}
+	r := resultByID(h.r.output.Tree, idKey(e.identity))
+	v := resultByID(h.r.output.Tree, idKey(h.list().identity)).Content
+	return r != nil && r.Border.Y >= v.Y-1e-3 && r.Border.Y+r.Border.H <= v.Y+v.H+1e-3
+}
+
+func TestVirtualClickGestures(t *testing.T) {
+	h := newVirtual(1000, 20)
+	h.sel = &IndexSelection{Multiple: true}
+	h.build()
+	h.click(1, false, false)
+	h.click(4, true, false)
+	h.click(7, false, true)
+	if got := h.ranges(); !slices.Equal(got, [][2]int{{1, 5}, {7, 8}}) || h.changed != 3 {
+		t.Fatalf("ranges %v changed %d", got, h.changed)
+	}
+	if f := h.r.state.focus; !f.same(h.list().identity) {
+		t.Fatalf("focus %v, want the list", f)
+	}
+	h.click(7, false, true)
+	if got := h.ranges(); !slices.Equal(got, [][2]int{{1, 5}}) {
+		t.Fatalf("ctrl untoggle %v", got)
+	}
+	h.activated = nil // the two Ctrl presses on row 7 were a double click
+	h.click(2, false, false)
+	h.click(2, false, false) // second press within the double click window
+	if !slices.Equal(h.activated, []int{2}) {
+		t.Fatalf("activated %v", h.activated)
+	}
+	single := &IndexSelection{}
+	h.sel = single
+	h.build()
+	h.click(3, true, false)
+	h.click(5, false, true)
+	if got := h.ranges(); !slices.Equal(got, [][2]int{{5, 6}}) {
+		t.Fatalf("single mode %v", got)
+	}
+}
+
+func TestVirtualKeyGestures(t *testing.T) {
+	type key struct {
+		name        string
+		shift, ctrl bool
+	}
+	k := func(name string) key { return key{name: name} }
+	for _, tc := range []struct {
+		name     string
+		multiple bool
+		keys     []key
+		want     [][2]int
+		lead     int
+	}{
+		{"down without lead", false, []key{k("down")}, [][2]int{{0, 1}}, 0},
+		{"up without lead", false, []key{k("up")}, [][2]int{{99, 100}}, 99},
+		{"down moves", false, []key{k("down"), k("down")}, [][2]int{{1, 2}}, 1},
+		{"end then down clamps", false, []key{k("end"), k("down")}, [][2]int{{99, 100}}, 99},
+		{"page down", false, []key{k("home"), k("page_down")}, [][2]int{{10, 11}}, 10},
+		{"page up", false, []key{k("end"), k("page_up")}, [][2]int{{89, 90}}, 89},
+		{"single shift is set", false, []key{k("home"), {"down", true, false}}, [][2]int{{1, 2}}, 1},
+		{"single ctrl+a ignored", false, []key{k("home"), {"a", false, true}}, [][2]int{{0, 1}}, 0},
+		{"shift range", true, []key{k("down"), {"down", true, false}, {"down", true, false}}, [][2]int{{0, 3}}, 2},
+		{"ctrl moves lead", true, []key{k("down"), {"down", false, true}, {"down", false, true}}, [][2]int{{0, 1}}, 2},
+		{"space sets lead", true, []key{k("down"), {"down", false, true}, k("space")}, [][2]int{{1, 2}}, 1},
+		{"ctrl+space toggles", true, []key{k("down"), {"down", false, true}, {"space", false, true}}, [][2]int{{0, 2}}, 1},
+		{"ctrl+a", true, []key{k("down"), k("down"), {"a", false, true}}, [][2]int{{0, 100}}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newVirtual(100, 20)
+			h.sel = &IndexSelection{Multiple: tc.multiple}
+			h.build()
+			h.r.mu.Lock()
+			h.r.setFocus(h.list(), true)
+			h.r.mu.Unlock()
+			h.build()
+			for _, key := range tc.keys {
+				h.key(key.name, key.shift, key.ctrl)
+			}
+			lead, _ := h.sel.Lead()
+			if got := h.ranges(); !slices.Equal(got, tc.want) || lead != tc.lead {
+				t.Fatalf("ranges %v lead %d, want %v %d", got, lead, tc.want, tc.lead)
+			}
+		})
+	}
+}
+
+func TestVirtualEnterActivates(t *testing.T) {
+	h := newVirtual(100, 20)
+	h.sel = &IndexSelection{}
+	h.build()
+	h.r.mu.Lock()
+	h.r.setFocus(h.list(), true)
+	h.r.mu.Unlock()
+	h.key("return", false, false) // no lead: nothing
+	h.key("down", false, false)
+	h.key("down", false, false)
+	h.key("return", false, false)
+	if !slices.Equal(h.activated, []int{1}) {
+		t.Fatalf("activated %v", h.activated)
+	}
+}
+
+func TestVirtualKeyRevealsLead(t *testing.T) {
+	h := newVirtual(1_000_000, 20) // capped content
+	h.sel = &IndexSelection{}
+	h.build()
+	h.r.mu.Lock()
+	h.r.setFocus(h.list(), true)
+	h.r.mu.Unlock()
+	h.build()
+	for range 10 { // leads 0..9: rows 0..9 fill the 200px viewport
+		h.key("down", false, false)
+	}
+	scroll := h.r.state.scroll[idKey(h.list().identity)].H
+	h.key("down", false, false) // row 10 is below the bottom edge
+	if lead, _ := h.sel.Lead(); lead != 10 || !h.rowVisible(10) || h.r.state.scroll[idKey(h.list().identity)].H <= scroll {
+		t.Fatalf("lead %d visible %v", lead, h.rowVisible(10))
+	}
+	h.key("end", false, false)
+	if lead, _ := h.sel.Lead(); lead != 999_999 || !h.rowVisible(999_999) {
+		t.Fatalf("end lead %d visible %v range [%d,%d)", lead, h.rowVisible(999_999), h.first, h.last)
+	}
+	h.key("home", false, false)
+	if !h.rowVisible(0) {
+		t.Fatalf("home row 0 hidden, range [%d,%d)", h.first, h.last)
+	}
+}
+
+func TestVirtualCountShrinkClamps(t *testing.T) {
+	h := newVirtual(100, 20)
+	h.sel = &IndexSelection{Multiple: true}
+	h.sel.selectRange(40, 90)
+	h.build()
+	h.changed = 0
+	h.count = 50
+	h.build()
+	lead, hasLead := h.sel.Lead()
+	if got := h.ranges(); !slices.Equal(got, [][2]int{{40, 50}}) || hasLead || h.changed != 1 {
+		t.Fatalf("ranges %v lead %d %v changed %d", got, lead, hasLead, h.changed)
+	}
+	h.build()
+	if h.changed != 1 {
+		t.Fatalf("steady changed %d", h.changed)
+	}
+}
+
+func TestVirtualOneTabStop(t *testing.T) {
+	h := newVirtual(100, 20)
+	h.r.route(platformInput{Kind: "key", Key: keyEvent{Name: "Tab", Pressed: true}})
+	h.build()
+	if !h.r.state.focus.same(h.list().identity) {
+		t.Fatalf("tab focus %v", h.r.state.focus)
+	}
+	h.r.route(platformInput{Kind: "key", Key: keyEvent{Name: "Tab", Pressed: true}})
+	h.build()
+	if f := h.r.state.focus; f != nil && !f.same(h.list().identity) {
+		t.Fatalf("second tab reached %v", f)
 	}
 }

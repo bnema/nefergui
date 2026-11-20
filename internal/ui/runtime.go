@@ -179,6 +179,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	r.layoutErr = nil
 	if f.root != nil {
 		f.refresh(f.root)
+		r.commitVirtualScrolls(f.virtuals)
 		input := r.layoutTree(f.root)
 		// Lay out in the arena that does not hold r.output, which the view and
 		// scrollCaret still read as the committed layout.

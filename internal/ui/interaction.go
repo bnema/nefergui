@@ -456,7 +456,7 @@ func (r *runtime) route(in platformInput) {
 					if target.identity.same(s.lastPressTarget) && !s.lastPress.IsZero() && at.Sub(s.lastPress) >= 0 && at.Sub(s.lastPress) <= 500*time.Millisecond && math.Hypot(in.X-s.lastPressX, in.Y-s.lastPressY) <= 4 {
 						r.pending = append(r.pending, inputEvent{Target: target.identity, Kind: "double-activate", X: in.X, Y: in.Y})
 						if c := selectContainer(target); c != nil {
-							r.pending = append(r.pending, inputEvent{Target: c.identity, Kind: "select", Op: opActivate, Text: target.value})
+							r.pending = append(r.pending, inputEvent{Target: c.identity, Kind: "select", Op: opActivate, Text: target.value, Index: target.index})
 						}
 						s.lastPress, s.lastPressTarget = time.Time{}, nil // a third press starts a new sequence
 					} else {
@@ -518,7 +518,7 @@ func (r *runtime) route(in platformInput) {
 					if captured := r.lookup(idKey(s.capture)); captured != nil && captured == target && resultByID(r.output.Tree, idKey(s.capture)) != nil && (focusable(captured) || (pressLike(captured.typ) && !captured.disabled)) {
 						if captured.typ == "button" || captured.typ == "checkbox" || captured.typ == "radio" || captured.typ == "switch" || captured.typ == "tab" || pressLike(captured.typ) {
 							if c := selectContainer(captured); c != nil {
-								r.pending = append(r.pending, inputEvent{Target: c.identity, Kind: "select", Op: pressOp(s.pressShift, s.pressCtrl), Text: captured.value, Shift: s.pressShift, Ctrl: s.pressCtrl})
+								r.pending = append(r.pending, inputEvent{Target: c.identity, Kind: "select", Op: pressOp(s.pressShift, s.pressCtrl), Text: captured.value, Index: captured.index, Shift: s.pressShift, Ctrl: s.pressCtrl})
 							} else {
 								queue(captured, "activate")
 							}
@@ -657,7 +657,7 @@ func (r *runtime) route(in platformInput) {
 				changed = true
 			}
 		}
-		if e := r.lookup(idKey(s.focus)); focusable(e) && e.typ == "list" {
+		if e := r.lookup(idKey(s.focus)); focusable(e) && (e.typ == "list" || e.typ == "virtuallist") {
 			if selectKeyName(name, in.Ctrl) {
 				r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "select-key", Text: name, Shift: in.Shift, Ctrl: in.Ctrl, Index: r.pageRows(e)})
 				changed = true

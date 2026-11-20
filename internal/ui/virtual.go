@@ -3,6 +3,8 @@ package ui
 import (
 	"fmt"
 	"math"
+
+	"bnema.dev/nefergui/internal/layout"
 )
 
 // virtualRange returns the half-open range of rows to build for a viewport
@@ -86,6 +88,26 @@ type virtualRef struct {
 	count       int
 	rowHeight   float64
 	first, last int
+	offset      float64 // layout scroll to commit before layout, when moved
+	moved       bool
+}
+
+// commitVirtualScrolls stores the layout scroll of virtual bodies whose
+// build moved it (a key moved the lead out of view), so this frame's layout
+// shows the rows that were built. Call it with r.mu held, before layout.
+func (r *runtime) commitVirtualScrolls(refs []virtualRef) {
+	for _, v := range refs {
+		if !v.moved {
+			continue
+		}
+		if r.state.scroll == nil {
+			r.state.scroll = make(map[string]layout.Size)
+		}
+		id := idKey(v.scroll.identity)
+		next := r.state.scroll[id]
+		next.H = v.offset
+		r.state.scroll[id] = next
+	}
 }
 
 // virtualsShort reports whether any virtual body built this frame lacks rows
@@ -105,26 +127,128 @@ func (r *runtime) virtualsShort(refs []virtualRef) bool {
 	return false
 }
 
+// virtualViewport returns the content height of scroll in the committed
+// layout, or the frame height before its first layout.
+func virtualViewport(scroll Node) float64 {
+	f := scroll.frame
+	if r := resultByID(f.layout.Tree, idKey(scroll.element.identity)); r != nil {
+		return r.Content.H
+	}
+	return f.height
+}
+
+// virtualScrollTo returns the layout scroll that brings row i fully into a
+// viewport currently at layout scroll s, or s when the row already shows.
+func virtualScrollTo(count int, rowHeight, viewport, s float64, i int) float64 {
+	o := virtualOffset(count, rowHeight, viewport, s)
+	top, bottom := float64(i)*rowHeight, float64(i+1)*rowHeight
+	switch {
+	case top < o:
+		o = top
+	case bottom > o+viewport:
+		o = bottom - viewport
+	default:
+		return s
+	}
+	return virtualScroll(count, rowHeight, viewport, o)
+}
+
 // virtualBody builds the shared structure of index-addressed containers:
 // scroll (the given element) → vlcontent (fixed min(count·rowHeight,
-// virtualCap)) → vlspacer (see virtualWindow), and returns the content node and the row range.
-// Rows are appended to content by the caller with childIndexed. VirtualList
-// uses it; Table reuses it for its body.
-func (n Node) virtualBody(scroll Node, count int, rowHeight float64) (content Node, first, last int) {
+// virtualCap)) → vlspacer (see virtualWindow), and returns the content node
+// and the row range for layout scroll s. moved asks the runtime to commit s
+// before layout. Rows are appended to content by the caller with
+// childIndexed. VirtualList uses it; Table reuses it for its body.
+func (n Node) virtualBody(scroll Node, count int, rowHeight, s float64, moved bool) (content Node, first, last int) {
 	f := scroll.frame
-	id := idKey(scroll.element.identity)
-	viewport := f.height
-	if r := resultByID(f.layout.Tree, id); r != nil {
-		viewport = r.Content.H
-	}
-	_, first, last, gap := virtualWindow(count, rowHeight, viewport, f.state.scroll[id].H)
+	_, first, last, gap := virtualWindow(count, rowHeight, virtualViewport(scroll), s)
 	_, height := virtualExtent(count, rowHeight)
 	content = scroll.child("vlcontent", "", nil)
 	content.element.fixedH, content.element.hasFixedH = height, true
 	spacer := content.child("vlspacer", "", nil)
 	spacer.element.fixedH, spacer.element.hasFixedH = gap, true
-	f.virtuals = append(f.virtuals, virtualRef{scroll: scroll.element, count: count, rowHeight: rowHeight, first: first, last: last})
+	f.virtuals = append(f.virtuals, virtualRef{scroll: scroll.element, count: count, rowHeight: rowHeight, first: first, last: last, offset: s, moved: moved})
 	return content, first, last
+}
+
+// applyIndexSelect applies a click operation on row i.
+func applyIndexSelect(sel *IndexSelection, op selectOp, i int) {
+	switch op {
+	case opSet:
+		sel.Set(i)
+	case opToggle:
+		sel.Toggle(i)
+	case opLead:
+		sel.moveLead(i)
+	case opRange:
+		if !sel.Multiple || !sel.hasAnchor {
+			sel.Set(i)
+			return
+		}
+		sel.selectRange(sel.anchor, i)
+	}
+}
+
+// selectIndexKey is selectKey for index containers of count rows.
+func selectIndexKey(count, lead int, hasLead, multiple bool, name string, shift, ctrl bool, page int) (op selectOp, target int, ok bool) {
+	if count <= 0 {
+		return 0, 0, false
+	}
+	switch name {
+	case "space":
+		if !hasLead {
+			return 0, 0, false
+		}
+		if ctrl && multiple {
+			return opToggle, lead, true
+		}
+		return opSet, lead, true
+	case "return", "kp_enter":
+		if !hasLead {
+			return 0, 0, false
+		}
+		return opActivate, lead, true
+	case "a":
+		if !ctrl || !multiple {
+			return 0, 0, false
+		}
+		return opAll, 0, true
+	}
+	last := count - 1
+	var next int
+	switch name {
+	case "down", "page_down":
+		step := 1
+		if name == "page_down" {
+			step = max(page, 1)
+		}
+		next = 0
+		if hasLead {
+			next = min(lead+step, last)
+		}
+	case "up", "page_up":
+		step := 1
+		if name == "page_up" {
+			step = max(page, 1)
+		}
+		next = last
+		if hasLead {
+			next = max(lead-step, 0)
+		}
+	case "home":
+		next = 0
+	case "end":
+		next = last
+	default:
+		return 0, 0, false
+	}
+	switch {
+	case multiple && shift:
+		return opRange, next, true
+	case multiple && ctrl:
+		return opLead, next, true
+	}
+	return opSet, next, true
 }
 
 // Rows is the visible row range of a VirtualList for one frame. Do not
@@ -188,10 +312,14 @@ func (r Rows) inert(i int) Node {
 // VirtualList adds a focusable list box of count rows of rowHeight logical
 // pixels and builds only the rows near its viewport. The caller builds rows
 // with Rows.Row(i) for i in [First, Last). Rows outside the range are not
-// built, so their widget state (focus, edits) is dropped. sel is clamped to
-// count every build. Lists taller than 1<<23 logical pixels scroll
-// proportionally, so one wheel step covers more rows. Invalid rowHeight (≤ 0, NaN, Inf) or count < 0 give an
-// inert empty list.
+// built, so their widget state (focus, edits) is dropped. Rows select into
+// sel like List items: click, Ctrl+click, Shift+click, arrow, Home/End and
+// Page keys (the lead scrolls into view), Space, Ctrl+A and Enter or a
+// double click (Activated). A nil sel selects nothing, but a double click
+// still reports Activated. sel is clamped to count every build. Lists taller
+// than 1<<23 logical pixels scroll proportionally, so one wheel step covers
+// more rows. Invalid rowHeight (≤ 0, NaN, Inf) or count < 0 give an inert
+// empty list.
 func (n Node) VirtualList(count int, rowHeight float64, sel *IndexSelection, options ...ContainerOption) Rows {
 	box := childOf(n, "virtuallist", "listbox", options)
 	if !box.valid() {
@@ -200,9 +328,51 @@ func (n Node) VirtualList(count int, rowHeight float64, sel *IndexSelection, opt
 	if count < 0 || !(rowHeight > 0) || math.IsInf(rowHeight, 0) {
 		return Rows{content: box} // every Row is inert
 	}
+	rows := Rows{sel: sel, rowHeight: rowHeight}
+	var rev uint64
 	if sel != nil {
+		rev = sel.rev
 		sel.clamp(count)
 	}
-	content, first, last := n.virtualBody(box, count, rowHeight)
-	return Rows{content: content, sel: sel, rowHeight: rowHeight, first: first, last: last}
+	for _, in := range box.element.events {
+		if in.Kind != "select" || in.Index < 0 || in.Index >= count {
+			continue
+		}
+		if in.Op == opActivate {
+			rows.activated, rows.hasActivated = in.Index, true
+		} else if sel != nil {
+			applyIndexSelect(sel, in.Op, in.Index)
+		}
+	}
+	f := box.frame
+	viewport := virtualViewport(box)
+	s := f.state.scroll[idKey(box.element.identity)].H
+	moved := false
+	for _, in := range box.element.events {
+		if in.Kind != "select-key" || sel == nil {
+			continue
+		}
+		lead, hasLead := sel.Lead()
+		page := max(1, int(viewport/rowHeight))
+		op, target, ok := selectIndexKey(count, lead, hasLead, sel.Multiple, in.Text, in.Shift, in.Ctrl, page)
+		if !ok {
+			continue
+		}
+		switch op {
+		case opActivate:
+			rows.activated, rows.hasActivated = target, true
+		case opAll:
+			sel.SelectAll(count)
+		default:
+			applyIndexSelect(sel, op, target)
+			if l, _ := sel.Lead(); l != lead || !hasLead {
+				if next := virtualScrollTo(count, rowHeight, viewport, s, l); next != s {
+					s, moved = next, true
+				}
+			}
+		}
+	}
+	rows.changed = sel != nil && sel.rev != rev
+	rows.content, rows.first, rows.last = n.virtualBody(box, count, rowHeight, s, moved)
+	return rows
 }
