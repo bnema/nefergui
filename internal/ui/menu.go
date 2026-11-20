@@ -143,7 +143,7 @@ func (n Node) Select(label string, options []string, selected *string, opts ...M
 		item.element.checked = i == cur
 		item.frame.compute(item.element)
 		if iev.activated {
-			*selected, ev.changed = o, true
+			*selected, ev.changed = o, o != value
 			closeMenu(st)
 			writeOpen(open, false)
 		}
@@ -159,7 +159,7 @@ func (n Node) ContextMenu(options ...MenuOption) (Menu, bool) {
 		return Menu{}, false
 	}
 	f, e := n.frame, n.element
-	if !pressLike(e.typ) {
+	if e.typ != "pressable" {
 		if debugDiagnostics {
 			f.diagnostics = append(f.diagnostics, "ContextMenu used on a node that is not a Pressable")
 		}

@@ -52,6 +52,11 @@ func TestSelectPick(t *testing.T) {
 	if got := highlighted(r); len(got) != 1 || got[0] != 2 {
 		t.Fatalf("keyboard open highlight %v, want [2]", got)
 	}
+	// Picking the current value closes without a change.
+	press(r, view, "return")
+	if value != "C" || changes != 1 || r.topLayer() != nil {
+		t.Fatalf("same pick: value %q, changes %d, open %v", value, changes, r.topLayer() != nil)
+	}
 }
 
 func TestSelectNeverOpens(t *testing.T) {
@@ -113,20 +118,31 @@ func TestContextMenuAtPoint(t *testing.T) {
 }
 
 func TestContextMenuNotPressable(t *testing.T) {
-	r := selectRuntime()
-	var diags []string
-	view := func(f *Frame) {
-		_, ok := f.Root().Box().ContextMenu()
-		if ok {
-			t.Fatal("context menu opened on a box")
+	for name, target := range map[string]func(Node) Node{
+		"box": func(n Node) Node { return n.Box() },
+		"menubutton": func(n Node) Node {
+			n.MenuButton("File")
+			return Node{n.frame, n.element.children[len(n.element.children)-1], n.generation}
+		},
+	} {
+		r := selectRuntime()
+		var diags []string
+		view := func(f *Frame) {
+			if _, ok := target(f.Root()).ContextMenu(); ok {
+				t.Fatalf("context menu opened on a %s", name)
+			}
+			diags = f.Diagnostics()
 		}
-		diags = f.Diagnostics()
-	}
-	r.Build(view)
-	if debugDiagnostics && (len(diags) != 1 || diags[0] != "ContextMenu used on a node that is not a Pressable") {
-		t.Fatalf("diagnostics %q", diags)
-	}
-	if !debugDiagnostics && len(diags) != 0 {
-		t.Fatalf("diagnostics without debug %q", diags)
+		r.Build(view)
+		rightClick(r, view, 5, 5)
+		if r.topLayer() != nil {
+			t.Fatalf("%s: a menu opened", name)
+		}
+		if debugDiagnostics && (len(diags) != 1 || diags[0] != "ContextMenu used on a node that is not a Pressable") {
+			t.Fatalf("%s: diagnostics %q", name, diags)
+		}
+		if !debugDiagnostics && len(diags) != 0 {
+			t.Fatalf("%s: diagnostics without debug %q", name, diags)
+		}
 	}
 }
