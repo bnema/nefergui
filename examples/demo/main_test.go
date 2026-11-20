@@ -1,9 +1,10 @@
 package main
 
 import (
-	"bnema.dev/nefergui"
 	"testing"
 	"time"
+
+	"bnema.dev/nefergui"
 )
 
 func TestNewDocumentRequiresConfirmation(t *testing.T) {
@@ -57,11 +58,11 @@ func TestSidebarOpensPages(t *testing.T) {
 	m := Model{Page: "home"}
 	m.openFile("data")
 	if m.Page != "data" {
-		t.Fatalf("page = %s", m.Page)
+		t.Fatalf("page = %s: %+v", m.Page, m)
 	}
 	m.openFile("notes.txt")
 	if m.Page != "data" || m.Status == "" {
-		t.Fatalf("sample doc changed page: %+v", m.Page)
+		t.Fatalf("sample doc changed page: %+v", m)
 	}
 }
 

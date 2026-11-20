@@ -46,12 +46,12 @@ var folders = [...]struct {
 }
 
 // sidebarTree draws the folders and files; Activated opens the item, and a
-// plain click on a page item opens it too, like the former navigation buttons.
+// plain click on a page item opens its page.
 func sidebarTree(parent nefergui.Node, m *Model) {
 	tree, ev := parent.Tree(&m.Files, nefergui.Key("files"), nefergui.Class("files"))
 	for i := range folders {
 		f := &folders[i]
-		group, branch := tree.TreeBranch(f.label, f.value, m.Folders[i], nefergui.Key(f.value))
+		group, branch := tree.TreeBranch(f.label, f.value, m.Folders[i])
 		if branch.Toggled() {
 			m.Folders[i] = !m.Folders[i]
 		}
@@ -59,7 +59,7 @@ func sidebarTree(parent nefergui.Node, m *Model) {
 			continue
 		}
 		for _, file := range f.files {
-			group.TreeItem(file.label, file.value, nefergui.Key(file.value))
+			group.TreeItem(file.label, file.value)
 		}
 	}
 	if v, ok := ev.Activated(); ok {

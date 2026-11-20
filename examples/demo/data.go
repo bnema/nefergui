@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"time"
@@ -10,6 +11,9 @@ import (
 
 // dataRows is the number of generated rows on the Data page.
 const dataRows = 10_000
+
+// dataLabel is built once, so the page bar allocates nothing per frame.
+var dataLabel = fmt.Sprintf("%d generated rows", dataRows)
 
 // dataSet holds the Data page rows. The rows are generated once; sorting only
 // reorders Order, a permutation of row indexes, so no frame allocates data.
@@ -38,7 +42,7 @@ func newDataSet(n int) dataSet {
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Unix()
 	exts := [...]string{"txt", "md", "go", "png", "csv"}
 	for i := range n {
-		// A small linear congruential step spreads sizes and dates.
+		// A multiplicative hash spreads sizes and dates.
 		h := int64(uint32(i*2654435761) >> 4)
 		d.Names[i] = fmt.Sprintf("file-%05d.%s", i, exts[i%len(exts)])
 		d.size[i] = h % 50_000_000
@@ -67,30 +71,20 @@ func (d *dataSet) sortRows() {
 		c := 0
 		switch col {
 		case 0:
-			c = compare(d.Names[a], d.Names[b])
+			c = cmp.Compare(d.Names[a], d.Names[b])
 		case 1:
-			c = compare(d.size[a], d.size[b])
+			c = cmp.Compare(d.size[a], d.size[b])
 		case 2:
-			c = compare(d.modified[a], d.modified[b])
+			c = cmp.Compare(d.modified[a], d.modified[b])
 		}
 		if desc {
 			c = -c
 		}
 		if c == 0 {
-			c = compare(a, b)
+			c = cmp.Compare(a, b)
 		}
 		return c
 	})
-}
-
-func compare[T int | int64 | string](a, b T) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	}
-	return 0
 }
 
 func dataPage(parent nefergui.Node, m *Model) {
@@ -99,7 +93,7 @@ func dataPage(parent nefergui.Node, m *Model) {
 	bar := pane.Row(nefergui.Class("pane-bar"))
 	bar.Text("Files", nefergui.Class("document-title"))
 	bar.Spacer(nefergui.Class("stretch"))
-	bar.Text("10 000 generated rows", nefergui.Class("hint"))
+	bar.Text(dataLabel, nefergui.Class("hint"))
 	t := pane.Table(d.Columns, &d.Sort, len(d.Order), 28, &d.Selected, nefergui.Key("data-table"), nefergui.Class("data-table"))
 	// Resolve an activation against the order it was made in, before a sort.
 	if pos, ok := t.Activated(); ok && pos >= 0 && pos < len(d.Order) {
