@@ -20,6 +20,10 @@ checkbox:disabled, radio:disabled, slider:disabled { opacity: 0.5; cursor: not-a
 switch { display: block; padding-left: 2.5em; min-height: 18px; cursor: pointer; }
 switch:disabled { opacity: 0.5; cursor: not-allowed; }
 progress { display: block; padding-bottom: 0.75em; min-height: 8px; }
+tabs { display: flex; flex-direction: row; gap: 4px; border-bottom: 1px solid #d0d0d0; }
+tab { padding: 6px 12px; cursor: pointer; border-bottom: 2px solid transparent; }
+tab:checked { border-bottom-color: #3584e4; font-weight: bold; }
+tab:disabled { opacity: 0.5; cursor: not-allowed; }
 pressable { display: block; cursor: pointer; }
 pressable:disabled { cursor: not-allowed; }
 layer { display: block; }

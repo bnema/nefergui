@@ -175,11 +175,18 @@ func (n Node) child(typ, role string, options []ContainerOption) Node {
 // rather than filtered into a new slice: storing boxed options into a slice
 // would make escape analysis move every option value to the heap.
 func childOf[O any](n Node, typ, role string, options []O) Node {
+	return childKeyed(n, typ, role, "", false, options)
+}
+
+// childKeyed is childOf with a default key preset before the options apply,
+// so an author Key option still overrides it.
+func childKeyed[O any](n Node, typ, role, key string, hasKey bool, options []O) Node {
 	if !n.check() {
 		return Node{}
 	}
 	e := n.frame.arena.newElement()
 	e.typ, e.role, e.parent = typ, role, n.element
+	e.key, e.hasKey = key, hasKey
 	applyOptions(e, options)
 	position := len(n.element.children)
 	i := n.reuseIdentity(e, position)

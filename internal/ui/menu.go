@@ -578,7 +578,7 @@ func menuItemFrom(panel *element, i, step, n int) *element {
 // keyActivatable reports controls that Enter and Space activate while focused.
 func keyActivatable(e *element) bool {
 	switch e.typ {
-	case "button", "checkbox", "radio", "switch", "pressable", "menubutton", "select":
+	case "button", "checkbox", "radio", "switch", "tab", "pressable", "menubutton", "select":
 		return true
 	}
 	return false

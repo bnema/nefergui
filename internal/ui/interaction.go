@@ -125,7 +125,7 @@ func layoutKind(e *element) layout.Kind {
 	case "scroll":
 		return layout.Scroll
 	// Labelled controls measure and paint their label like text.
-	case "text", "heading", "input", "textarea", "button", "checkbox", "radio", "slider", "menuarrow", "switch", "progress":
+	case "text", "heading", "input", "textarea", "button", "checkbox", "radio", "slider", "menuarrow", "switch", "progress", "tab":
 		return layout.Text
 	case "image":
 		return layout.Image
@@ -205,7 +205,7 @@ func focusable(e *element) bool {
 		return e.focusable
 	case "select", "menubutton":
 		return true
-	case "button", "checkbox", "input", "radio", "slider", "textarea", "switch":
+	case "button", "checkbox", "input", "radio", "slider", "textarea", "switch", "tab":
 		return true
 	}
 	return false
@@ -218,7 +218,7 @@ func (r *runtime) focusOrder() []*element {
 			return
 		}
 		e := r.lookup(n.ID)
-		if focusable(e) {
+		if focusable(e) && (e.typ != "tab" || tabStop(e)) {
 			result = append(result, e)
 		}
 		for _, child := range n.Children {
@@ -503,7 +503,7 @@ func (r *runtime) route(in platformInput) {
 						changed = true
 					}
 					if captured := r.lookup(idKey(s.capture)); captured != nil && captured == target && resultByID(r.output.Tree, idKey(s.capture)) != nil && (focusable(captured) || (pressLike(captured.typ) && !captured.disabled)) {
-						if captured.typ == "button" || captured.typ == "checkbox" || captured.typ == "radio" || captured.typ == "switch" || pressLike(captured.typ) {
+						if captured.typ == "button" || captured.typ == "checkbox" || captured.typ == "radio" || captured.typ == "switch" || captured.typ == "tab" || pressLike(captured.typ) {
 							queue(captured, "activate")
 						}
 					}
@@ -633,6 +633,15 @@ func (r *runtime) route(in platformInput) {
 				}
 			}
 			break
+		}
+		if e := r.lookup(idKey(s.focus)); focusable(e) && e.typ == "tab" {
+			if next := r.tabSibling(e, name); next != nil {
+				if next != e {
+					queue(next, "activate")
+					r.setFocus(next, true)
+				}
+				break
+			}
 		}
 		if in.Key.Repeat {
 			break
