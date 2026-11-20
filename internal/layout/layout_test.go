@@ -617,3 +617,29 @@ func TestStackAbsoluteRect(t *testing.T) {
 		t.Fatalf("Rect leaked outside Stack: %+v", got)
 	}
 }
+
+func TestFlexColumnAutoWidthStretches(t *testing.T) {
+	item := node("item", Box, css.Style{Display: css.KeywordBlock, Height: px(10)})
+	col := node("col", Column, css.Style{Display: css.KeywordFlex, FlexDirection: css.KeywordColumn, AlignItems: css.KeywordStretch, Padding: css.LengthSides{Left: px(4), Right: px(4)}}, item)
+	out, err := Layout(node("root", Box, css.Style{Display: css.KeywordBlock}, col), Options{Width: 200, Height: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := out.Tree.Children[0]
+	if got := c.Children[0].Border; got.X != c.Content.X || got.W != c.Content.W {
+		t.Fatalf("item %+v, column content %+v", got, c.Content)
+	}
+}
+
+func TestFlexRowForcedHeightCenters(t *testing.T) {
+	item := node("item", Box, css.Style{Display: css.KeywordBlock, Width: px(20), Height: px(10)})
+	row := node("row", Row, css.Style{Display: css.KeywordFlex, AlignItems: css.KeywordCenter}, item)
+	row.Rect, row.HasRect = Rect{X: 0, Y: 0, W: 200, H: 100}, true
+	out, err := Layout(node("s", Stack, css.Style{Display: css.KeywordBlock}, row), Options{Width: 200, Height: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := out.Tree.Children[0].Children[0].Border; got.Y != 45 {
+		t.Fatalf("item %+v not centered in a 100px forced row", got)
+	}
+}

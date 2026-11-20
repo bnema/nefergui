@@ -727,7 +727,7 @@ func (c context) place(n *Node, x, y, availableW, availableH float64, forcedW, f
 			r.Border.H = boxBound(math.Max(natural.H+insetH, h), s.MinHeight, s.MaxHeight, availableH, insetH, borderBox)
 			r.Content.H = safe(r.Border.H - insetH)
 		}
-		err = c.flex(n, r, s, depth)
+		err = c.flex(n, r, s, explicitH, depth)
 	} else {
 		err = c.children(n, r, s, depth)
 	}
@@ -1044,7 +1044,10 @@ func resolveFlex(items []flexItem, available float64) {
 		}
 	}
 }
-func (c context) flex(n *Node, r *Result, s css.Style, depth int) error {
+
+// flex lays out a flex container. definiteH reports an authored or forced
+// height; a column's content width is always definite.
+func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int) error {
 	row := s.FlexDirection != css.KeywordColumn
 	mainSize, crossSize := r.Content.W, r.Content.H
 	gap, crossGap := positive(s.ColumnGap, r.Content.W), positive(s.RowGap, r.Content.W)
@@ -1150,7 +1153,7 @@ func (c context) flex(n *Node, r *Result, s css.Style, depth int) error {
 		for _, it := range line {
 			lineCross = math.Max(lineCross, it.cross+it.marginCross)
 		}
-		if len(ends) == 1 && crossSize > 0 && (row && s.Height.Unit != "auto" && s.Height.Unit != "" || !row && s.Width.Unit != "auto" && s.Width.Unit != "") {
+		if len(ends) == 1 && crossSize > 0 && (!row || definiteH) {
 			lineCross = math.Max(lineCross, crossSize)
 		}
 		resolveFlex(line, mainSize-gap*float64(len(line)-1))
