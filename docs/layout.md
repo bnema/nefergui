@@ -16,10 +16,12 @@ Known bounds: layout does not implement CSS margin collapse, absolute positionin
 
 Layer children are positioned like Stack children: `Rect(x, y, w, h)`, or one of:
 
-- `Anchor(to, side, gap)`: place the node on `SideBelow`, `SideAbove`, `SideRight` or `SideLeft` of the border box of `to`, `gap` logical pixels away. `to` is any `Node` of the frame, typically a `Pressable` or a keyed `Box` wrapping a control. When `to` is not laid out, the node goes to the viewport origin.
+- `Anchor(to, side, gap)`: place the node on `SideBelow`, `SideAbove`, `SideRight` or `SideLeft` of the border box of `to`, `gap` logical pixels away. `to` is any `Node` of the frame declared before the anchored node: in the root, an earlier layer, or an earlier sibling in the same layer. It is typically a `Pressable` or a keyed `Box` wrapping a control. When `to` is not found, the node goes to the viewport origin, ignoring side and gap.
 - `AnchorPoint(x, y, side)`: the same placement next to a logical point, such as a context-menu press position.
 
-An anchored node takes its natural size, capped to the viewport. It flips to the opposite side when it would overflow and that side has more room, then clamps inside the viewport. `Rect`, `Anchor` and `AnchorPoint` replace one another; on a node that is not a direct child of a Layer, `Anchor` is ignored (reported by `Frame.Diagnostics` in debug builds).
+Anchor positions are in viewport coordinates, while `Rect` is relative to the layer content box.
+
+An anchored node takes its natural size (percentage heights resolve against the viewport height), capped to the viewport. It flips to the opposite side when it would overflow and that side has more room, then clamps inside the viewport. `Rect`, `Anchor` and `AnchorPoint` replace one another; on a node that is not a direct child of a Layer, `Anchor` is ignored (reported by `Frame.Diagnostics` in debug builds).
 
 `LayerEvent.Dismissed()` reports:
 

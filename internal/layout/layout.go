@@ -47,11 +47,14 @@ const (
 )
 
 // Anchor positions a direct child of a Layer next to the border box of the
-// Result with ID (searched in the layer's earlier children, then in the root
-// tree and earlier layers), or next to the point X,Y when Point is set. A
-// missing ID anchors at the origin. The node takes its natural size, capped
-// to the viewport; it flips to the opposite side when it overflows and the
-// opposite side has more room, then is clamped inside the viewport.
+// Result with ID, or next to the point X,Y when Point is set. Coordinates are
+// in viewport space (unlike Rect, which is relative to the layer content
+// box). The target must be laid out before the anchored node: in the root
+// tree, an earlier layer, or an earlier sibling in the same layer. A missing
+// target places the node at the viewport origin, ignoring Side and Gap. The
+// node takes its natural size, with percentage heights resolved against the
+// viewport height, capped to the viewport; it flips to the opposite side when
+// it overflows and that side has more room, then is clamped inside the viewport.
 type Anchor struct {
 	ID    string
 	X, Y  float64
@@ -299,11 +302,13 @@ func Natural(root *Node, options Options) (Size, error) {
 	if root == nil {
 		return Size{}, nil
 	}
-	return newContext(options).natural(root, options.Width)
+	return newContext(options).natural(root, options.Width, false)
 }
 
-// natural is Natural for n at the given available width.
-func (c context) natural(root *Node, availableW float64) (Size, error) {
+// natural is Natural for root at the given available width. With
+// definiteHeight, percentage heights resolve against options.Height instead
+// of being treated as auto.
+func (c context) natural(root *Node, availableW float64, definiteHeight bool) (Size, error) {
 	s := style(root)
 	if s.Display == css.KeywordNone {
 		return Size{}, nil
@@ -311,7 +316,9 @@ func (c context) natural(root *Node, availableW float64) (Size, error) {
 	if err := validateStackRects(root, s); err != nil {
 		return Size{}, err
 	}
-	s = IndefiniteHeights(s)
+	if !definiteHeight {
+		s = IndefiniteHeights(s)
+	}
 	availableW, availableH := safe(availableW), safe(c.options.Height)
 	margin := edges(s.Margin, availableW)
 	padding := nonnegative(edges(s.Padding, availableW))
@@ -831,7 +838,7 @@ func (c context) children(n *Node, r *Result, s css.Style, depth int) error {
 // anchor returns the absolute border box of ch, an anchored child of layer r.
 func (c context) anchor(ch *Node, r *Result) (Rect, error) {
 	W, H := safe(c.options.Width), safe(c.options.Height)
-	size, err := c.natural(ch, W)
+	size, err := c.natural(ch, W, true)
 	if err != nil {
 		return Rect{}, err
 	}
@@ -848,7 +855,10 @@ func (c context) anchor(ch *Node, r *Result) (Rect, error) {
 			}
 		}
 		if !found {
-			a, _ = find(c.tree, an.ID)
+			a, found = find(c.tree, an.ID)
+		}
+		if !found {
+			return Rect{0, 0, w, h}, nil
 		}
 	}
 	gap := coord(an.Gap)

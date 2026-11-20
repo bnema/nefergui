@@ -117,31 +117,35 @@ var pressRowKeys = func() [50]string {
 	return keys
 }()
 
+// steadyAllocs settles style and arena caches, then returns the allocations
+// of one steady Redraw and Build of view.
+func steadyAllocs(t *testing.T, view func(*Frame)) float64 {
+	t.Helper()
+	r := demoRuntime(t)
+	for range 3 {
+		r.Redraw()
+		if !r.Build(view) {
+			t.Fatal("initial build failed")
+		}
+	}
+	return testing.AllocsPerRun(10, func() {
+		r.Redraw()
+		if !r.Build(view) {
+			panic("steady frame failed")
+		}
+	})
+}
+
 // TestAllocPressableRows guards that keyed Pressable rows cost no more than
 // the same rows built with Box.
 func TestAllocPressableRows(t *testing.T) {
-	measure := func(view func(*Frame)) float64 {
-		r := demoRuntime(t)
-		for range 3 { // settle style and arena caches
-			r.Redraw()
-			if !r.Build(view) {
-				t.Fatal("initial build failed")
-			}
-		}
-		return testing.AllocsPerRun(10, func() {
-			r.Redraw()
-			if !r.Build(view) {
-				panic("rows frame failed")
-			}
-		})
-	}
-	boxes := measure(func(f *Frame) {
+	boxes := steadyAllocs(t, func(f *Frame) {
 		list := f.Root().Column()
 		for _, key := range pressRowKeys {
 			list.Box(Key(key), Class("row")).Text(key)
 		}
 	})
-	pressables := measure(func(f *Frame) {
+	pressables := steadyAllocs(t, func(f *Frame) {
 		list := f.Root().Column()
 		for _, key := range pressRowKeys {
 			row, _ := list.Pressable(Key(key), Class("row"))
@@ -157,28 +161,16 @@ func TestAllocPressableRows(t *testing.T) {
 // TestAllocLayerFrame guards that an open layer holding one anchored
 // pressable costs no more than the same widgets in the root.
 func TestAllocLayerFrame(t *testing.T) {
-	measure := func(view func(*Frame)) float64 {
-		r := demoRuntime(t)
-		for range 3 { // settle style and arena caches
-			r.Redraw()
-			if !r.Build(view) {
-				t.Fatal("initial build failed")
-			}
-		}
-		return testing.AllocsPerRun(10, func() {
-			r.Redraw()
-			if !r.Build(view) {
-				panic("layer frame failed")
-			}
-		})
+	if debugDiagnostics {
+		t.Skip("debug builds allocate a duplicate-key map per keyed parent")
 	}
-	rootOnly := measure(func(f *Frame) {
+	rootOnly := steadyAllocs(t, func(f *Frame) {
 		root := f.Root()
 		root.Box(Key("opener")).Button("Menu", Key("menu"))
 		item, _ := root.Pressable(Key("item"))
 		item.Text("Open")
 	})
-	layered := measure(func(f *Frame) {
+	layered := steadyAllocs(t, func(f *Frame) {
 		root := f.Root()
 		opener := root.Box(Key("opener"))
 		opener.Button("Menu", Key("menu"))

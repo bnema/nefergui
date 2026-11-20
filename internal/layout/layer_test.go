@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"errors"
 	"testing"
 
 	"bnema.dev/nefergui/internal/css"
@@ -48,7 +49,7 @@ func TestLayerPostPass(t *testing.T) {
 			}
 			kids := out.Tree.Children
 			if len(kids) != 3 || kids[2].Kind != Layer || kids[2].Border != (Rect{0, 0, 200, 100}) {
-				t.Fatalf("layer result = %+v", kids[len(kids)-1])
+				t.Fatalf("root children = %d, want 3 with trailing layer at {0,0,200,100}", len(kids))
 			}
 			if got := kids[2].Children[0].Border; got != (Rect{10, 10, 30, 30}) {
 				t.Fatalf("pop border = %+v", got)
@@ -99,7 +100,7 @@ func TestLayerPlacementError(t *testing.T) {
 		"in-layer":    node("root", Box, layerStyle(), layer(layer())),
 		"root":        layer(),
 	} {
-		if _, err := Layout(root, Options{Width: 100, Height: 100}); err == nil || err.Error() != "layout: Layer must be a trailing direct child of the root" {
+		if _, err := Layout(root, Options{Width: 100, Height: 100}); !errors.Is(err, errLayer) {
 			t.Errorf("%s: err = %v", name, err)
 		}
 	}
@@ -163,7 +164,7 @@ func TestAnchorPoint(t *testing.T) {
 }
 
 func TestAnchorMissingID(t *testing.T) {
-	if got := anchorLayout(t, Rect{20, 10, 40, 20}, Anchor{ID: "nope"}); got != (Rect{0, 0, 50, 30}) {
+	if got := anchorLayout(t, Rect{20, 10, 40, 20}, Anchor{ID: "nope", Side: SideRight, Gap: 7}); got != (Rect{0, 0, 50, 30}) {
 		t.Fatalf("got %+v", got)
 	}
 }
@@ -181,5 +182,60 @@ func TestAnchorSiblingInLayer(t *testing.T) {
 	}
 	if got := out.Tree.Children[1].Children[1].Border; got != (Rect{70, 10, 50, 30}) {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestAnchorAboveFlipBelow(t *testing.T) {
+	if got := anchorLayout(t, Rect{20, 10, 40, 20}, Anchor{ID: "btn", Side: SideAbove, Gap: 4}); got != (Rect{20, 34, 50, 30}) {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestAnchorLeftFlipRight(t *testing.T) {
+	if got := anchorLayout(t, Rect{10, 10, 20, 20}, Anchor{ID: "btn", Side: SideLeft, Gap: 4}); got != (Rect{34, 10, 50, 30}) {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestAnchorCappedToViewport(t *testing.T) {
+	root := node("root", Box, layerStyle(), layer(anchored(sized("menu", 300, 150), Anchor{Point: true, X: 40, Y: 40})))
+	out, err := Layout(root, Options{Width: 200, Height: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := out.Tree.Children[0].Children[0].Border; got != (Rect{0, 0, 200, 100}) {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestAnchorPercentHeight(t *testing.T) {
+	maxHalf := layerStyle()
+	maxHalf.Width, maxHalf.Height, maxHalf.MaxHeight = px(50), px(300), css.Length{Value: 50, Unit: "%"}
+	half := layerStyle()
+	half.Width, half.Height = px(50), css.Length{Value: 50, Unit: "%"}
+	for name, s := range map[string]css.Style{"max-height": maxHalf, "height": half} {
+		root := node("root", Box, layerStyle(), layer(anchored(node("menu", Box, s), Anchor{Point: true})))
+		out, err := Layout(root, Options{Width: 200, Height: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := out.Tree.Children[0].Children[0].Border; got != (Rect{0, 0, 50, 50}) {
+			t.Errorf("%s: got %+v", name, got)
+		}
+	}
+}
+
+func TestAllocLayerLayout(t *testing.T) {
+	flex := layerStyle()
+	flex.Display, flex.FlexDirection = css.KeywordFlex, css.KeywordColumn
+	for name, rs := range map[string]css.Style{"block": layerStyle(), "flex": flex} {
+		root := node("root", Box, rs, sized("btn", 40, 20), layer(anchored(sized("menu", 50, 30), Anchor{ID: "btn", Gap: 4})))
+		opts := Options{Width: 200, Height: 100, Arena: new(Arena)}
+		if _, err := Layout(root, opts); err != nil {
+			t.Fatal(err)
+		}
+		if n := testing.AllocsPerRun(20, func() { _, _ = Layout(root, opts) }); n != 0 {
+			t.Fatalf("%s: steady layer layout allocs=%v, want 0", name, n)
+		}
 	}
 }
