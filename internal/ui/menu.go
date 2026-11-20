@@ -66,13 +66,7 @@ func (n Node) menuTrigger(typ, role string, options []MenuOption, closed bool) (
 	f.compute(e) // disabled is set by control-only options
 	st := f.widget(e)
 	was := st.open
-	if open != nil && *open != st.open {
-		if *open {
-			st.open = true
-		} else {
-			closeMenu(st)
-		}
-	}
+	syncOpen(st, open)
 	if e.disabled || closed {
 		closeMenu(st)
 	} else {
@@ -141,8 +135,7 @@ func (n Node) Select(label string, options []string, selected *string, opts ...M
 		if !ok {
 			break
 		}
-		item.element.checked = i == cur
-		item.frame.compute(item.element)
+		item.element.checked = i == cur // styled by the refresh after the view
 		if iev.activated {
 			*selected, ev.changed = o, o != value
 			closeMenu(st)
@@ -197,13 +190,7 @@ func (n Node) ContextMenu(options ...MenuOption) (Menu, bool) {
 	if !existed {
 		st.x, st.y = math.NaN(), math.NaN() // no secondary press yet
 	}
-	if open != nil && *open != st.open {
-		if *open {
-			st.open = true
-		} else {
-			closeMenu(st)
-		}
-	}
+	syncOpen(st, open)
 	reopened := false
 	if disabled {
 		closeMenu(st)
@@ -359,18 +346,10 @@ func (m Menu) Submenu(label string, options ...ItemOption) (Menu, bool) {
 		}
 	}
 	switch {
-	case st.sub != i && st.hoverItem == i:
-		if due := st.hoverAt.Add(submenuDelay); f.now.Before(due) {
-			f.wakeAt(due)
-		} else {
-			st.sub = i
-		}
-	case st.sub == i && st.hoverItem >= 0 && st.hoverItem != i:
-		if due := st.hoverAt.Add(submenuDelay); f.now.Before(due) {
-			f.wakeAt(due)
-		} else {
-			st.sub = -1
-		}
+	case st.sub != i && st.hoverItem == i && f.hoverDue(st):
+		st.sub = i
+	case st.sub == i && st.hoverItem >= 0 && st.hoverItem != i && f.hoverDue(st):
+		st.sub = -1
 	}
 	if st.sub != i {
 		closeMenu(cs)
@@ -396,6 +375,29 @@ func (m Menu) Separator() {
 func closeMenu(st *widgetState) {
 	st.open, st.keyOpened = false, false
 	st.highlight, st.sub, st.hoverItem = -1, -1, -1
+}
+
+// syncOpen applies the app's Open pointer to the menu state.
+func syncOpen(st *widgetState, open *bool) {
+	if open == nil || *open == st.open {
+		return
+	}
+	if *open {
+		st.open = true
+	} else {
+		closeMenu(st)
+	}
+}
+
+// hoverDue reports whether the submenu delay since the last pointer
+// highlight passed; otherwise it asks for a frame when it does.
+func (f *Frame) hoverDue(st *widgetState) bool {
+	due := st.hoverAt.Add(submenuDelay)
+	if f.now.Before(due) {
+		f.wakeAt(due)
+		return false
+	}
+	return true
 }
 
 func writeOpen(p *bool, v bool) {
