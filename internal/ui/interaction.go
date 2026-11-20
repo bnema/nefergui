@@ -47,8 +47,10 @@ type interactionState struct {
 	lastPress                    time.Time // last primary press on a pressable
 	lastPressX, lastPressY       float64
 	lastPressTarget              *identity
-	pressX, pressY               float64 // primary press point on a pressable
-	dragged                      bool    // the captured pressable passed the drag threshold
+	pressX, pressY               float64   // primary press point on a pressable
+	dragged                      bool      // the captured pressable passed the drag threshold
+	hoverSince                   time.Time // when hover last changed
+	tipHidden                    *identity // tooltip owner hidden by a press, until hover leaves it
 	scroll                       map[string]layout.Size
 }
 
@@ -318,6 +320,7 @@ func (r *runtime) route(in platformInput) {
 			s.inside = false
 			s.hover = nil
 			s.pressHover = nil
+			r.hoverChanged(time.Now())
 			s.capture = nil
 			s.down = false
 			s.space = nil
@@ -339,6 +342,7 @@ func (r *runtime) route(in platformInput) {
 			s.inside = false
 			s.hover = nil
 			s.pressHover = nil
+			r.hoverChanged(time.Now())
 			changed = true
 		}
 	case "motion", "press", "release", "axis":
@@ -361,6 +365,11 @@ func (r *runtime) route(in platformInput) {
 		}
 		if !s.hover.same(hover) {
 			s.hover = hover
+			at := in.Time
+			if at.IsZero() {
+				at = time.Now()
+			}
+			r.hoverChanged(at)
 			changed = true
 		}
 		if ph := pressHover(target); !s.pressHover.same(ph) {
@@ -396,6 +405,7 @@ func (r *runtime) route(in platformInput) {
 		}
 		switch in.Kind {
 		case "press":
+			s.tipHidden = r.tipOwner(s.hover) // a press hides the tooltip until the pointer leaves
 			if !s.down && r.dismissOnPress(hit) {
 				changed = true
 			}

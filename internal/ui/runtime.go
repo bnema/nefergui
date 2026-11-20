@@ -162,6 +162,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		}
 	}()
 	view(f)
+	f.buildTooltip()
 	arena.layers = f.layers // keep the grown storage for reuse
 	r.menus = f.menus
 	f.paintHighlights()
@@ -263,6 +264,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		}
 		if !r.state.hover.same(id) {
 			r.state.hover = id
+			r.hoverChanged(time.Now())
 			r.redraw = true
 		}
 		if ph := pressHover(hit); !r.state.pressHover.same(ph) {

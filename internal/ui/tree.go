@@ -51,6 +51,7 @@ type Frame struct {
 	layers        []*element // Frame.Layer calls, appended to root children after the view
 	menus         []menuRef  // menu panels built this frame
 	dialogs       int        // Dialog calls so far; unkeyed dialog index
+	hasTooltip    bool       // an element of this frame has a Tooltip
 	appLayers     int        // Frame.Layer calls so far; unkeyed app layer index
 	now           time.Time  // frame clock, read once at the start of Build
 	wake          time.Time  // earliest wakeAt request; zero when none
@@ -84,6 +85,7 @@ type element struct {
 	menuLevel     int      // menu layer nesting depth, 0 for a root menu
 	submenu       bool     // a menuitem that opens a submenu
 	highlighted   bool     // the highlighted menuitem of its panel
+	tooltip       string
 	anchor        layout.Anchor
 	hasAnchor     bool
 	checked       bool
@@ -135,6 +137,9 @@ func (f *Frame) Root(options ...ContainerOption) Node {
 	return n
 }
 func (f *Frame) compute(e *element) {
+	if e.tooltip != "" {
+		f.hasTooltip = true
+	}
 	if f.styles != nil {
 		var p *css.Computed
 		if e.parent != nil {
