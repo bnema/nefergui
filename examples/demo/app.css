@@ -42,7 +42,7 @@ button { color: var(--ink); background: var(--surface); border: 1px solid var(--
 button:hover { background: var(--hover); }
 button:active { background: var(--selected); }
 button:focus-visible, input:focus-visible, radio:focus-visible, slider:focus-visible,
-menubutton:focus-visible, select:focus-visible {
+menubutton:focus-visible, select:focus-visible, switch:focus-visible, tab:focus-visible {
   outline: 2px solid var(--quiet); outline-offset: 2px;
 }
 button.menu-item { height: 40px; flex-shrink: 0; width: 176px; text-align: left; border: 1px solid transparent; padding: 10px 12px; background: transparent; }
@@ -84,3 +84,21 @@ dialog { background: var(--surface); color: var(--ink); border: 1px solid var(--
 tooltip { background: var(--action); color: var(--action-ink); }
 dialog.about { display: flex; flex-direction: column; row-gap: 12px; min-width: 320px; }
 dialog.about button { align-self: flex-end; }
+/* Phase 3 controls use the theme tokens in both themes. */
+tabs { border-bottom-color: var(--line); margin-top: 8px; flex-shrink: 0; }
+tab { color: var(--secondary); }
+tab:hover { color: var(--ink); background: var(--hover); }
+tab:checked { color: var(--ink); border-bottom-color: var(--action); }
+tabpanel.property-panel { display: flex; flex-direction: column; }
+switch { color: var(--ink); margin-top: 4px; }
+number { width: 208px; }
+aside.inspector number input { width: 136px; }
+stepper { background: var(--control); color: var(--ink); border-color: var(--line); }
+stepper:hover { background: var(--hover); }
+progress.save-progress { color: var(--ink); accent-color: var(--action); margin: 0 16px; flex-shrink: 0; }
+alert.save-alert { margin: 8px 16px; flex-shrink: 0; color: var(--ink); }
+alert.save-alert > button.dismiss { color: var(--ink); margin-top: 0; height: auto; }
+app.app.dark alert.info { background: #1d2b3d; }
+app.app.dark alert.success { background: #1b3326; }
+app.app.dark alert.warning { background: #3a3019; }
+app.app.dark alert.error { background: #3d1d1d; }

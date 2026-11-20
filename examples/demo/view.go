@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"time"
 
 	"bnema.dev/nefergui"
 )
@@ -14,6 +15,30 @@ type Model struct {
 	About              bool
 	Density            string
 	Volume             float64
+	Tab                string
+	WordWrap           bool
+	FontSize           float64
+	SaveUntil          time.Time // a fake save runs until then; zero when idle
+	Saved              bool      // the "saved" alert is shown
+}
+
+// saveDuration is how long the fake save shows its progress bar.
+const saveDuration = 2 * time.Second
+
+// startSave begins a fake save; the progress bar requests frames until it ends.
+func (m *Model) startSave(now time.Time) {
+	m.SaveUntil = now.Add(saveDuration)
+	m.Saved = false
+	m.Status = "Saving…"
+}
+
+// tickSave finishes the fake save once its time has passed.
+func (m *Model) tickSave(now time.Time) {
+	if !m.SaveUntil.IsZero() && !now.Before(m.SaveUntil) {
+		m.SaveUntil = time.Time{}
+		m.Saved = true
+		m.Status = "Saved · session only"
+	}
 }
 
 func navButton(parent nefergui.Node, m *Model, label, page string) {
@@ -36,8 +61,24 @@ func home(parent nefergui.Node, m *Model) {
 		m.NewPending = false
 		m.Status = "Unsaved changes · session only"
 	}
-	inspector := workspace.Aside(nefergui.Class("inspector"))
-	inspector.Text("PROPERTIES", nefergui.Class("eyebrow"))
+	if !m.SaveUntil.IsZero() {
+		editor.ProgressIndeterminate("Saving", nefergui.Key("saving"), nefergui.Class("save-progress"))
+	}
+	if m.Saved && editor.Alert(nefergui.AlertSuccess, "Saved", "The document is kept for this session.", true, nefergui.Key("saved"), nefergui.Class("save-alert")).Dismissed() {
+		m.Saved = false
+	}
+	aside := workspace.Aside(nefergui.Class("inspector"))
+	aside.Text("PROPERTIES", nefergui.Class("eyebrow"))
+	tabs := aside.Tabs(nefergui.Key("property-tabs"))
+	tabs.Tab("General", "general", &m.Tab, nefergui.Key("general"))
+	tabs.Tab("Advanced", "advanced", &m.Tab, nefergui.Key("advanced"))
+	inspector := aside.TabPanel(m.Tab, nefergui.Class("property-panel"))
+	if m.Tab == "advanced" {
+		advanced(inspector, m)
+		aside.Spacer(nefergui.Class("stretch"))
+		aside.Text("Changes stay in this session.", nefergui.Class("hint"))
+		return
+	}
 	inspector.Text("Author", nefergui.Class("field-label"))
 	inspector.Input("Author", &m.Name, nefergui.Key("name"), nefergui.Placeholder("Your name"))
 	if inspector.Button("Apply", nefergui.Key("continue"), nefergui.Disabled(m.Name == "")).Activated() {
@@ -46,10 +87,17 @@ func home(parent nefergui.Node, m *Model) {
 	inspector.Separator()
 	inspector.Text("Interface density", nefergui.Class("field-label"))
 	inspector.Select("Interface density", densities, &m.Density, nefergui.Key("density"))
+	aside.Spacer(nefergui.Class("stretch"))
+	aside.Text("Changes stay in this session.", nefergui.Class("hint"))
+}
+
+func advanced(inspector nefergui.Node, m *Model) {
+	inspector.Text("Editor", nefergui.Class("field-label"))
+	inspector.Switch("Word wrap", &m.WordWrap, nefergui.Key("word-wrap"))
+	inspector.Text("Font size", nefergui.Class("field-label"))
+	inspector.Number("Font size", &m.FontSize, 8, 32, 1, nefergui.Key("font-size"))
 	inspector.Separator()
 	inspector.Slider(fmt.Sprintf("Volume %.0f %%", m.Volume), &m.Volume, 0, 100, 5, nefergui.Key("volume"))
-	inspector.Spacer(nefergui.Class("stretch"))
-	inspector.Text("Changes stay in this session.", nefergui.Class("hint"))
 }
 
 var densities = []string{"Comfortable", "Compact"}
@@ -142,6 +190,15 @@ func app(f *nefergui.Frame, m *Model) {
 	if m.NewPending && header.Button("Cancel", nefergui.Key("cancel-new")).Activated() {
 		m.NewPending = false
 		m.Status = "Ready"
+	}
+	m.tickSave(time.Now())
+	if m.SaveUntil.IsZero() {
+		if header.Button("Save", nefergui.Key("save"), nefergui.Tooltip("Pretend to save the document")).Activated() {
+			m.startSave(time.Now())
+		}
+	} else if header.Button("Stop saving", nefergui.Key("stop-save")).Activated() {
+		m.SaveUntil = time.Time{}
+		m.Status = "Save cancelled"
 	}
 	header.Text("Untitled.txt", nefergui.Class("muted"))
 	header.Spacer(nefergui.Class("stretch"))
