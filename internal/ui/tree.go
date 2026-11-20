@@ -53,6 +53,7 @@ type Frame struct {
 	menus         []menuRef    // menu panels built this frame
 	reveals       []reveal     // selection leads moved by a key this frame
 	virtuals      []virtualRef // virtual lists built this frame, checked after layout
+	splits        []splitRef   // split panes built this frame, checked after layout
 	dialogs       int          // Dialog calls so far; unkeyed dialog index
 	hasTooltip    bool         // an element of this frame has a Tooltip
 	appLayers     int          // Frame.Layer calls so far; unkeyed app layer index

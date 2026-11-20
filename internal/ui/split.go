@@ -3,6 +3,8 @@ package ui
 import (
 	"math"
 	"strings"
+
+	"bnema.dev/nefergui/internal/layout"
 )
 
 // Orientation is the main axis of a SplitPane.
@@ -88,6 +90,7 @@ func (n Node) SplitPane(o Orientation, size *float64, min, max float64, options 
 		}
 	}
 	fixed := clamp(*size)
+	box.frame.splits = append(box.frame.splits, splitRef{box: box.element, splitter: splitter.element, o: o, fixed: fixed, min: lo})
 	if o == Vertical {
 		first.element.fixedH, first.element.hasFixedH = fixed, true
 	} else {
@@ -102,20 +105,47 @@ func splitBounds(box, splitter Node, o Orientation, min, max float64) (float64, 
 	if math.IsNaN(min) || math.IsInf(min, 0) || min < 0 || math.IsNaN(max) || max < 0 || max < min {
 		min, max = 0, math.Inf(1)
 	}
-	tree := box.frame.layout.Tree
-	if r := resultByID(tree, idKey(box.element.identity)); r != nil {
-		room := r.Content.W
-		if o == Vertical {
-			room = r.Content.H
-		}
-		if s := resultByID(r, idKey(splitter.element.identity)); s != nil {
-			if o == Vertical {
-				room -= s.Border.H + s.Margin.Top + s.Margin.Bottom
-			} else {
-				room -= s.Border.W + s.Margin.Left + s.Margin.Right
-			}
-		}
+	if room, ok := splitRoom(box.frame.layout.Tree, box.element, splitter.element, o); ok {
 		max = math.Min(max, math.Max(min, room))
 	}
 	return min, max
+}
+
+// splitRoom returns the room left for the first pane in tree: the container
+// content size minus the splitter size along the main axis.
+func splitRoom(tree *layout.Result, box, splitter *element, o Orientation) (float64, bool) {
+	r := resultByID(tree, idKey(box.identity))
+	if r == nil {
+		return 0, false
+	}
+	room := r.Content.W
+	if o == Vertical {
+		room = r.Content.H
+	}
+	if s := resultByID(r, idKey(splitter.identity)); s != nil {
+		if o == Vertical {
+			room -= s.Border.H + s.Margin.Top + s.Margin.Bottom
+		} else {
+			room -= s.Border.W + s.Margin.Left + s.Margin.Right
+		}
+	}
+	return room, true
+}
+
+// splitRef records a split pane built this frame, checked after layout.
+type splitRef struct {
+	box, splitter *element
+	o             Orientation
+	fixed, min    float64
+}
+
+// splitsOver reports whether any split pane built this frame has a first pane
+// larger than the room its layout left, so a follow-up frame clamps it.
+func (r *runtime) splitsOver(refs []splitRef) bool {
+	for _, v := range refs {
+		if room, ok := splitRoom(r.output.Tree, v.box, v.splitter, v.o); ok && v.fixed > math.Max(v.min, room) {
+			return true
+		}
+	}
+	return false
 }

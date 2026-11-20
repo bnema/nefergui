@@ -159,7 +159,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	arena.reset()
 	virtuals := r.frame.virtuals[:0] // reused across frames
 	clear(r.frame.virtuals)
-	r.frame = Frame{virtuals: virtuals, arena: arena, layers: arena.layers[:0], width: width, height: height, menus: r.menus[:0], generation: gen, now: time.Now(), active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
+	splits := r.frame.splits[:0]
+	clear(r.frame.splits)
+	r.frame = Frame{virtuals: virtuals, splits: splits, arena: arena, layers: arena.layers[:0], width: width, height: height, menus: r.menus[:0], generation: gen, now: time.Now(), active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
 	f := &r.frame
 	r.frameIndex.reset()
 	locked := false // r.mu is held by a commit step below
@@ -238,6 +240,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	r.committed, r.committedArena, r.committedGen = f.root, next, gen
 	if r.output.Tree != nil && f.root != nil && r.virtualsShort(f.virtuals) {
 		f.wake = f.now // the laid-out viewport needs rows that were not built
+	}
+	if r.output.Tree != nil && f.root != nil && r.splitsOver(f.splits) {
+		f.wake = f.now // a split pane overflows the container it was laid out in
 	}
 	r.deadline = f.wake
 	for key, w := range r.widgets {

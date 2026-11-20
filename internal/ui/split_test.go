@@ -3,6 +3,7 @@ package ui
 import (
 	"math"
 	"testing"
+	"time"
 
 	"bnema.dev/nefergui/internal/layout"
 )
@@ -238,4 +239,26 @@ func TestSplitDragBatched(t *testing.T) {
 	}
 	in("release", 180)
 	h.build()
+}
+
+// TestSplitOverflowSettles builds a size larger than the container on the
+// first frame: one follow-up frame clamps it and keeps the splitter inside.
+func TestSplitOverflowSettles(t *testing.T) {
+	for _, o := range []Orientation{Horizontal, Vertical} {
+		size := 900.0
+		h := &splitHarness{r: newRuntime(), o: o, size: &size, max: math.Inf(1)}
+		h.r.width, h.r.height = 640, 480
+		h.build()
+		if h.r.deadline.IsZero() || h.r.deadline.After(time.Now()) {
+			t.Fatalf("o=%d overflow deadline %v", o, h.r.deadline)
+		}
+		h.r.Build(h.view) // the deadline alone drives the follow-up
+		limit := 400.0 - 6
+		if o == Vertical {
+			limit = 300 - 6
+		}
+		if got, at := h.main(); got != limit || at != limit || !h.r.deadline.IsZero() {
+			t.Fatalf("o=%d first %g splitter at %g deadline %v", o, got, at, h.r.deadline)
+		}
+	}
 }
