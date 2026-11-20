@@ -18,7 +18,7 @@ app.app.dark {
   --disabled: #36363c; --disabled-ink: #a1a1aa;
   accent-color: #a1a1aa;
 }
-app, header, footer, aside, main, section, row, nav, button, input { box-sizing: border-box; }
+app, header, footer, aside, main, section, row, nav, button, input, tablerow { box-sizing: border-box; }
 header.header {
   display: flex; flex-direction: row; align-items: center; column-gap: 20px;
   height: 48px; flex-shrink: 0; padding: 6px 12px;
@@ -37,7 +37,6 @@ aside.sidebar {
   padding: 24px 12px 20px; background: var(--sidebar); border-right: 1px solid var(--line);
 }
 aside.sidebar > text { margin-left: 12px; }
-nav.menu { display: flex; flex-direction: column; row-gap: 4px; margin-top: 16px; flex-shrink: 0; height: 84px; }
 button { color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; }
 button:hover { background: var(--hover); }
 button:active { background: var(--selected); }
@@ -45,12 +44,8 @@ button:focus-visible, input:focus-visible, radio:focus-visible, slider:focus-vis
 menubutton:focus-visible, select:focus-visible, switch:focus-visible, tab:focus-visible {
   outline: 2px solid var(--quiet); outline-offset: 2px;
 }
-button.menu-item { height: 40px; flex-shrink: 0; width: 176px; text-align: left; border: 1px solid transparent; padding: 10px 12px; background: transparent; }
-button.menu-item:hover { background: var(--hover); }
-button.menu-item.active { background: var(--selected); font-weight: 600; }
 button.theme-toggle { width: 104px; font-size: 13px; }
 main.content { flex-grow: 1; min-width: 0; padding: 0; overflow: auto; }
-row.workspace { height: 100%; align-items: stretch; }
 column.editor-pane { flex-grow: 1; flex-basis: 0px; min-width: 0; background: var(--surface); }
 row.pane-bar { width: 100%; height: 36px; flex-shrink: 0; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--canvas); }
 text.document-title { font-size: 13px; font-weight: 600; }
@@ -70,7 +65,7 @@ slider { width: 320px; margin-top: 8px; }
 footer.status-bar { display: flex; flex-direction: row; align-items: center; height: 28px; flex-shrink: 0; padding: 4px 12px; background: var(--surface); border-top: 1px solid var(--line); color: var(--secondary); font-size: 12px; }
 app.app.compact aside.inspector { padding-top: 8px; }
 app.app.compact textarea.document-editor { padding: 12px; }
-app.app.compact button.menu-item { padding-top: 6px; padding-bottom: 6px; }
+app.app.compact treerow { height: 24px; }
 /* Popups inherit the root's theme tokens. */
 menubutton, select { background: var(--control); color: var(--ink); border-color: var(--line); }
 menuarrow { color: var(--quiet); }
@@ -102,3 +97,24 @@ app.app.dark alert.info { background: #1d2b3d; }
 app.app.dark alert.success { background: #1b3326; }
 app.app.dark alert.warning { background: #3a3019; }
 app.app.dark alert.error { background: #3d1d1d; }
+/* Data display: split pane, sidebar tree and the files table. */
+splitpane.workspace { height: 100%; align-items: stretch; }
+splitpane.workspace > splitfirst, splitpane.workspace > splitsecond { display: flex; flex-direction: column; }
+splitpane.workspace > splitsecond > aside.inspector { width: 100%; flex-grow: 1; flex-shrink: 1; }
+splitter { background: var(--line); }
+splitter:hover, splitter:focus-visible { background: var(--quiet); }
+tree.files { margin-top: 16px; flex-shrink: 0; color: var(--ink); }
+tree.files:focus-visible, tablebody:focus-visible { outline: 2px solid var(--quiet); outline-offset: -2px; }
+treerow { height: 28px; border-radius: 6px; }
+treerow:hover, tablerow:hover { background: var(--hover); }
+treerow:checked, tablerow:checked { background: var(--selected); }
+treetoggle, sortindicator { color: var(--quiet); }
+column.data-pane { height: 100%; }
+table.data-table { flex-grow: 1; min-height: 0; background: var(--surface); color: var(--ink); }
+tablehead { background: var(--canvas); border-bottom-color: var(--line); color: var(--secondary); font-weight: 600; }
+columnheader { height: 32px; }
+columnheader.sortable:hover, columnheader.sortable:focus-visible { background: var(--hover); }
+columnheader.sortable:focus-visible { outline: 2px solid var(--quiet); }
+colresizer:hover { background: var(--line); }
+tablerow { align-items: center; border-bottom: 1px solid var(--line); }
+cell.num { text-align: right; }

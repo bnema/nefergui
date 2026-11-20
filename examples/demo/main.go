@@ -81,8 +81,11 @@ func run(ctx context.Context, frames int) (err error) {
 	}
 	d := &demo{conn: conn, styles: styles, frames: frames, cursor: neferclient.CursorDefault, model: Model{
 		Page: "home", Status: "Ready", Density: "Comfortable", Volume: 40, Tab: "general", WordWrap: true, FontSize: 14,
+		EditorWidth: 480, Files: nefergui.Selection{Multiple: true}, Folders: [len(folders)]bool{true, true},
+		Data:  newDataSet(dataRows),
 		Notes: "Project notes\n\nA native text workspace built with NeferGUI.\n\nSelect text, edit a paragraph, or paste from your clipboard.\nUse the properties pane to try radio buttons and the slider.\n\nEverything stays in memory for this session.",
 	}}
+	d.model.Files.Set("home")
 	// Close the connection first (it destroys every Wayland object), then
 	// free the renderer and its GPU resources.
 	defer func() {

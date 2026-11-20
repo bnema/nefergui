@@ -35,3 +35,31 @@ func TestFakeSaveEndsAndShowsAlert(t *testing.T) {
 		t.Fatalf("save did not finish: %+v", m)
 	}
 }
+
+func TestDataSortPermutesOrder(t *testing.T) {
+	d := newDataSet(500)
+	d.Sort.Column, d.Sort.Descending = 1, true
+	d.sortRows()
+	for i := 1; i < len(d.Order); i++ {
+		if d.size[d.Order[i-1]] < d.size[d.Order[i]] {
+			t.Fatalf("rows %d and %d out of order", i-1, i)
+		}
+	}
+	d.Sort.Column, d.Sort.Descending = 0, false
+	d.sortRows()
+	if d.Names[d.Order[0]] != "file-00000.txt" {
+		t.Fatalf("first by name = %s", d.Names[d.Order[0]])
+	}
+}
+
+func TestSidebarOpensPages(t *testing.T) {
+	m := Model{Page: "home"}
+	m.openFile("data")
+	if m.Page != "data" {
+		t.Fatalf("page = %s", m.Page)
+	}
+	m.openFile("notes.txt")
+	if m.Page != "data" || m.Status == "" {
+		t.Fatalf("sample doc changed page: %+v", m.Page)
+	}
+}

@@ -20,6 +20,72 @@ type Model struct {
 	FontSize           float64
 	SaveUntil          time.Time // a fake save runs until then; zero when idle
 	Saved              bool      // the "saved" alert is shown
+	EditorWidth        float64   // editor pane width; the inspector takes the rest
+	Files              nefergui.Selection
+	Folders            [len(folders)]bool // expanded state per folder
+	Data               dataSet
+}
+
+// sidebarFile is a sidebar tree leaf: page opens a demo page; an empty page
+// is a sample document that only reports in the status bar.
+type sidebarFile struct{ label, value, page string }
+
+var folders = [...]struct {
+	label, value string
+	files        []sidebarFile
+}{
+	{"Documents", "documents", []sidebarFile{
+		{"Untitled.txt", "home", "home"},
+		{"notes.txt", "notes.txt", ""},
+		{"todo.md", "todo.md", ""},
+	}},
+	{"Workspace", "workspace", []sidebarFile{
+		{"Files table", "data", "data"},
+		{"Preferences", "settings", "settings"},
+	}},
+}
+
+// sidebarTree draws the folders and files; Activated opens the item, and a
+// plain click on a page item opens it too, like the former navigation buttons.
+func sidebarTree(parent nefergui.Node, m *Model) {
+	tree, ev := parent.Tree(&m.Files, nefergui.Key("files"), nefergui.Class("files"))
+	for i := range folders {
+		f := &folders[i]
+		group, branch := tree.TreeBranch(f.label, f.value, m.Folders[i], nefergui.Key(f.value))
+		if branch.Toggled() {
+			m.Folders[i] = !m.Folders[i]
+		}
+		if !m.Folders[i] {
+			continue
+		}
+		for _, file := range f.files {
+			group.TreeItem(file.label, file.value, nefergui.Key(file.value))
+		}
+	}
+	if v, ok := ev.Activated(); ok {
+		m.openFile(v)
+	} else if ev.Changed() && m.Files.Len() == 1 {
+		if v, ok := m.Files.Lead(); ok {
+			m.openFile(v)
+		}
+	}
+}
+
+// openFile opens the page of a sidebar value; sample documents only report.
+func (m *Model) openFile(v string) {
+	for i := range folders {
+		for _, file := range folders[i].files {
+			if file.value != v {
+				continue
+			}
+			if file.page != "" {
+				m.Page = file.page
+			} else {
+				m.Status = "Sample documents are not stored · " + file.label
+			}
+			return
+		}
+	}
 }
 
 // saveDuration is how long the fake save shows its progress bar.
@@ -41,18 +107,9 @@ func (m *Model) tickSave(now time.Time) {
 	}
 }
 
-func navButton(parent nefergui.Node, m *Model, label, page string) {
-	opts := []nefergui.ButtonOption{nefergui.Key(page), nefergui.Class("menu-item")}
-	if m.Page == page {
-		opts = append(opts, nefergui.Class("active"))
-	}
-	if parent.Button(label, opts...).Activated() {
-		m.Page = page
-	}
-}
 func home(parent nefergui.Node, m *Model) {
-	workspace := parent.Row(nefergui.Class("workspace"))
-	editor := workspace.Column(nefergui.Class("editor-pane"))
+	left, right, _ := parent.SplitPane(nefergui.Horizontal, &m.EditorWidth, 240, 1600, nefergui.Key("workspace"), nefergui.Class("workspace"))
+	editor := left.Column(nefergui.Class("editor-pane"))
 	tab := editor.Row(nefergui.Class("pane-bar"))
 	tab.Text("Untitled.txt", nefergui.Class("document-title"))
 	tab.Spacer(nefergui.Class("stretch"))
@@ -64,7 +121,7 @@ func home(parent nefergui.Node, m *Model) {
 	if m.Saved && editor.Alert(nefergui.AlertSuccess, "Saved", "The document is kept for this session.", true, nefergui.Key("saved"), nefergui.Class("save-alert")).Dismissed() {
 		m.Saved = false
 	}
-	aside := workspace.Aside(nefergui.Class("inspector"))
+	aside := right.Aside(nefergui.Class("inspector"))
 	aside.Text("PROPERTIES", nefergui.Class("eyebrow"))
 	tabs := aside.Tabs(nefergui.Key("property-tabs"))
 	tabs.Tab("General", "general", &m.Tab, nefergui.Key("general"))
@@ -126,6 +183,7 @@ func fileMenu(header nefergui.Node, m *Model) {
 	}
 	if menu.Item("Preferences").Activated() {
 		m.Page = "settings"
+		m.Files.Set("settings")
 	}
 	menu.Separator()
 	if menu.Item("About").Activated() {
@@ -167,6 +225,7 @@ func (m *Model) requestNew() {
 	m.Notes = ""
 	m.NewPending = false
 	m.Page = "home"
+	m.Files.Set("home")
 	m.Status = "New document · session only"
 }
 
@@ -211,18 +270,18 @@ func app(f *nefergui.Frame, m *Model) {
 	body := root.Row(nefergui.Class("body"))
 	sidebar := body.Aside(nefergui.Class("sidebar"))
 	sidebar.Text("DOCUMENTS", nefergui.Class("eyebrow"))
-	menu := sidebar.Nav(nefergui.Class("menu"))
-	navButton(menu, m, "Untitled.txt", "home")
-	navButton(menu, m, "Preferences", "settings")
+	sidebarTree(sidebar, m)
 	sidebar.Spacer(nefergui.Class("stretch"))
 	sidebar.Text("Local workspace", nefergui.Class("sidebar-note"))
-	sidebar.Text("1 document · in memory", nefergui.Class("hint"))
+	sidebar.Text("3 documents · in memory", nefergui.Class("hint"))
 	content := body.Main(nefergui.Class("content"))
 	switch m.Page {
 	case "home":
 		home(content, m)
 	case "settings":
 		settings(content, m)
+	case "data":
+		dataPage(content, m)
 	}
 	footer := root.Footer(nefergui.Class("status-bar"))
 	footer.Text(m.Status)
