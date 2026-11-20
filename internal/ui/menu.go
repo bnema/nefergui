@@ -2,6 +2,7 @@ package ui
 
 import (
 	"math"
+	"time"
 
 	"bnema.dev/nefergui/internal/layout"
 )
@@ -77,14 +78,14 @@ func (n Node) MenuButton(label string, options ...MenuOption) (Menu, bool) {
 		writeOpen(open, false)
 		return Menu{}, false
 	}
-	m, ok := f.menuPanel(e, st, st, open)
+	m, ok := f.menuPanel(e, st, st, open, SideBelow, 2, 0)
 	writeOpen(open, ok)
 	return m, ok
 }
 
 // menuPanel builds the internal layer and panel of an open menu level owned
 // by trigger. A dismissal closes the level and builds nothing.
-func (f *Frame) menuPanel(trigger *element, st, root *widgetState, open *bool) (Menu, bool) {
+func (f *Frame) menuPanel(trigger *element, st, root *widgetState, open *bool, side Side, gap float64, level int) (Menu, bool) {
 	if st.layerKey == "" {
 		st.layerKey = idKey(trigger.identity)
 	}
@@ -93,8 +94,9 @@ func (f *Frame) menuPanel(trigger *element, st, root *widgetState, open *bool) (
 		closeMenu(st)
 		return Menu{}, false
 	}
+	layer.element.menuLevel = level
 	panel := layer.child("menu", "menu", nil)
-	panel.Anchor(Node{f, trigger, f.generation}, SideBelow, 2)
+	panel.Anchor(Node{f, trigger, f.generation}, side, gap)
 	st.count = 0
 	f.menus = append(f.menus, menuRef{panel.element, st})
 	return Menu{frame: f, panel: panel.element, st: st, root: root, open: open, generation: f.generation}, true
@@ -104,8 +106,20 @@ func (m Menu) node() Node { return Node{m.frame, m.panel, m.generation} }
 
 // Item adds an item to the menu.
 func (m Menu) Item(label string, options ...ItemOption) ItemEvent {
+	_, _, ev, ok := m.item(label, options)
+	if ok && ev.activated {
+		closeMenu(m.root)
+		writeOpen(m.open, false)
+	}
+	return ev
+}
+
+// item builds a menuitem with its label and applies its highlight events. It
+// returns the item, its index and its activation; ok is false for a zero or
+// stale Menu.
+func (m Menu) item(label string, options []ItemOption) (Node, int, ItemEvent, bool) {
 	if m.frame == nil || !m.node().check() {
-		return ItemEvent{}
+		return Node{}, 0, ItemEvent{}, false
 	}
 	var stack [8]ContainerOption
 	opts := stack[:0]
@@ -126,7 +140,7 @@ func (m Menu) Item(label string, options ...ItemOption) ItemEvent {
 	i := m.st.count
 	m.st.count++
 	if e.disabled {
-		return ItemEvent{}
+		return child, i, ItemEvent{}, true
 	}
 	if m.st.keyOpened {
 		// Opened by keyboard: highlight the first enabled item.
@@ -145,11 +159,70 @@ func (m Menu) Item(label string, options ...ItemOption) ItemEvent {
 			ev.activated = true
 		}
 	}
-	if ev.activated {
-		closeMenu(m.root)
-		writeOpen(m.open, false)
+	return child, i, ev, true
+}
+
+// submenuDelay is how long the pointer rests before a submenu opens or,
+// after it moved to another item, closes.
+const submenuDelay = 300 * time.Millisecond
+
+// Submenu adds an item that opens a nested menu to its right (to its left
+// when there is no room). The menu opens when the pointer rests on the item,
+// on a click, or with Right; Left or Escape closes it. It returns the nested
+// menu and true while it is open.
+func (m Menu) Submenu(label string, options ...ItemOption) (Menu, bool) {
+	child, i, _, ok := m.item(label, options)
+	if !ok {
+		return Menu{}, false
 	}
-	return ev
+	f, e, st := m.frame, child.element, m.st
+	e.submenu = true
+	arrow := child.child("menuarrow", "", nil)
+	arrow.element.text = "›"
+	cs := f.widget(e)
+	if e.disabled {
+		if st.sub == i {
+			st.sub = -1
+		}
+		closeMenu(cs)
+		return Menu{}, false
+	}
+	for _, in := range e.events {
+		if in.Kind != "activate" {
+			continue
+		}
+		switch {
+		case in.Text == "key":
+			st.sub, cs.keyOpened = i, true
+		case st.sub == i:
+			st.sub, st.hoverItem = -1, -1 // stay closed while the pointer rests
+		default:
+			st.sub = i
+		}
+	}
+	switch {
+	case st.sub != i && st.hoverItem == i:
+		if due := st.hoverAt.Add(submenuDelay); f.now.Before(due) {
+			f.wakeAt(due)
+		} else {
+			st.sub = i
+		}
+	case st.sub == i && st.hoverItem >= 0 && st.hoverItem != i:
+		if due := st.hoverAt.Add(submenuDelay); f.now.Before(due) {
+			f.wakeAt(due)
+		} else {
+			st.sub = -1
+		}
+	}
+	if st.sub != i {
+		closeMenu(cs)
+		return Menu{}, false
+	}
+	sub, open := f.menuPanel(e, cs, m.root, m.open, SideRight, 0, m.panel.parent.menuLevel+1)
+	if !open {
+		st.sub, st.hoverItem = -1, -1 // dismissed: no hover reopen until the pointer moves
+	}
+	return sub, open
 }
 
 // Separator adds a divider line; it is not an item.
