@@ -435,12 +435,14 @@ func (f *Frame) paintHighlights() {
 	}
 }
 
-// menuPending is the last highlight route queued in a menu panel. Until the
-// next Build takes it, it is newer than the committed highlighted flag, so
-// keys pressed before that frame continue from it.
+// menuPending is the last highlight route queued in a menu panel. The first
+// Build started after it takes it; until that Build commits, it is newer than
+// the committed highlighted flag, so keys continue from it. It holds
+// identities because a Build already running when it was queued may commit
+// a new tree before the consuming Build does.
 type menuPending struct {
-	panel, item *element
-	generation  uint64 // r.generation when queued; the next Build invalidates it
+	panel, item *identity
+	generation  uint64 // r.generation when queued; consumed by Build generation+1
 }
 
 // highlighted is the panel's current item: the pending highlight while no
@@ -448,8 +450,8 @@ type menuPending struct {
 // returns the item's index among the panel's items and the item count.
 func (r *runtime) highlighted(panel *element) (*element, int, int) {
 	p := r.state.menuPending
-	var want *element
-	if p.generation == r.generation && p.item != nil && p.panel == panel {
+	var want *identity
+	if r.committedGen <= p.generation && p.item != nil && p.panel.same(panel.identity) {
 		want = p.item
 	}
 	var current *element
@@ -458,7 +460,7 @@ func (r *runtime) highlighted(panel *element) (*element, int, int) {
 		if c.typ != "menuitem" {
 			continue
 		}
-		if (want != nil && c == want) || (want == nil && c.highlighted) {
+		if (want != nil && (c.identity == want || c.identity.same(want))) || (want == nil && c.highlighted) {
 			current, cur = c, n
 		}
 		n++
@@ -469,7 +471,7 @@ func (r *runtime) highlighted(panel *element) (*element, int, int) {
 // queueHighlight queues a highlight of item and remembers it as pending.
 func (r *runtime) queueHighlight(item *element, text string) {
 	r.pending = append(r.pending, inputEvent{Target: item.identity, Kind: "highlight", Text: text})
-	r.state.menuPending = menuPending{panel: item.parent, item: item, generation: r.generation}
+	r.state.menuPending = menuPending{panel: item.parent.identity, item: item.identity, generation: r.generation}
 }
 
 // submenuRest queues "rest" on a submenu panel when the pointer enters a

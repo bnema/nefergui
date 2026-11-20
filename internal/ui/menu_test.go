@@ -438,3 +438,73 @@ func TestMenuTabWithoutFocusMoveRedraws(t *testing.T) {
 		t.Fatal("tab did not close the menu")
 	}
 }
+
+// duringBuild wraps view so the next Build routes keys while it runs, after
+// the generation increment and before the commit.
+func duringBuild(r *runtime, view func(*Frame), keys *[]string) func(*Frame) {
+	return func(f *Frame) {
+		view(f)
+		for _, k := range *keys {
+			r.route(key(k))
+		}
+		*keys = nil
+	}
+}
+
+func TestMenuKeysDuringBuild(t *testing.T) {
+	r := menuRuntime()
+	var hits [4]int
+	var open bool
+	var keys []string
+	view := duringBuild(r, fourItems(&hits, &open), &keys)
+	r.Build(view)
+	click(r, view, 5, 5)
+	settle(r, view)
+	r.route(key("down")) // A
+	settle(r, view)
+	r.route(key("down")) // B, queued before the build
+	keys = []string{"down"}
+	r.Build(view) // routes down (D, skipping Off) while B is still being built
+	settle(r, view)
+	if got := highlighted(r); len(got) != 1 || got[0] != 3 {
+		t.Fatalf("down during build: highlighted %v, want [3]", got)
+	}
+	r.route(key("home"))
+	settle(r, view)
+	keys = []string{"down"}
+	r.Redraw()
+	r.Build(view) // routes down to B while A is committed
+	r.route(key("return"))
+	settle(r, view)
+	if hits != [4]int{0, 1, 0, 0} || open {
+		t.Fatalf("down during build, return: hits %v, open %v", hits, open)
+	}
+}
+
+func TestMenuPendingDoesNotLeakIntoReopenedMenu(t *testing.T) {
+	r := menuRuntime()
+	var hits [4]int
+	var open bool
+	var keys []string
+	view := duringBuild(r, fourItems(&hits, &open), &keys)
+	r.Build(view)
+	click(r, view, 5, 5)
+	settle(r, view)
+	r.route(key("down"))
+	r.route(key("down")) // pending B
+	r.route(key("escape"))
+	settle(r, view)
+	if open {
+		t.Fatal("escape did not close the menu")
+	}
+	click(r, view, 5, 5)
+	settle(r, view)
+	if got := highlighted(r); len(got) != 0 {
+		t.Fatalf("reopened menu: highlighted %v, want none", got)
+	}
+	r.route(key("down"))
+	settle(r, view)
+	if got := highlighted(r); len(got) != 1 || got[0] != 0 {
+		t.Fatalf("reopened menu, down: highlighted %v, want [0]", got)
+	}
+}

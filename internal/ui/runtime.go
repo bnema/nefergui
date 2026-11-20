@@ -33,6 +33,7 @@ type runtime struct {
 	wake                 chan struct{}
 	generation           uint64
 	committed            *element
+	committedGen         uint64          // generation of the Build that produced committed
 	frame                Frame           // reused every build; Node handles are fenced by generation
 	arenas               [2]elementArena // one holds the committed tree, the other builds the next
 	committedArena       int
@@ -207,7 +208,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		opts.Arena.Keep(out.Display) // recycle the list grown by the decorations
 		r.output, r.outputArena = out, nextLayout
 	}
-	r.committed, r.committedArena = f.root, next
+	r.committed, r.committedArena, r.committedGen = f.root, next, gen
 	r.deadline = f.wake
 	for key, w := range r.widgets {
 		if w.seen != gen {
