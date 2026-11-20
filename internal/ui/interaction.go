@@ -477,7 +477,8 @@ func (r *runtime) route(in platformInput) {
 					s.capture = target.identity
 				}
 				// A press inside a menu keeps focus on its trigger, so Down reopens it.
-				// A Number stepper press keeps focus in its field.
+				// A Number stepper press keeps focus in its field, and a table
+				// column resizer press keeps the focus where it was.
 				focusTarget := target
 				if c := selectContainer(target); c != nil {
 					focusTarget = c // a press on an item focuses its container
@@ -486,7 +487,7 @@ func (r *runtime) route(in platformInput) {
 						focusTarget = c // a chevron press focuses its tree
 					}
 				}
-				if in.Button == pointerPrimary && !inMenu(hit) && (target == nil || target.typ != "stepper") && r.setFocus(focusTarget, false) {
+				if in.Button == pointerPrimary && !inMenu(hit) && (target == nil || (target.typ != "stepper" && target.typ != "colresizer")) && r.setFocus(focusTarget, false) {
 					changed = true
 				}
 				if in.Button == pointerPrimary && focusable(target) && (target.typ == "input" || target.typ == "textarea") {

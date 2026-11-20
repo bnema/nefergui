@@ -26,6 +26,7 @@ type widgetState struct {
 	numFormatted    bool    // Number: numText is valid
 	numEditing      bool    // Number: the input had focus last frame
 	splitStart      float64 // SplitPane: first pane size when the splitter press began
+	colStart        float64 // Table: column width when the resizer press began
 }
 
 // widget returns the state owned by owner, creating it on first use, and

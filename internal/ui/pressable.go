@@ -107,7 +107,7 @@ func pressHover(hit *element) *identity {
 // activation, double and secondary presses, drags and pressed hover.
 func pressLike(typ string) bool {
 	switch typ {
-	case "pressable", "select", "menubutton", "menuitem", "stepper", "splitter", "listitem", "vlrow", "treerow", "treetoggle", "tablerow", "columnheader":
+	case "pressable", "select", "menubutton", "menuitem", "stepper", "splitter", "listitem", "vlrow", "treerow", "treetoggle", "tablerow", "columnheader", "colresizer":
 		return true
 	}
 	return false

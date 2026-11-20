@@ -13,6 +13,7 @@ type tableHarness struct {
 	sel       *IndexSelection
 	sort      *TableSort
 	sorted    int
+	resized   int
 	count     int
 	extra     Node
 	changed   int
@@ -46,6 +47,9 @@ func (h *tableHarness) view(f *Frame) {
 			h.extra = row.Cell()
 			h.extra.Text("extra")
 		}
+	}
+	if t.Resized() {
+		h.resized++
 	}
 	if t.SortChanged() {
 		h.sorted++
@@ -261,15 +265,95 @@ func TestTableSortKeys(t *testing.T) {
 	}
 }
 
+func (h *tableHarness) resizer(k int) *element {
+	for _, c := range h.header(k).children {
+		if c.typ == "colresizer" {
+			return c
+		}
+	}
+	return nil
+}
+
+// drag presses column k's resizer and moves it by each dx in turn, building
+// after every input, then releases.
+func (h *tableHarness) drag(k int, dxs ...float64) {
+	b := resultByID(h.r.output.Tree, idKey(h.resizer(k).identity)).Border
+	x, y := b.X+b.W/2, b.Y+b.H/2
+	in := func(kind string, x float64) {
+		h.r.route(platformInput{Kind: kind, X: x, Y: y, Button: pointerPrimary})
+		h.build()
+	}
+	in("motion", x)
+	in("press", x)
+	for _, dx := range dxs {
+		in("motion", x+dx)
+	}
+	in("release", x+dxs[len(dxs)-1])
+}
+
+func (h *tableHarness) aligned(t *testing.T) {
+	t.Helper()
+	row := h.row(0)
+	for k := range h.columns {
+		hx, hw := h.box(h.header(k))
+		cx, cw := h.box(row.children[k])
+		if hx != cx || hw != cw {
+			t.Fatalf("column %d header x %g w %g, cell x %g w %g", k, hx, hw, cx, cw)
+		}
+	}
+}
+
+func TestTableResize(t *testing.T) {
+	sort := &TableSort{Column: -1}
+	h := newSortTable(sort)
+	body := h.body().identity
+	h.r.state.focus = body
+	h.drag(0, 30)
+	if h.columns[0].Width != 150 || h.resized != 1 {
+		t.Fatalf("widen: width %g resized %d", h.columns[0].Width, h.resized)
+	}
+	if _, w := h.box(h.header(0)); w != 150 {
+		t.Fatalf("header width %g", w)
+	}
+	h.aligned(t)
+	h.drag(0, -20, -60)
+	if h.columns[0].Width != 90 || h.resized != 3 {
+		t.Fatalf("shrink: width %g resized %d", h.columns[0].Width, h.resized)
+	}
+	h.aligned(t)
+	h.drag(1, -500) // MinWidth 60
+	if h.columns[1].Width != 60 {
+		t.Fatalf("min clamp: width %g", h.columns[1].Width)
+	}
+	h.drag(2, -500) // default MinWidth 40
+	if h.columns[2].Width != 40 {
+		t.Fatalf("default min clamp: width %g", h.columns[2].Width)
+	}
+	h.aligned(t)
+	n := h.resized
+	h.drag(1, -10) // already at MinWidth: no change
+	if h.resized != n {
+		t.Fatalf("resized %d without a change", h.resized-n)
+	}
+	if *sort != (TableSort{Column: -1}) || h.sorted != 0 {
+		t.Fatalf("resize sorted: %+v %d", *sort, h.sorted)
+	}
+	if !h.r.state.focus.same(body) {
+		t.Fatalf("resizer took focus: %v", h.r.state.focus)
+	}
+	if focusable(h.resizer(0)) {
+		t.Fatal("resizer focusable")
+	}
+	last := h.resizer(len(h.columns) - 1)
+	if !last.disabled || resultByID(h.r.output.Tree, idKey(last.identity)) != nil {
+		t.Fatal("last column resizer not hidden and inert")
+	}
+}
+
 func TestTableResizerPressDoesNotSort(t *testing.T) {
 	sort := &TableSort{Column: -1}
 	h := newSortTable(sort)
-	var resizer *element
-	for _, c := range h.header(0).children {
-		if c.typ == "colresizer" {
-			resizer = c
-		}
-	}
+	resizer := h.resizer(0)
 	h.clickOn(resizer)
 	if *sort != (TableSort{Column: -1}) || h.sorted != 0 {
 		t.Fatalf("resizer press sorted: %+v %d", *sort, h.sorted)

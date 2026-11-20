@@ -34,6 +34,7 @@ type Table struct {
 	rows        Rows
 	columns     []TableColumn
 	sortChanged bool
+	resized     bool
 }
 
 // First is the first built row.
@@ -54,7 +55,7 @@ func (t Table) Activated() (int, bool) { return t.rows.activated, t.rows.hasActi
 func (t Table) SortChanged() bool { return t.sortChanged }
 
 // Resized reports that a column width changed this frame.
-func (t Table) Resized() bool { return false }
+func (t Table) Resized() bool { return t.resized }
 
 // TableRow is one built row of a Table. Do not retain it.
 type TableRow struct {
@@ -105,9 +106,6 @@ func (n Node) Table(columns []TableColumn, sort *TableSort, count int, rowHeight
 			class = "last"
 		}
 		h := childPreset[ContainerOption](head, "columnheader", "columnheader", "", false, class, nil)
-		if class == "" {
-			h.element.fixedW, h.element.hasFixedW = columnWidth(c), true
-		}
 		sortable := c.Sortable && sort != nil
 		h.element.focusable = sortable
 		if sortable {
@@ -128,7 +126,16 @@ func (n Node) Table(columns []TableColumn, sort *TableSort, count int, rowHeight
 		}
 		h.Text(c.Title)
 		h.child("sortindicator", "", nil)
-		h.child("colresizer", "", nil)
+		resizer := h.child("colresizer", "", nil)
+		if class != "" {
+			// The last column fills the table: its resizer is hidden and inert.
+			resizer.element.disabled = true
+		} else {
+			if resizeColumn(resizer, &columns[i]) {
+				t.resized = true
+			}
+			h.element.fixedW, h.element.hasFixedW = columnWidth(columns[i]), true
+		}
 	}
 	if sort != nil {
 		// Set after every header ran, so an activation updates them all.
@@ -155,4 +162,29 @@ func boolDir(descending bool) uint8 {
 		return 1
 	}
 	return 0
+}
+
+// resizeColumn applies the drags of a column resizer to c and reports whether
+// its width changed. The drag starts from the laid-out width at press.
+func resizeColumn(resizer Node, c *TableColumn) bool {
+	if !resizer.valid() || resizer.inert() {
+		return false
+	}
+	w := resizer.frame.widget(resizer.element)
+	st := &resizer.frame.state
+	if resizer.element.identity.same(st.capture) && st.down && st.button == pointerPrimary && !st.dragged {
+		w.colStart = columnWidth(*c)
+	}
+	original := c.Width
+	low := columnWidth(TableColumn{MinWidth: c.MinWidth})
+	for _, in := range resizer.element.events {
+		if in.Kind == "drag" {
+			if v := w.colStart + in.X - st.pressX; v > low {
+				c.Width = v
+			} else {
+				c.Width = low
+			}
+		}
+	}
+	return c.Width != original && !(math.IsNaN(c.Width) && math.IsNaN(original))
 }
