@@ -546,3 +546,22 @@ func TestPointerLeaveClearsHoverKeepsCapture(t *testing.T) {
 		t.Fatal("idle redraw after leave/release")
 	}
 }
+
+func TestEditorIgnoresControlCharacters(t *testing.T) {
+	r := newRuntime()
+	r.width, r.height = 200, 100
+	value := "ab"
+	view := func(f *Frame) { f.Root().Input("Name", &value, Key("name")) }
+	r.Build(view)
+	r.route(key("tab"))
+	r.Build(view)
+	for _, k := range []struct{ name, text string }{{"escape", "\x1b"}, {"x", "\x7f"}, {"x", "a\x01"}, {"c", "c"}} {
+		in := key(k.name)
+		in.Key.Text = k.text
+		r.route(in)
+		r.Build(view)
+	}
+	if value != "abc" {
+		t.Fatalf("value %q, want %q", value, "abc")
+	}
+}

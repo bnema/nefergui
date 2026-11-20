@@ -235,6 +235,20 @@ func (r *runtime) focusOrder() []*element {
 	return result
 }
 
+// typable reports text an editor inserts: non-empty with no C0 control or
+// DEL. Keys such as Escape carry a control character as their text.
+func typable(text string) bool {
+	if text == "" {
+		return false
+	}
+	for _, c := range text {
+		if c < 0x20 || c == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
 // inMenu reports whether e lies in a menu layer.
 func inMenu(e *element) bool {
 	for ; e != nil; e = e.parent {
@@ -574,7 +588,7 @@ func (r *runtime) route(in platformInput) {
 					if in.Ctrl && !in.Key.Repeat {
 						r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "edit-key", Text: name, Ctrl: true, Shift: in.Shift})
 						changed = true
-					} else if !in.Ctrl && in.Key.Text != "" && !r.composing(e.identity) {
+					} else if !in.Ctrl && typable(in.Key.Text) && !r.composing(e.identity) {
 						r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "text", Text: in.Key.Text})
 						changed = true
 					}
@@ -588,7 +602,7 @@ func (r *runtime) route(in platformInput) {
 						queue(e, "submit")
 					}
 				default:
-					if in.Key.Text != "" && !in.Ctrl && !r.composing(e.identity) {
+					if typable(in.Key.Text) && !in.Ctrl && !r.composing(e.identity) {
 						r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "text", Text: in.Key.Text})
 						changed = true
 					}
