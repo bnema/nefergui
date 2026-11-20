@@ -18,8 +18,11 @@ func (n Node) Tab(label, value string, selected *string, options ...ButtonOption
 	return ChangeEvent{}
 }
 
-// TabPanel is keyed by value, so each tab's subtree keeps its own state.
-// An author Key option overrides the value key.
+// TabPanel is keyed by value, so panels for different values never share
+// identities. Only the shown panel is built: a hidden panel's control state
+// (caret, undo history, Number draft) is dropped, so keep values in the app
+// model. The value key shares the sibling key space (a sibling Key("general")
+// collides with TabPanel("general")); an author Key option replaces it.
 func (n Node) TabPanel(value string, options ...ContainerOption) Node {
 	return childPreset(n, "tabpanel", "tabpanel", value, true, "", options)
 }
@@ -37,25 +40,33 @@ func enabledTabs(e *element, visit func(*element) bool) {
 	}
 }
 
-// tabStop reports whether Tab traversal reaches e: the selected tab, or the
-// first enabled tab when no enabled sibling is selected (roving tab stop).
-func tabStop(e *element) bool {
-	if e.checked {
-		return true
-	}
-	var first *element
-	selected := false
+// tabStop reports whether Tab traversal reaches e. Among the enabled,
+// laid-out sibling tabs the stop is the focused tab, else the selected one,
+// else the first (roving tab stop).
+func (r *runtime) tabStop(e *element) bool {
+	var first, checked, focused *element
 	enabledTabs(e, func(c *element) bool {
+		if resultByID(r.output.Tree, idKey(c.identity)) == nil {
+			return true
+		}
 		if first == nil {
 			first = c
 		}
-		if c.checked {
-			selected = true
-			return false
+		if checked == nil && c.checked {
+			checked = c
+		}
+		if c.identity.same(r.state.focus) {
+			focused = c
 		}
 		return true
 	})
-	return !selected && first == e
+	switch {
+	case focused != nil:
+		return focused == e
+	case checked != nil:
+		return checked == e
+	}
+	return first == e
 }
 
 // tabSibling resolves arrow, Home and End on a focused tab to the enabled,

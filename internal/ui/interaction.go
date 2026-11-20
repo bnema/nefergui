@@ -218,7 +218,7 @@ func (r *runtime) focusOrder() []*element {
 			return
 		}
 		e := r.lookup(n.ID)
-		if focusable(e) && (e.typ != "tab" || tabStop(e)) {
+		if focusable(e) && (e.typ != "tab" || r.tabStop(e)) {
 			result = append(result, e)
 		}
 		for _, child := range n.Children {

@@ -46,10 +46,10 @@ Sliders are left-to-right: minimum is at the left edge. CSS `direction` is not p
 
 `Tabs(...)` returns a tab-list row. `Tab(label, value, &selected, ...)` in it sets `selected` to `value` on click, Enter or Space, and reports `Changed()` only when the selection differs. The selected tab matches `:checked`.
 
-- Tab reaches one tab per list: the selected one, or the first enabled tab when none is selected.
+- Tab reaches one tab per list, among its enabled, laid-out tabs: the focused tab, else the selected one, else the first.
 - On a focused tab, Left/Up and Right/Down select and focus the previous or next enabled tab, wrapping; Home and End jump to the first and last. Disabled tabs are skipped.
 
-`TabPanel(value, ...)` returns a container keyed by `value`, so each tab's subtree keeps its own control state (an Input in one panel keeps its editor when another panel is shown). A `Key` option replaces the value key.
+`TabPanel(value, ...)` returns a container keyed by `value`, so panels for different values never share identities: an Input in one panel never reuses another panel's editor. Only the shown panel is built, so a hidden panel's control state (caret, undo history, Number draft) is dropped; keep values in the app model. The value key shares the sibling key space, so a sibling `Key("general")` collides with `TabPanel("general")`. A `Key` option replaces the value key.
 
 ```go
 tabs := root.Tabs()
