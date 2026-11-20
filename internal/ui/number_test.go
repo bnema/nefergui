@@ -226,3 +226,115 @@ func TestNumberInert(t *testing.T) {
 		t.Fatal("nil value changed")
 	}
 }
+
+func TestNumberKeyedSwapKeepsDraftAndValue(t *testing.T) {
+	r := newRuntime()
+	r.styles = css.Compile(css.UA(), css.Parse(`input {width:100px;height:24px} stepper {width:24px;height:24px}`))
+	a, b := 1.0, 2.0
+	swapped := false
+	view := func(f *Frame) {
+		root := f.Root()
+		first, second := "a", "b"
+		pa, pb := &a, &b
+		if swapped {
+			first, second, pa, pb = "b", "a", &b, &a
+		}
+		root.Number("A", pa, 0, 100, 1, Key(first))
+		root.Number("B", pb, 0, 100, 1, Key(second))
+	}
+	r.Build(view)
+	r.route(key("tab"))
+	r.Build(view)
+	r.route(platformInput{Kind: "key", Key: keyEvent{Text: "5", Pressed: true}})
+	r.Build(view)
+	swapped = true
+	r.Redraw()
+	r.Build(view)
+	if r.state.focus == nil || r.state.focus.parent.key != "a" {
+		t.Fatalf("focus did not follow number a")
+	}
+	if got := r.committed.children[1].children[0].text; got != "15" {
+		t.Fatalf("a's draft after swap: %q", got)
+	}
+	r.route(key("tab"))
+	r.Build(view)
+	r.Build(view)
+	if a != 15 || b != 2 {
+		t.Fatalf("blur commit after swap: a=%v b=%v", a, b)
+	}
+}
+
+func TestNumberUntouchedNeverChanges(t *testing.T) {
+	h := newNumberHarness(0.123456789, 0, 10, 0.5)
+	h.focusInput()
+	h.route(key("tab"))
+	if h.value != 0.123456789 || h.changes != 0 {
+		t.Fatalf("untouched blur changed %v", h.value)
+	}
+	h = newNumberHarness(3e-7, 0, 1, 1e-7)
+	h.focusInput()
+	h.route(key("up"))
+	if math.Abs(h.value-4e-7) > 1e-15 {
+		t.Fatalf("tiny step: %v", h.value)
+	}
+	h = newNumberHarness(2.5, 0, 10, 1)
+	h.focusInput()
+	h.route(key("tab"))
+	if h.value != 2.5 || h.changes != 0 {
+		t.Fatalf("external off-grid value changed on Tab-through: %v", h.value)
+	}
+}
+
+func TestNumberExternalChangeWhileFocusedUnedited(t *testing.T) {
+	h := newNumberHarness(3, 0, 10, 1)
+	h.focusInput()
+	h.value = 8
+	h.r.Redraw()
+	h.build()
+	if h.text() != "8" {
+		t.Fatalf("unedited draft did not follow: %q", h.text())
+	}
+	h.route(key("tab"))
+	if h.value != 8 || h.text() != "8" {
+		t.Fatalf("value %v text %q", h.value, h.text())
+	}
+	// An edited draft is kept.
+	h.route(key("tab"))
+	h.typeText("1")
+	h.value = 4
+	h.r.Redraw()
+	h.build()
+	if h.text() != "81" {
+		t.Fatalf("edited draft replaced: %q", h.text())
+	}
+}
+
+func TestNumberDisableDropsDraft(t *testing.T) {
+	h := newNumberHarness(3, 0, 10, 1)
+	h.focusInput()
+	h.typeText("7")
+	h.disabled = true
+	h.r.Redraw()
+	h.build()
+	if h.text() != "3" {
+		t.Fatalf("disabled kept draft %q", h.text())
+	}
+	h.disabled = false
+	h.r.Redraw()
+	h.build()
+	h.focusInput()
+	h.route(key("tab"))
+	if h.value != 3 || h.changes != 0 {
+		t.Fatalf("stale commit: %v", h.value)
+	}
+}
+
+func TestNumberReformatsOnStepChange(t *testing.T) {
+	h := newNumberHarness(1, 0, 10, 1)
+	h.step = 0.1
+	h.r.Redraw()
+	h.build()
+	if h.text() != "1.0" {
+		t.Fatalf("step change: %q", h.text())
+	}
+}

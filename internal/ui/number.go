@@ -8,10 +8,17 @@ import (
 
 // Number edits *value as text with − and + steppers. Typing changes only the
 // draft; Enter, blur, a stepper or Up/Down/PageUp/PageDown commit it. Invalid
-// or non-finite text reverts. Values snap to the min+n*step grid within
-// [min, max]. Options apply to the inner input.
+// or non-finite text reverts; an untouched draft never changes the value.
+// Values snap to the min+n*step grid within [min, max]. A Key option keys the
+// whole control; all options also apply to the inner input.
 func (n Node) Number(label string, value *float64, min, max, step float64, options ...EditOption) ChangeEvent {
-	box := childOf(n, "number", "", []ContainerOption(nil))
+	key, hasKey := "", false
+	for _, o := range options {
+		if c, ok := o.(CommonOption); ok && c.kind == optKey {
+			key, hasKey = c.s, true
+		}
+	}
+	box := childPreset(n, "number", "", key, hasKey, "", []ContainerOption(nil))
 	if !box.valid() {
 		return ChangeEvent{}
 	}
@@ -19,13 +26,10 @@ func (n Node) Number(label string, value *float64, min, max, step float64, optio
 	st := f.widget(box.element)
 	usable := value != nil && finiteRange(min, max, step)
 	if usable {
-		bits := math.Float64bits(*value)
-		if !st.numFormatted || st.numShown != bits {
-			st.numText = formatNumber(*value, step)
-			st.numShown, st.numFormatted = bits, true
-			if !st.numEditing {
-				st.numDraft = st.numText
-			}
+		// An unedited draft follows the model, even while focused.
+		old := st.numText
+		if st.format(*value, step) && (!st.numEditing || st.numDraft == old) {
+			st.numDraft = st.numText
 		}
 	}
 	ev := box.editControl("input", label, &st.numDraft, options)
@@ -49,10 +53,16 @@ func (n Node) Number(label string, value *float64, min, max, step float64, optio
 		return ChangeEvent{}
 	}
 	focused := input.identity.same(f.state.focus)
+	if disabled {
+		// A disabled field drops its draft; it never commits later.
+		st.numEditing = false
+		st.resetDraft(f, input)
+		return ChangeEvent{}
+	}
 	commit := ev.Submitted() || (st.numEditing && !focused)
 	delta := 0.0
 	for _, e := range input.events {
-		if e.Kind != "number-step" || input.disabled {
+		if e.Kind != "number-step" {
 			continue
 		}
 		commit = true
@@ -74,13 +84,15 @@ func (n Node) Number(label string, value *float64, min, max, step float64, optio
 		commit, delta = true, delta+step
 	}
 	st.numEditing = focused
-	if !commit || disabled {
+	if !commit {
 		return ChangeEvent{}
 	}
 	original := *value
 	next := original
-	if v, err := strconv.ParseFloat(strings.TrimSpace(st.numDraft), 64); err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) {
-		next = sliderGrid(v, min, max, step)
+	if st.numDraft != st.numText {
+		if v, err := strconv.ParseFloat(strings.TrimSpace(st.numDraft), 64); err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) {
+			next = sliderGrid(v, min, max, step)
+		}
 	}
 	if delta != 0 {
 		if math.IsNaN(next) || math.IsInf(next, 0) {
@@ -90,22 +102,37 @@ func (n Node) Number(label string, value *float64, min, max, step float64, optio
 	}
 	changed := next != original && !(math.IsNaN(next) && math.IsNaN(original))
 	*value = next
-	if bits := math.Float64bits(next); !st.numFormatted || st.numShown != bits {
-		st.numText = formatNumber(next, step)
-		st.numShown, st.numFormatted = bits, true
-	}
-	if st.numDraft != st.numText {
-		// Show the committed text this frame; Sync also resets the history.
-		st.numDraft = st.numText
-		if editor := f.edits[idKey(input.identity)]; editor != nil {
-			editor.Sync(st.numDraft)
-			editor.Move(len(editor.Value), false)
-		}
-		if !input.password {
-			input.text = st.numDraft
-		}
-	}
+	st.format(next, step)
+	st.resetDraft(f, input)
 	return ChangeEvent{changed}
+}
+
+// format caches the text of v for step; it reports whether the text changed.
+func (st *widgetState) format(v, step float64) bool {
+	bits, stepBits := math.Float64bits(v), math.Float64bits(step)
+	if st.numFormatted && st.numShown == bits && st.numStep == stepBits {
+		return false
+	}
+	st.numText = formatNumber(v, step)
+	st.numShown, st.numStep, st.numFormatted = bits, stepBits, true
+	return true
+}
+
+// resetDraft shows the committed text this frame: it syncs the editor (which
+// also resets its history) and tells the input method.
+func (st *widgetState) resetDraft(f *Frame, input *element) {
+	if st.numDraft == st.numText {
+		return
+	}
+	st.numDraft = st.numText
+	if editor := f.edits[idKey(input.identity)]; editor != nil {
+		editor.Sync(st.numDraft)
+		editor.Move(len(editor.Value), false)
+		editor.Surround(f.ime, input.password)
+	}
+	if !input.password {
+		input.text = st.numDraft
+	}
 }
 
 // formatNumber formats v with as many decimals as step has, at most 6.

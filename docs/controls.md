@@ -60,14 +60,16 @@ panel := root.TabPanel(m.tab)
 
 ## Number
 
-`Number(label, *float64, min, max, step, ...)` is an `input` with − and + steppers inside a `number` row. The options apply to the input. The value shows with as many decimals as `step` has (at most 6).
+`Number(label, *float64, min, max, step, ...)` is an `input` with − and + steppers inside a `number` row. A `Key` option keys the whole control, so its draft and focus follow it when siblings move. The options also apply to the input. The value shows with as many decimals as `step` has (at most 6).
 
 - Typing edits a draft only; the model does not change.
+- An untouched field never changes the value: blurring it or pressing Enter keeps the value as is, even off-grid. Steps start from the current value.
 - The draft commits on Enter, when the field loses focus (Tab away or a click elsewhere), on a stepper press, and on Up/Down (±step) or PageUp/PageDown (±10 steps).
 - A committed value snaps to the min+n×step grid within [min, max]. Empty or invalid text, NaN and infinities revert to the current value.
 - `Changed()` is true only when the value changes.
 - Pressing a stepper keeps focus in the field; steppers are not Tab stops.
-- While the field is focused, an outside change of the model does not replace the draft; it shows once the field loses focus.
+- An outside change of the model replaces an untouched draft at once. While the field is focused, an edited draft is kept and the change shows once the field loses focus.
+- Disabling the field drops its draft.
 - A nil value, an invalid range or `Disabled(true)` make the control inert, steppers included.
 
 ## Alert

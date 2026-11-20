@@ -481,7 +481,8 @@ func TestAllocPhase3Controls(t *testing.T) {
 		{"number vs input and two buttons",
 			func(f *Frame) { f.Root().Number("Qty", &v, 0, 10, 1, Key("q")) },
 			func(f *Frame) {
-				row := f.Root().Row()
+				// Key keys the whole Number and its input, so key both here.
+				row := f.Root().Row(Key("q"))
 				row.Input("Qty", &text, Key("q"))
 				row.Button("-")
 				row.Button("+")
