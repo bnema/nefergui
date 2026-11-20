@@ -46,6 +46,7 @@ type runtime struct {
 	edits                map[string]*edit.State
 	widgets              map[string]*widgetState // component state by owner idKey
 	menus                []menuRef               // Frame.menus storage, reused every build
+	dialogKeys           []string                // cached "#index" keys of unkeyed dialogs
 	// deadline is the earliest wakeAt of the last committed frame; zero when
 	// none. Build runs without input once it has passed.
 	deadline              time.Time
@@ -209,6 +210,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	r.deadline = f.wake
 	for key, w := range r.widgets {
 		if w.seen != gen {
+			if w.shown {
+				r.restoreFocus(w)
+			}
 			delete(r.widgets, key)
 		}
 	}
@@ -246,6 +250,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	}
 	if r.state.focus != nil && (resultByID(r.output.Tree, idKey(r.state.focus)) == nil || !focusable(r.lookup(idKey(r.state.focus)))) {
 		r.setFocus(nil, false)
+		r.redraw = true
+	}
+	if r.trapFocus() {
 		r.redraw = true
 	}
 	if r.state.inside {

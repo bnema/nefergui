@@ -50,6 +50,7 @@ type Frame struct {
 	diagnostics   []string
 	layers        []*element // Frame.Layer calls, appended to root children after the view
 	menus         []menuRef  // menu panels built this frame
+	dialogs       int        // Dialog calls so far; unkeyed dialog index
 	appLayers     int        // Frame.Layer calls so far; unkeyed app layer index
 	now           time.Time  // frame clock, read once at the start of Build
 	wake          time.Time  // earliest wakeAt request; zero when none

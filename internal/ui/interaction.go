@@ -221,6 +221,14 @@ func (r *runtime) focusOrder() []*element {
 			walk(child)
 		}
 	}
+	layers := r.visibleLayers()
+	if k := dialogTrap(layers); k >= 0 {
+		// A modal dialog traps traversal in itself and the layers above it.
+		for _, l := range layers[k:] {
+			walk(resultByID(r.output.Tree, idKey(l.identity)))
+		}
+		return result
+	}
 	walk(r.output.Tree)
 	return result
 }

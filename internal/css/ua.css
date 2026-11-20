@@ -29,3 +29,5 @@ menuitem:hover { background: #3584e4; color: #ffffff; }
 menuitem:checked { font-weight: bold; }
 menuitem:disabled { opacity: 0.5; cursor: not-allowed; }
 menuseparator { height: 1px; margin: 4px 0; background: #d0d0d0; }
+backdrop { display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.4); }
+dialog { padding: 16px; background: #ffffff; color: #1e1e1e; border-radius: 8px; box-shadow: 0 8px 32px rgba(0,0,0,0.35); max-width: 90%; max-height: 90%; overflow-y: auto; }
