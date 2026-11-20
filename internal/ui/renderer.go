@@ -184,7 +184,8 @@ func (r *Renderer) Wake() <-chan struct{} { return r.rt.wake }
 // Deadline reports when the last frame wants another one without input, for
 // example to show a tooltip after a hover delay. Arm a timer for it and call
 // Render when it fires; a loop that ignores it shows delayed effects at the
-// next input.
+// next input. An elapsed deadline stays reported until Render builds a frame:
+// arm the timer only when the loop will call Render.
 func (r *Renderer) Deadline() (time.Time, bool) {
 	r.rt.mu.Lock()
 	defer r.rt.mu.Unlock()

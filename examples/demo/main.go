@@ -119,7 +119,9 @@ func run(ctx context.Context, frames int) (err error) {
 		if d.r != nil && d.r.Pending() {
 			tick = time.After(2 * time.Millisecond)
 		}
-		if d.r != nil {
+		// An elapsed deadline stays reported until Render builds a frame:
+		// arm it only when the next wake-up can render, or the loop spins.
+		if d.r != nil && d.canPresent {
 			if at, ok := d.r.Deadline(); ok {
 				deadline = time.After(time.Until(at))
 			}

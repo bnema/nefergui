@@ -15,8 +15,9 @@ import "bnema.dev/nefergui/internal/ui"
 //
 // Deadline() reports when the last frame wants another one without input
 // (a tooltip or submenu delay); arm a timer for it and call Render when it
-// fires. A loop that ignores it still works: delayed effects wait for the
-// next input.
+// fires, but only when the loop will call Render: an elapsed deadline stays
+// reported until Render builds a frame. A loop that ignores it still works:
+// delayed effects wait for the next input.
 //
 // Render is generic over the model type, so it is a generic method:
 //
