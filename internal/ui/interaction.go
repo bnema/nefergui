@@ -105,6 +105,8 @@ func identityPath(i *identity) string {
 		return idKey(i.parent) + "/lk" + strconv.Itoa(len(i.key)) + ":" + i.key
 	case i.layer:
 		return idKey(i.parent) + "/l" + strconv.Itoa(i.position)
+	case i.indexed:
+		return idKey(i.parent) + "/n" + strconv.Itoa(i.position)
 	case i.explicit:
 		return idKey(i.parent) + "/k" + strconv.Itoa(len(i.key)) + ":" + i.key
 	default:
@@ -143,6 +145,7 @@ func (r *runtime) layoutTree(e *element) *layout.Node {
 		n.Style = e.computed.Style
 	}
 	n.Rect, n.HasRect = e.rect, e.hasRect
+	n.FixedW, n.FixedH, n.HasFixedW, n.HasFixedH = e.fixedW, e.fixedH, e.hasFixedW, e.hasFixedH
 	n.Anchor, n.HasAnchor = e.anchor, e.hasAnchor
 	n.NoHit = e.layerKind == layerTooltip
 	if offset, ok := r.state.scroll[n.ID]; ok {

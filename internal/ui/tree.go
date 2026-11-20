@@ -22,6 +22,7 @@ type identity struct {
 	explicit bool
 	layer    bool   // a Frame.Layer; position is its call index
 	internal bool   // a layer built by a component (internalLayer); key is component-scoped
+	indexed  bool   // an app data index (childIndexed); position is the index
 	path     string // idKey result, set when the identity is built
 }
 
@@ -29,7 +30,7 @@ func (i *identity) same(j *identity) bool {
 	if i == nil || j == nil {
 		return i == j
 	}
-	return i.key == j.key && i.position == j.position && i.typ == j.typ && i.explicit == j.explicit && i.layer == j.layer && i.internal == j.internal && i.parent.same(j.parent)
+	return i.key == j.key && i.position == j.position && i.typ == j.typ && i.explicit == j.explicit && i.indexed == j.indexed && i.layer == j.layer && i.internal == j.internal && i.parent.same(j.parent)
 }
 
 // Frame is valid only during one call to the view function.
@@ -100,7 +101,11 @@ type element struct {
 	level         int
 	rect          layout.Rect // absolute geometry, see Node.Rect
 	hasRect       bool
-	ln            layout.Node // reused by layoutTree; never read after layout.Layout returns
+	// fixedW and fixedH, when hasFixedW or hasFixedH is set, are border-box
+	// sizes set by a component; see layout.Node.FixedW.
+	fixedW, fixedH       float64
+	hasFixedW, hasFixedH bool
+	ln                   layout.Node // reused by layoutTree; never read after layout.Layout returns
 }
 
 func (n Node) valid() bool {
@@ -183,6 +188,17 @@ func childOf[O any](n Node, typ, role string, options []O) Node {
 // before the options apply: an author Key option still overrides the key, and
 // author classes follow the reserved one.
 func childPreset[O any](n Node, typ, role, key string, hasKey bool, class string, options []O) Node {
+	return childBuild(n, typ, role, key, hasKey, class, options, false, 0)
+}
+
+// childIndexed appends a child whose identity is an app data index, so the
+// child keeps its identity (focus, scroll, edit state) when the visible range
+// of a large collection shifts. The index wins over an author Key option.
+func childIndexed(n Node, typ, role string, index int, options []ContainerOption) Node {
+	return childBuild(n, typ, role, "", false, "", options, true, index)
+}
+
+func childBuild[O any](n Node, typ, role, key string, hasKey bool, class string, options []O, indexed bool, index int) Node {
 	if !n.check() {
 		return Node{}
 	}
@@ -193,19 +209,33 @@ func childPreset[O any](n Node, typ, role, key string, hasKey bool, class string
 		e.classes = append(e.classes, class)
 	}
 	applyOptions(e, options)
+	if indexed && e.hasKey {
+		if debugDiagnostics {
+			n.frame.diagnostics = append(n.frame.diagnostics, fmt.Sprintf("Key %q ignored on indexed child %d", e.key, index))
+		}
+		e.key, e.hasKey = "", false
+	}
 	position := len(n.element.children)
-	i := n.reuseIdentity(e, position)
+	var i *identity
+	if indexed {
+		i, e.prev = n.reuseIndexed(index)
+	} else {
+		i = n.reuseIdentity(e, position)
+		if i != nil {
+			e.prev = n.element.prev.children[position]
+		}
+	}
 	if i == nil {
 		i = &identity{parent: n.element.identity, typ: typ, position: position}
-		if e.hasKey {
+		if indexed {
+			i.indexed, i.position, i.typ = true, index, ""
+		} else if e.hasKey {
 			i.explicit = true
 			i.key = e.key
 			i.position = 0
 			i.typ = ""
 		}
 		i.path = identityPath(i)
-	} else {
-		e.prev = n.element.prev.children[position]
 	}
 	if e.hasKey && debugDiagnostics {
 		if n.element.usedKeys == nil {
@@ -217,10 +247,10 @@ func childPreset[O any](n Node, typ, role, key string, hasKey bool, class string
 		n.element.usedKeys[i.key] = true
 	}
 	e.identity = i
-	if debugDiagnostics && !i.explicit && n.frame.previous != nil {
+	if debugDiagnostics && !i.explicit && !i.indexed && n.frame.previous != nil {
 		if prior := findIdentity(n.frame.previous, n.element.identity); prior != nil && i.position < len(prior.children) {
 			old := prior.children[i.position]
-			if !old.identity.explicit && !old.layer && old.typ != typ {
+			if !old.identity.explicit && !old.identity.indexed && !old.layer && old.typ != typ {
 				n.frame.diagnostics = append(n.frame.diagnostics, fmt.Sprintf("unkeyed child changed type at position %d: %s -> %s", i.position, old.typ, typ))
 			}
 		}
@@ -251,10 +281,34 @@ func (n Node) reuseIdentity(e *element, position int) *identity {
 		if !old.explicit || old.key != e.key {
 			return nil
 		}
-	} else if old.explicit || old.position != position || old.typ != e.typ {
+	} else if old.explicit || old.indexed || old.position != position || old.typ != e.typ {
 		return nil
 	}
 	return old
+}
+
+// reuseIndexed returns the previous frame's identity and element for the
+// indexed child index. It checks the child at the same position first, which
+// covers a steady frame, then scans the previous children of this parent,
+// which covers a shifted range.
+func (n Node) reuseIndexed(index int) (*identity, *element) {
+	p := n.element.prev
+	if p == nil {
+		return nil, nil
+	}
+	match := func(e *element) bool {
+		old := e.identity
+		return old != nil && old.indexed && !old.layer && old.position == index && old.parent == n.element.identity
+	}
+	if position := len(n.element.children); position < len(p.children) && match(p.children[position]) {
+		return p.children[position].identity, p.children[position]
+	}
+	for _, e := range p.children {
+		if match(e) {
+			return e.identity, e
+		}
+	}
+	return nil, nil
 }
 func findIdentity(e *element, id *identity) *element {
 	if e == nil {
