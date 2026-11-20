@@ -21,7 +21,7 @@ type inputEvent struct {
 	IME         edit.IMEBatch
 	X, Y        float64     // pointer position in logical pixels
 	Track       layout.Rect // committed slider content box
-	Index       int         // "select": item index for index-addressed containers
+	Index       int         // "select": row of an index container; "select-key": page rows of a list or tree
 	Op          selectOp    // "select": the selection operation
 }
 
