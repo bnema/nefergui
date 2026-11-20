@@ -37,12 +37,14 @@ type widgetState struct {
 func (f *Frame) widget(owner *element) *widgetState {
 	if (Node{frame: f, element: owner}).inert() {
 		// Detached nodes share one identity: never share their state.
-		return &widgetState{highlight: -1, sub: -1, hoverItem: -1, seen: f.generation}
+		w := newWidgetState()
+		w.seen = f.generation
+		return w
 	}
 	key := idKey(owner.identity)
 	w := f.owner.widgets[key]
 	if w == nil {
-		w = &widgetState{highlight: -1, sub: -1, hoverItem: -1}
+		w = newWidgetState()
 		if f.owner.widgets == nil {
 			f.owner.widgets = make(map[string]*widgetState)
 		}
@@ -62,4 +64,10 @@ func (f *Frame) wakeAt(t time.Time) {
 	if f.wake.IsZero() || t.Before(f.wake) {
 		f.wake = t
 	}
+}
+
+// newWidgetState returns a widget state with no highlighted, open or hovered
+// item.
+func newWidgetState() *widgetState {
+	return &widgetState{highlight: -1, sub: -1, hoverItem: -1}
 }

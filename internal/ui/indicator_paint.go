@@ -74,7 +74,7 @@ type paintSpan struct{ first, end, push, pop int }
 func (r *runtime) deferPaint(e *element, commands []layout.Command) {
 	start := len(r.paintCmds)
 	if len(commands) < start {
-		return // not appended to r.paintCmds: keep the earlier runs
+		return // defensive: callers append to r.paintCmds; a shorter slice would drop earlier runs
 	}
 	r.paintCmds = commands
 	if len(commands) > start {

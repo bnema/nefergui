@@ -33,7 +33,10 @@ func memoTree() *Node {
 		if depth%2 == 0 {
 			s = row
 		}
-		return node(fmt.Sprint("n", depth, "-", i), Column, s, build(depth-1, i), build(depth-1, i+1), leaf(i+2))
+		// The plain column wraps a subtree measured again at the same width.
+		plain := css.Style{Display: css.KeywordFlex, FlexDirection: css.KeywordColumn}
+		inner := node(fmt.Sprint("w", depth, "-", i), Column, plain, build(depth-1, i))
+		return node(fmt.Sprint("n", depth, "-", i), Column, s, inner, build(depth-1, i+1), leaf(i+2))
 	}
 	return build(6, 0)
 }
@@ -41,11 +44,13 @@ func memoTree() *Node {
 func TestIntrinsicMemoMatchesUnmemoized(t *testing.T) {
 	root := memoTree()
 	run := func(off bool) []byte {
-		intrinsicMemoOff = off
-		defer func() { intrinsicMemoOff = false }()
-		out, err := Layout(root, Options{Width: 300, Height: 500})
+		arena := &Arena{memoOff: off}
+		out, err := Layout(root, Options{Width: 300, Height: 500, Arena: arena})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if !off && arena.memoHits == 0 {
+			t.Fatal("the memo never hit")
 		}
 		data, err := json.Marshal(out)
 		if err != nil {

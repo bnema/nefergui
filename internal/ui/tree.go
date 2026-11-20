@@ -300,9 +300,10 @@ func (n Node) reuseIdentity(e *element, position int) *identity {
 }
 
 // reuseIndexed returns the previous frame's identity and element for the
-// indexed child index. It checks the child at the same position first, which
-// covers a steady frame, then scans the previous children of this parent,
-// which covers a shifted range.
+// indexed child index. It tries the offset of the last match first, which
+// covers a shifted range where every row moves by the same offset, then the
+// same position (a steady frame), then scans the previous children of this
+// parent.
 func (n Node) reuseIndexed(index int) (*identity, *element) {
 	p := n.element.prev
 	if p == nil {
@@ -318,7 +319,7 @@ func (n Node) reuseIndexed(index int) (*identity, *element) {
 	if at := position + n.element.indexHint; at >= 0 && at < len(p.children) && match(p.children[at]) {
 		return p.children[at].identity, p.children[at]
 	}
-	if position < len(p.children) && match(p.children[position]) {
+	if n.element.indexHint != 0 && position < len(p.children) && match(p.children[position]) {
 		n.element.indexHint = 0
 		return p.children[position].identity, p.children[position]
 	}

@@ -240,10 +240,9 @@ type Arena struct {
 	glyphs    slab[Glyph]
 	// intrinsic memoizes container measurements for one Layout call.
 	intrinsic map[intrinsicKey]intrinsicMemo
+	memoOff   bool // tests: disable memo hits
+	memoHits  int  // memo hits of the last Layout call, read by tests
 }
-
-// intrinsicMemoOff disables memo hits; tests compare against it.
-var intrinsicMemoOff bool
 
 type intrinsicKey struct {
 	n *Node
@@ -455,6 +454,7 @@ func newContext(options Options) context {
 	arena.flexItems.reset(arena.flexItems.need)
 	arena.flexEnds.reset(arena.flexEnds.need)
 	clear(arena.intrinsic) // created on first store
+	arena.memoHits = 0
 	return context{options: options, arena: arena}
 }
 
@@ -573,7 +573,8 @@ func (c context) intrinsicDepth(n *Node, w float64, depth int) (Size, []text.Lin
 	// Nested flex containers measure the same subtree at each level: reuse a
 	// result measured at no smaller depth, so the depth limit still holds.
 	key := intrinsicKey{n, w}
-	if m, ok := c.arena.intrinsic[key]; ok && depth <= m.depth && !intrinsicMemoOff {
+	if m, ok := c.arena.intrinsic[key]; ok && depth <= m.depth && !c.arena.memoOff {
+		c.arena.memoHits++
 		return m.size, nil, nil
 	}
 	size, err := c.measureChildren(n, st, w, depth)
@@ -1224,7 +1225,8 @@ func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int
 		}
 		if len(ends) == 1 && crossSize > 0 && (!row || definiteH) {
 			if s.FlexWrap == css.KeywordWrap {
-				// A wrapping container's one line keeps its content size.
+				// A wrapping container's one line grows to the container but
+				// never below its content.
 				lineCross = math.Max(lineCross, crossSize)
 			} else {
 				lineCross = crossSize // single-line container (CSS flexbox 9.4)

@@ -29,6 +29,7 @@ type inputEvent struct {
 // runtime serializes frame construction; Queue and Redraw may be called concurrently.
 // Re-entrant or concurrent Build requests a follow-up redraw instead of waiting.
 type runtime struct {
+	lockedStep           func() // tests: runs while Build holds r.mu
 	buildMu              sync.Mutex
 	mu                   sync.Mutex
 	pending              []inputEvent
@@ -121,9 +122,6 @@ func (r *runtime) Target(path ...int) *identity {
 	return e.identity
 }
 
-// lockedStepHook, set by tests only, runs while Build holds r.mu.
-var lockedStepHook func()
-
 // Build drains all already queued input in one synchronous frame. A concurrent
 // or re-entrant call never waits: it requests another frame and returns false.
 // The owner completes its commit before the loop can build that next frame.
@@ -194,8 +192,8 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	}
 	r.mu.Lock()
 	locked = true
-	if lockedStepHook != nil {
-		lockedStepHook()
+	if r.lockedStep != nil {
+		r.lockedStep()
 	}
 	// State can change while the view runs. Schedule another frame instead of
 	// overwriting that newer input with this frame's snapshot.

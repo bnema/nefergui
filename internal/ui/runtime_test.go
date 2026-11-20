@@ -376,17 +376,32 @@ func TestHeadingLevel(t *testing.T) {
 func TestBuildRepanicsUnderLock(t *testing.T) {
 	r := newRuntime()
 	view := func(f *Frame) { f.Root().Text("x") }
-	lockedStepHook = func() { panic("boom") }
-	func() {
-		defer func() {
-			lockedStepHook = nil
-			if recover() != "boom" {
-				t.Error("panic not propagated")
-			}
+	r.lockedStep = func() { panic("boom") }
+	limit := 10 * time.Second
+	if d, ok := t.Deadline(); ok {
+		limit = time.Until(d) / 2
+	}
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	done := make(chan bool)
+	go func() {
+		func() {
+			defer func() {
+				r.lockedStep = nil
+				if recover() != "boom" {
+					t.Error("panic not propagated")
+				}
+			}()
+			r.Build(view)
 		}()
-		r.Build(view)
+		done <- r.Build(view)
 	}()
-	if !r.Build(view) {
-		t.Fatal("build after panic failed")
+	select {
+	case ok := <-done:
+		if !ok {
+			t.Fatal("build after panic failed")
+		}
+	case <-timer.C:
+		t.Fatal("Build deadlocked after a panic under the lock")
 	}
 }
