@@ -1,6 +1,10 @@
 package ui
 
-import "bnema.dev/nefergui/internal/layout"
+import (
+	"fmt"
+
+	"bnema.dev/nefergui/internal/layout"
+)
 
 // Side selects where an anchored node goes relative to its anchor.
 type Side = layout.Side
@@ -35,9 +39,11 @@ func (f *Frame) Layer(options ...ContainerOption) (Node, LayerEvent) {
 	applyContainer(e, options)
 	index := len(f.layers)
 	if prev := f.root.prev; prev != nil {
-		for _, old := range prev.children {
+		// Layers are the trailing children of the previous root.
+		for i := len(prev.children) - 1; i >= 0 && prev.children[i].layer; i-- {
+			old := prev.children[i]
 			id := old.identity
-			if !old.layer || id == nil || id.parent != f.root.identity {
+			if id == nil || id.parent != f.root.identity {
 				continue
 			}
 			if (e.hasKey && id.explicit && id.key == e.key) || (!e.hasKey && !id.explicit && id.position == index) {
@@ -54,6 +60,14 @@ func (f *Frame) Layer(options ...ContainerOption) (Node, LayerEvent) {
 		i.path = identityPath(i)
 		e.identity = i
 	}
+	if e.hasKey && debugDiagnostics {
+		for _, l := range f.layers {
+			if l.hasKey && l.key == e.key {
+				f.diagnostics = append(f.diagnostics, fmt.Sprintf("duplicate layer key %q", e.key))
+				break
+			}
+		}
+	}
 	f.layers = append(f.layers, e)
 	f.compute(e)
 	f.deliver(e)
@@ -69,8 +83,10 @@ func (f *Frame) Layer(options ...ContainerOption) (Node, LayerEvent) {
 // Anchor places the node, a direct child of a Layer, on side of the border
 // box of to, gap logical pixels away. It flips to the opposite side when that
 // side has more room and the node would overflow, then clamps to the
-// viewport. A to node from another frame is ignored; when to is not laid out
-// the node goes to the viewport origin. Anchor replaces a previous Rect.
+// viewport. to must be laid out before the node: in the root, an earlier
+// layer, or an earlier sibling in the same layer. A to node from another frame
+// is ignored; when to is not found the node goes to the viewport origin,
+// ignoring side and gap. Anchor replaces a previous Rect.
 func (n Node) Anchor(to Node, side Side, gap float64) Node {
 	if !n.anchorable() || !to.valid() || to.frame != n.frame {
 		return n
@@ -81,7 +97,8 @@ func (n Node) Anchor(to Node, side Side, gap float64) Node {
 }
 
 // AnchorPoint places the node, a direct child of a Layer, on side of the
-// logical point x, y, with the same flip and clamp rules as Anchor.
+// logical point x, y in viewport coordinates, with the same flip and clamp
+// rules as Anchor.
 func (n Node) AnchorPoint(x, y float64, side Side) Node {
 	if !n.anchorable() {
 		return n
@@ -104,32 +121,42 @@ func (n Node) anchorable() bool {
 	return true
 }
 
-// committedLayer returns the committed layer at index i (call order), or nil.
-func (r *runtime) committedLayer(i int) *element {
+// visibleLayers returns the committed layers that are laid out (not
+// display:none) and hold at least one child, in call order. Only these take
+// part in dismissal. The slice is runtime scratch storage, valid until the
+// next call.
+func (r *runtime) visibleLayers() []*element {
+	r.layerScratch = r.layerScratch[:0]
 	if r.committed == nil {
 		return nil
 	}
 	children := r.committed.children
-	n := 0
-	for n < len(children) && children[len(children)-1-n].layer {
-		n++
+	first := len(children)
+	for first > 0 && children[first-1].layer {
+		first--
 	}
-	if i < 0 || i >= n {
-		return nil
+	for _, l := range children[first:] {
+		if len(l.children) > 0 && resultByID(r.output.Tree, idKey(l.identity)) != nil {
+			r.layerScratch = append(r.layerScratch, l)
+		}
 	}
-	return children[len(children)-n+i]
+	return r.layerScratch
 }
 
-// dismissOnPress queues "dismiss" for every committed layer above the one
+// dismissOnPress queues "dismiss" for every visible layer above the one
 // holding hit. A press on (or inside) the anchor target of a layer's direct
 // child counts as a press in that layer, so an opener never dismisses its own
 // menu. It reports whether anything was queued.
 func (r *runtime) dismissOnPress(hit *element) bool {
+	layers := r.visibleLayers()
+	if len(layers) == 0 {
+		return false
+	}
 	k := -1
 	for e := hit; e != nil; e = e.parent {
 		if e.layer {
-			for i := 0; r.committedLayer(i) != nil; i++ {
-				if r.committedLayer(i) == e {
+			for i, l := range layers {
+				if l == e {
 					k = i
 				}
 			}
@@ -137,11 +164,7 @@ func (r *runtime) dismissOnPress(hit *element) bool {
 		}
 	}
 	owner := interactive(hit)
-	for j := 0; ; j++ {
-		l := r.committedLayer(j)
-		if l == nil {
-			break
-		}
+	for j, l := range layers {
 		for _, c := range l.children {
 			if !c.hasAnchor || c.anchor.Point {
 				continue
@@ -153,21 +176,16 @@ func (r *runtime) dismissOnPress(hit *element) bool {
 			}
 		}
 	}
-	queued := false
-	for j := k + 1; r.committedLayer(j) != nil; j++ {
-		r.pending = append(r.pending, inputEvent{Target: r.committedLayer(j).identity, Kind: "dismiss"})
-		queued = true
+	for _, l := range layers[k+1:] {
+		r.pending = append(r.pending, inputEvent{Target: l.identity, Kind: "dismiss"})
 	}
-	return queued
+	return k+1 < len(layers)
 }
 
-// topLayer is the topmost committed layer, or nil.
+// topLayer is the topmost visible layer, or nil.
 func (r *runtime) topLayer() *element {
-	if r.committed == nil || len(r.committed.children) == 0 {
-		return nil
-	}
-	if last := r.committed.children[len(r.committed.children)-1]; last.layer {
-		return last
+	if layers := r.visibleLayers(); len(layers) > 0 {
+		return layers[len(layers)-1]
 	}
 	return nil
 }

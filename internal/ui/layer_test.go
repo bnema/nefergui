@@ -315,3 +315,84 @@ func TestLayerWheelStops(t *testing.T) {
 		t.Fatalf("wheel outside layer: %v", r.state.scroll[sid])
 	}
 }
+
+func TestLayerEscapeSkipsHiddenLayers(t *testing.T) {
+	r := layerRuntime(`.hidden{display:none}`)
+	var d0, d1, d2 int
+	view := func(f *Frame) {
+		f.Root()
+		l0, e0 := f.Layer()
+		l0.Box(Key("menu")).Rect(0, 0, 60, 20)
+		l1, e1 := f.Layer(Class("hidden"))
+		l1.Box(Key("x")).Rect(100, 100, 60, 20)
+		_, e2 := f.Layer() // empty
+		for _, c := range []struct {
+			ev LayerEvent
+			n  *int
+		}{{e0, &d0}, {e1, &d1}, {e2, &d2}} {
+			if c.ev.Dismissed() {
+				*c.n++
+			}
+		}
+	}
+	r.Build(view)
+	r.route(key("Escape"))
+	r.Build(view)
+	if d0 != 1 || d1 != 0 || d2 != 0 {
+		t.Fatalf("escape: %d %d %d", d0, d1, d2)
+	}
+	click(r, view, 300, 250)
+	if d0 != 2 || d1 != 0 || d2 != 0 {
+		t.Fatalf("outside press: %d %d %d", d0, d1, d2)
+	}
+}
+
+func TestLayerDismissOnSecondaryPress(t *testing.T) {
+	r := layerRuntime("")
+	dismissed := 0
+	view := func(f *Frame) {
+		f.Root()
+		l, ev := f.Layer()
+		l.Box(Key("menu")).Rect(0, 0, 60, 20)
+		if ev.Dismissed() {
+			dismissed++
+		}
+	}
+	r.Build(view)
+	r.route(platformInput{Kind: "press", Button: pointerSecondary, X: 300, Y: 250, Time: tick()})
+	r.Build(view)
+	if dismissed != 1 {
+		t.Fatalf("secondary press dismissed %d", dismissed)
+	}
+}
+
+func TestLayerScrollInsideReceivesWheel(t *testing.T) {
+	r := layerRuntime(`scroll{height:100px} .tall{height:500px}`)
+	view := func(f *Frame) {
+		f.Root()
+		l, _ := f.Layer()
+		l.Scroll(Key("s")).Rect(0, 0, 100, 100).Box(Key("tall"), Class("tall"))
+	}
+	r.Build(view)
+	sid := idKey(layerOf(r, 0).children[0].identity)
+	r.route(platformInput{Kind: "axis", X: 5, Y: 5, DY: 30})
+	r.Build(view)
+	if r.state.scroll[sid].H != 30 {
+		t.Fatalf("layer scroll offset %v", r.state.scroll[sid])
+	}
+}
+
+func TestLayerDuplicateKeyDiagnostic(t *testing.T) {
+	r := layerRuntime("")
+	var diags []string
+	view := func(f *Frame) {
+		f.Root()
+		f.Layer(Key("menu"))
+		f.Layer(Key("menu"))
+		diags = f.Diagnostics()
+	}
+	r.Build(view)
+	if debugDiagnostics && (len(diags) != 1 || diags[0] != `duplicate layer key "menu"`) {
+		t.Fatalf("diagnostics %v", diags)
+	}
+}

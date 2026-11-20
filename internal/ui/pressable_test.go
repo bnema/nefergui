@@ -15,11 +15,21 @@ func pressRuntime(extra string) *runtime {
 	return r
 }
 
+// testClock is the fixed event clock of test presses. tick advances it by one
+// second, so consecutive helper presses never form a double press.
+var testClock = time.Unix(1000, 0)
+
+func tick() time.Time {
+	testClock = testClock.Add(time.Second)
+	return testClock
+}
+
 // click presses and releases the primary button at x, y, building after each.
 func click(r *runtime, view func(*Frame), x, y float64) {
-	r.route(platformInput{Kind: "press", Button: pointerPrimary, X: x, Y: y})
+	at := tick()
+	r.route(platformInput{Kind: "press", Button: pointerPrimary, X: x, Y: y, Time: at})
 	r.Build(view)
-	r.route(platformInput{Kind: "release", Button: pointerPrimary, X: x, Y: y})
+	r.route(platformInput{Kind: "release", Button: pointerPrimary, X: x, Y: y, Time: at})
 	r.Build(view)
 }
 
@@ -48,7 +58,7 @@ func TestPressableActivatesFromChild(t *testing.T) {
 		t.Fatalf("button click: row %d button %d", rowHits, buttonHits)
 	}
 	// Releasing outside the pressable does not activate it.
-	r.route(platformInput{Kind: "press", Button: pointerPrimary, X: text.X + 1, Y: text.Y + 1})
+	r.route(platformInput{Kind: "press", Button: pointerPrimary, X: text.X + 1, Y: text.Y + 1, Time: tick()})
 	r.Build(view)
 	r.route(platformInput{Kind: "release", Button: pointerPrimary, X: 500, Y: 500})
 	r.Build(view)
@@ -127,7 +137,7 @@ func TestPressableFocus(t *testing.T) {
 }
 
 func TestPressableDisabled(t *testing.T) {
-	r := pressRuntime(`pressable:hover{background:red}`)
+	r := pressRuntime("")
 	var activatedN, hoveredN int
 	view := func(f *Frame) {
 		row, ev := f.Root().Pressable(Key("row"), Disabled(true), Focusable(true))
@@ -212,7 +222,7 @@ func TestPressableSecondaryPress(t *testing.T) {
 	focus := r.state.focus
 	b := r.output.Tree.Children[1].Children[0].Border
 	x, y := b.X+3, b.Y+4
-	r.route(platformInput{Kind: "press", Button: pointerSecondary, X: x, Y: y})
+	r.route(platformInput{Kind: "press", Button: pointerSecondary, X: x, Y: y, Time: tick()})
 	r.Build(view)
 	if px, py := ev.Pointer(); !ev.SecondaryPressed() || px != x || py != y {
 		t.Fatalf("secondary %v at %v,%v", ev.SecondaryPressed(), px, py)
@@ -244,7 +254,7 @@ func TestPressableDragThreshold(t *testing.T) {
 	r.Build(view)
 	b := r.output.Tree.Children[0].Border
 	x, y := b.X+10, b.Y+10
-	r.route(platformInput{Kind: "press", Button: pointerPrimary, X: x, Y: y})
+	r.route(platformInput{Kind: "press", Button: pointerPrimary, X: x, Y: y, Time: tick()})
 	r.Build(view)
 	if !ev.Held() || ev.Dragging() {
 		t.Fatal("press: held, not dragging")
@@ -283,7 +293,7 @@ func TestPressableDragOutside(t *testing.T) {
 	r.Build(view)
 	b := r.output.Tree.Children[0].Border
 	x, y := b.X+10, b.Y+10
-	r.route(platformInput{Kind: "press", Button: pointerPrimary, X: x, Y: y})
+	r.route(platformInput{Kind: "press", Button: pointerPrimary, X: x, Y: y, Time: tick()})
 	r.Build(view)
 	r.route(platformInput{Kind: "motion", X: x + 500, Y: y + 500})
 	r.Build(view)
@@ -308,7 +318,7 @@ func TestPressableDragCancel(t *testing.T) {
 	b := r.output.Tree.Children[0].Border
 	x, y := b.X+10, b.Y+10
 	start := func() {
-		r.route(platformInput{Kind: "press", Button: pointerPrimary, X: x, Y: y})
+		r.route(platformInput{Kind: "press", Button: pointerPrimary, X: x, Y: y, Time: tick()})
 		r.Build(view)
 		r.route(platformInput{Kind: "motion", X: x + 20, Y: y})
 		r.Build(view)
@@ -322,7 +332,7 @@ func TestPressableDragCancel(t *testing.T) {
 	if !ev.DragEnded() || r.state.dragged {
 		t.Fatal("focus-out must end the drag")
 	}
-	// InputReset routes leave then focus-out.
+	// Renderer.Input(InputReset) routes leave then focus-out (renderer.go).
 	start()
 	r.route(platformInput{Kind: "leave"})
 	r.route(platformInput{Kind: "focus-out"})
@@ -336,5 +346,94 @@ func TestPressableDragCancel(t *testing.T) {
 	r.Build(view)
 	if r.state.dragged || r.state.capture != nil {
 		t.Fatal("removed node must clear the drag")
+	}
+}
+
+func TestPressableTripleClickOneDouble(t *testing.T) {
+	r := pressRuntime("")
+	doubles := 0
+	view := func(f *Frame) {
+		row, ev := f.Root().Pressable(Key("row"))
+		row.Text("label")
+		if ev.DoubleActivated() {
+			doubles++
+		}
+	}
+	r.Build(view)
+	b := r.output.Tree.Children[0].Border
+	t0 := tick()
+	for i := range 3 {
+		at := t0.Add(time.Duration(i) * 100 * time.Millisecond)
+		r.route(platformInput{Kind: "press", Button: pointerPrimary, X: b.X + 5, Y: b.Y + 5, Time: at})
+		r.Build(view)
+		r.route(platformInput{Kind: "release", Button: pointerPrimary, X: b.X + 5, Y: b.Y + 5, Time: at})
+		r.Build(view)
+	}
+	if doubles != 1 {
+		t.Fatalf("triple click doubles: %d", doubles)
+	}
+}
+
+func TestPressableDragThenClickNoDouble(t *testing.T) {
+	r := pressRuntime("")
+	var ev PressEvent
+	doubles := 0
+	view := func(f *Frame) {
+		dragView(&ev, nil)(f)
+		if ev.DoubleActivated() {
+			doubles++
+		}
+	}
+	r.Build(view)
+	b := r.output.Tree.Children[0].Border
+	x, y := b.X+10, b.Y+10
+	t0 := tick()
+	r.route(platformInput{Kind: "press", Button: pointerPrimary, X: x, Y: y, Time: t0})
+	r.Build(view)
+	r.route(platformInput{Kind: "motion", X: x + 20, Y: y})
+	r.route(platformInput{Kind: "motion", X: x, Y: y})
+	r.route(platformInput{Kind: "release", Button: pointerPrimary, X: x, Y: y, Time: t0})
+	r.Build(view)
+	r.route(platformInput{Kind: "press", Button: pointerPrimary, X: x, Y: y, Time: t0.Add(100 * time.Millisecond)})
+	r.Build(view)
+	if doubles != 0 {
+		t.Fatal("a drag must not start a double press")
+	}
+}
+
+func TestPressableDragEndAfterLeaveUsesLastInsidePoint(t *testing.T) {
+	r := pressRuntime("")
+	var ev PressEvent
+	view := dragView(&ev, nil)
+	r.Build(view)
+	b := r.output.Tree.Children[0].Border
+	x, y := b.X+10, b.Y+10
+	r.route(platformInput{Kind: "press", Button: pointerPrimary, X: x, Y: y, Time: tick()})
+	r.Build(view)
+	r.route(platformInput{Kind: "motion", X: x + 30, Y: y})
+	r.Build(view)
+	r.route(platformInput{Kind: "leave"})
+	r.route(platformInput{Kind: "release", Button: pointerPrimary, X: 9000, Y: 9000})
+	r.Build(view)
+	if px, py := ev.Pointer(); !ev.DragEnded() || px != x+30 || py != y {
+		t.Fatalf("drag end at %v,%v", px, py)
+	}
+}
+
+func TestPressableHoverClearedOnFocusOut(t *testing.T) {
+	r := pressRuntime("")
+	var ev PressEvent
+	view := dragView(&ev, nil)
+	r.Build(view)
+	b := r.output.Tree.Children[0].Border
+	r.route(platformInput{Kind: "motion", X: b.X + 5, Y: b.Y + 5})
+	r.Build(view)
+	if !ev.Hovered() {
+		t.Fatal("not hovered")
+	}
+	r.route(platformInput{Kind: "focus-out"})
+	r.Build(view)
+	if ev.Hovered() || r.state.pressHover != nil {
+		t.Fatal("focus-out must clear pressable hover")
 	}
 }

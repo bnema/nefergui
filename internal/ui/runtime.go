@@ -28,6 +28,7 @@ type runtime struct {
 	buildMu               sync.Mutex
 	mu                    sync.Mutex
 	pending               []inputEvent
+	layerScratch          []*element // visibleLayers storage, guarded by mu
 	wake                  chan struct{}
 	generation            uint64
 	committed             *element
