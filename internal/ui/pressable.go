@@ -1,0 +1,92 @@
+package ui
+
+// PressEvent is an immutable snapshot of one pressable container's input
+// for the current frame. A disabled pressable reports no events.
+type PressEvent struct {
+	activated, doubleActivated, secondary, hovered bool
+	x, y                                           float64
+}
+
+// DoubleActivated reports a second primary press on the pressable within
+// 500 ms and 4 logical pixels of the previous one.
+func (e PressEvent) DoubleActivated() bool { return e.doubleActivated }
+
+// SecondaryPressed reports a secondary (right) button press on the pressable.
+func (e PressEvent) SecondaryPressed() bool { return e.secondary }
+
+// Pointer is the logical position of the last pointer event delivered to the
+// pressable this frame, else the last known pointer position.
+func (e PressEvent) Pointer() (x, y float64) { return e.x, e.y }
+
+// Activated reports a click released on the pressable, or Enter/Space while
+// it holds keyboard focus.
+func (e PressEvent) Activated() bool { return e.activated }
+
+// Hovered reports the pointer over the pressable or any of its descendants
+// that is not itself interactive.
+func (e PressEvent) Hovered() bool { return e.hovered }
+
+// Pressable adds a container that reacts to pointer and keyboard activation
+// as a whole. Presses on non-interactive descendants (text, boxes) target the
+// pressable; interactive descendants such as buttons keep their own events.
+func (n Node) Pressable(options ...PressOption) (Node, PressEvent) {
+	var stack [8]ContainerOption
+	opts := stack[:0]
+	for _, o := range options {
+		if c, ok := o.(ContainerOption); ok {
+			opts = append(opts, c)
+		}
+	}
+	child := n.child("pressable", "", opts)
+	if !child.valid() {
+		return child, PressEvent{}
+	}
+	for _, o := range options {
+		if _, common := o.(ContainerOption); !common {
+			o.press(child.element)
+		}
+	}
+	child.frame.compute(child.element) // disabled is set by control-only options
+	if child.element.disabled {
+		return child, PressEvent{}
+	}
+	ev := PressEvent{
+		activated: activated(child),
+		hovered:   child.element.identity.same(child.frame.state.pressHover),
+		x:         child.frame.state.x,
+		y:         child.frame.state.y,
+	}
+	for _, in := range child.element.events {
+		switch in.Kind {
+		case "double-activate":
+			ev.doubleActivated = true
+		case "secondary":
+			ev.secondary = true
+		default:
+			continue // keyboard activation carries no position
+		}
+		ev.x, ev.y = in.X, in.Y
+	}
+	return child, ev
+}
+
+// interactive resolves a hit element to the control that owns pointer input:
+// the nearest ancestor-or-self that is a focusable control type or a
+// pressable, disabled or not. It returns e when there is none.
+func interactive(e *element) *element {
+	for p := e; p != nil; p = p.parent {
+		switch p.typ {
+		case "button", "checkbox", "input", "radio", "slider", "textarea", "pressable":
+			return p
+		}
+	}
+	return e
+}
+
+// pressHover is the identity of the pressable owning a hit element, or nil.
+func pressHover(hit *element) *identity {
+	if t := interactive(hit); t != nil && t.typ == "pressable" {
+		return t.identity
+	}
+	return nil
+}

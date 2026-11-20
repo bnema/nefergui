@@ -17,3 +17,5 @@ separator { height: 1px; background: #808080; }
 spacer { min-height: 8px; }
 icon { min-width: 16px; min-height: 16px; }
 checkbox:disabled, radio:disabled, slider:disabled { opacity: 0.5; cursor: not-allowed; }
+pressable { display: block; cursor: pointer; }
+pressable:disabled { cursor: not-allowed; }

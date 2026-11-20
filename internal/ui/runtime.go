@@ -236,6 +236,10 @@ func (r *runtime) Build(view func(*Frame)) bool {
 			r.state.hover = id
 			r.redraw = true
 		}
+		if ph := pressHover(hit); !r.state.pressHover.same(ph) {
+			r.state.pressHover = ph
+			r.redraw = true
+		}
 	}
 	for key := range r.state.scroll {
 		n := resultByID(r.output.Tree, key)

@@ -68,6 +68,7 @@ type element struct {
 	usedKeys      map[string]bool // debug builds only
 	events        []inputEvent
 	disabled      bool
+	focusable     bool // Focusable option, pressable only
 	checked       bool
 	fraction      float64 // slider value position in [0,1]; negative when unknown
 	placeholder   string

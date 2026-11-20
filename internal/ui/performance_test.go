@@ -108,3 +108,48 @@ func TestAllocDemoFrame(t *testing.T) {
 		t.Fatalf("demo frame allocations: %.0f > %d", allocs, budget)
 	}
 }
+
+var pressRowKeys = func() [50]string {
+	var keys [50]string
+	for i := range keys {
+		keys[i] = "row" + string(rune('a'+i/26)) + string(rune('a'+i%26))
+	}
+	return keys
+}()
+
+// TestAllocPressableRows guards that keyed Pressable rows cost no more than
+// the same rows built with Box.
+func TestAllocPressableRows(t *testing.T) {
+	measure := func(view func(*Frame)) float64 {
+		r := demoRuntime(t)
+		for range 3 { // settle style and arena caches
+			r.Redraw()
+			if !r.Build(view) {
+				t.Fatal("initial build failed")
+			}
+		}
+		return testing.AllocsPerRun(10, func() {
+			r.Redraw()
+			if !r.Build(view) {
+				panic("rows frame failed")
+			}
+		})
+	}
+	boxes := measure(func(f *Frame) {
+		list := f.Root().Column()
+		for _, key := range pressRowKeys {
+			list.Box(Key(key), Class("row")).Text(key)
+		}
+	})
+	pressables := measure(func(f *Frame) {
+		list := f.Root().Column()
+		for _, key := range pressRowKeys {
+			row, _ := list.Pressable(Key(key), Class("row"))
+			row.Text(key)
+		}
+	})
+	t.Logf("pressable rows %.0f, box rows %.0f", pressables, boxes)
+	if pressables > boxes {
+		t.Fatalf("pressable rows allocations: %.0f > box rows %.0f", pressables, boxes)
+	}
+}

@@ -47,6 +47,7 @@ func Key(key string) CommonOption             { return CommonOption{optKey, key}
 func ID(id string) CommonOption               { return CommonOption{optID, id} }
 func Class(class string) CommonOption         { return CommonOption{optClass, class} }
 func Inline(src string) CommonOption          { return CommonOption{optInline, src} }
+func (o CommonOption) press(e *element)       { o.apply(e) }
 func applyContainer(e *element, opts []ContainerOption) {
 	for _, o := range opts {
 		o.container(e)
@@ -61,6 +62,7 @@ type DisabledOption struct{ disabled bool }
 func (o DisabledOption) button(e *element)      { e.disabled = o.disabled }
 func (o DisabledOption) edit(e *element)        { e.disabled = o.disabled }
 func (o DisabledOption) valueOption(e *element) { e.disabled = o.disabled }
+func (o DisabledOption) press(e *element)       { e.disabled = o.disabled }
 
 // Disabled blocks focus and interaction on an interactive control.
 func Disabled(v bool) DisabledOption { return DisabledOption{v} }
@@ -91,3 +93,15 @@ type passwordOption bool
 
 func (o passwordOption) edit(e *element) { e.password = bool(o) }
 func Password(v bool) EditOption         { return passwordOption(v) }
+
+// PressOption accepts common CSS options, Disabled and Focusable.
+type PressOption interface{ press(*element) }
+
+// FocusableOption is the concrete type of Focusable. Exported only so the
+// root facade can return it.
+type FocusableOption struct{ focusable bool }
+
+func (o FocusableOption) press(e *element) { e.focusable = o.focusable }
+
+// Focusable makes a pressable container reachable by keyboard traversal.
+func Focusable(v bool) FocusableOption { return FocusableOption{v} }

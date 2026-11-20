@@ -1,0 +1,225 @@
+package ui
+
+import (
+	"testing"
+	"time"
+
+	"bnema.dev/nefergui/internal/css"
+)
+
+const pressableCSS = `pressable{width:200px;height:40px} text,button{display:block;width:50px;height:20px}`
+
+func pressRuntime(extra string) *runtime {
+	r := newRuntime()
+	r.styles = css.Compile(css.UA(), css.Parse(pressableCSS+extra))
+	return r
+}
+
+// click presses and releases the primary button at x, y, building after each.
+func click(r *runtime, view func(*Frame), x, y float64) {
+	r.route(platformInput{Kind: "press", Button: pointerPrimary, X: x, Y: y})
+	r.Build(view)
+	r.route(platformInput{Kind: "release", Button: pointerPrimary, X: x, Y: y})
+	r.Build(view)
+}
+
+func TestPressableActivatesFromChild(t *testing.T) {
+	r := pressRuntime("")
+	var rowHits, buttonHits int
+	view := func(f *Frame) {
+		row, ev := f.Root().Pressable(Key("row"))
+		row.Text("label")
+		if row.Button("go", Key("go")).Activated() {
+			buttonHits++
+		}
+		if ev.Activated() {
+			rowHits++
+		}
+	}
+	r.Build(view)
+	row := r.output.Tree.Children[0]
+	text, button := row.Children[0].Border, row.Children[1].Border
+	click(r, view, text.X+1, text.Y+1)
+	if rowHits != 1 || buttonHits != 0 {
+		t.Fatalf("text click: row %d button %d", rowHits, buttonHits)
+	}
+	click(r, view, button.X+1, button.Y+1)
+	if rowHits != 1 || buttonHits != 1 {
+		t.Fatalf("button click: row %d button %d", rowHits, buttonHits)
+	}
+	// Releasing outside the pressable does not activate it.
+	r.route(platformInput{Kind: "press", Button: pointerPrimary, X: text.X + 1, Y: text.Y + 1})
+	r.Build(view)
+	r.route(platformInput{Kind: "release", Button: pointerPrimary, X: 500, Y: 500})
+	r.Build(view)
+	if rowHits != 1 {
+		t.Fatalf("release outside activated: %d", rowHits)
+	}
+}
+
+func TestPressableHover(t *testing.T) {
+	r := pressRuntime(`pressable:hover{background:red}`)
+	var hovered bool
+	view := func(f *Frame) {
+		row, ev := f.Root().Pressable(Key("row"))
+		row.Text("label")
+		hovered = ev.Hovered()
+	}
+	r.Build(view)
+	text := r.output.Tree.Children[0].Children[0].Border
+	r.route(platformInput{Kind: "motion", X: text.X + 1, Y: text.Y + 1})
+	r.Build(view)
+	if !hovered || r.committed.children[0].computed.Style.BackgroundColor.R != 1 {
+		t.Fatalf("hover child: hovered %v", hovered)
+	}
+	if !r.state.hover.same(r.committed.children[0].children[0].identity) {
+		t.Fatal("hover must stay the deepest element")
+	}
+	r.route(platformInput{Kind: "leave"})
+	r.Build(view)
+	if hovered || r.committed.children[0].computed.Style.BackgroundColor.R == 1 {
+		t.Fatal("hover after leave")
+	}
+}
+
+func TestPressableFocus(t *testing.T) {
+	r := pressRuntime("")
+	focusable := false
+	var hits int
+	view := func(f *Frame) {
+		root := f.Root()
+		root.Button("first", Key("first"))
+		row, ev := root.Pressable(Key("row"), Focusable(focusable))
+		row.Text("label")
+		if ev.Activated() {
+			hits++
+		}
+	}
+	r.Build(view)
+	tab := platformInput{Kind: "key", Key: keyEvent{Name: "Tab", Pressed: true}}
+	r.route(tab)
+	r.Build(view)
+	r.route(tab)
+	r.Build(view)
+	if !r.state.focus.same(r.committed.children[0].identity) {
+		t.Fatal("default pressable must be skipped by Tab")
+	}
+	focusable = true
+	r.Redraw()
+	r.Build(view)
+	r.route(tab)
+	r.Build(view)
+	if !r.state.focus.same(r.committed.children[1].identity) {
+		t.Fatal("Focusable(true) pressable not reached by Tab")
+	}
+	r.route(platformInput{Kind: "key", Key: keyEvent{Name: "Return", Pressed: true}})
+	r.Build(view)
+	if hits != 1 {
+		t.Fatalf("Return: %d", hits)
+	}
+	r.route(platformInput{Kind: "key", Key: keyEvent{Name: "space", Pressed: true}})
+	r.Build(view)
+	r.route(platformInput{Kind: "key", Key: keyEvent{Name: "space"}})
+	r.Build(view)
+	if hits != 2 {
+		t.Fatalf("Space: %d", hits)
+	}
+}
+
+func TestPressableDisabled(t *testing.T) {
+	r := pressRuntime(`pressable:hover{background:red}`)
+	var activatedN, hoveredN int
+	view := func(f *Frame) {
+		row, ev := f.Root().Pressable(Key("row"), Disabled(true), Focusable(true))
+		row.Text("label")
+		if ev.Activated() {
+			activatedN++
+		}
+		if ev.Hovered() {
+			hoveredN++
+		}
+	}
+	r.Build(view)
+	text := r.output.Tree.Children[0].Children[0].Border
+	r.route(platformInput{Kind: "motion", X: text.X + 1, Y: text.Y + 1})
+	r.Build(view)
+	click(r, view, text.X+1, text.Y+1)
+	r.route(platformInput{Kind: "key", Key: keyEvent{Name: "Tab", Pressed: true}})
+	r.Build(view)
+	if activatedN != 0 || hoveredN != 0 || r.state.focus != nil {
+		t.Fatalf("disabled events: activated %d hovered %d focus %v", activatedN, hoveredN, r.state.focus)
+	}
+	if got := r.committed.children[0].computed.Style.Cursor; got != css.KeywordNotAllowed {
+		t.Fatalf("cursor %v", got)
+	}
+}
+
+func TestPressableDoublePress(t *testing.T) {
+	r := pressRuntime("")
+	var doubled bool
+	view := func(f *Frame) {
+		root := f.Root()
+		row, ev := root.Pressable(Key("row"))
+		row.Text("label")
+		root.Text("other", Key("other"))
+		doubled = ev.DoubleActivated()
+	}
+	r.Build(view)
+	b := r.output.Tree.Children[0].Border
+	other := r.output.Tree.Children[1].Border
+	t0 := time.Unix(100, 0)
+	press := func(x, y float64, at time.Duration) bool {
+		r.route(platformInput{Kind: "press", Button: pointerPrimary, X: x, Y: y, Time: t0.Add(at)})
+		r.Build(view)
+		got := doubled
+		r.route(platformInput{Kind: "release", Button: pointerPrimary, X: x, Y: y, Time: t0.Add(at)})
+		r.Build(view)
+		return got
+	}
+	x, y := b.X+10, b.Y+10
+	if press(x, y, 0) || !press(x+2, y, 300*time.Millisecond) {
+		t.Fatal("300 ms / 2 px must double-press")
+	}
+	t0 = t0.Add(10 * time.Second)
+	if press(x, y, 0) || press(x, y, 600*time.Millisecond) {
+		t.Fatal("600 ms must not double-press")
+	}
+	t0 = t0.Add(10 * time.Second)
+	if press(x, y, 0) || press(x+5, y, 100*time.Millisecond) {
+		t.Fatal("5 px must not double-press")
+	}
+	t0 = t0.Add(10 * time.Second)
+	press(x, y, 0)
+	press(other.X+1, other.Y+1, 100*time.Millisecond)
+	if press(x, y, 200*time.Millisecond) {
+		t.Fatal("a press elsewhere must reset the sequence")
+	}
+}
+
+func TestPressableSecondaryPress(t *testing.T) {
+	r := pressRuntime("")
+	var ev PressEvent
+	view := func(f *Frame) {
+		root := f.Root()
+		root.Button("first", Key("first"))
+		row, e := root.Pressable(Key("row"), Focusable(true))
+		row.Text("label")
+		ev = e
+	}
+	r.Build(view)
+	r.route(platformInput{Kind: "key", Key: keyEvent{Name: "Tab", Pressed: true}})
+	r.Build(view)
+	focus := r.state.focus
+	b := r.output.Tree.Children[1].Children[0].Border
+	x, y := b.X+3, b.Y+4
+	r.route(platformInput{Kind: "press", Button: pointerSecondary, X: x, Y: y})
+	r.Build(view)
+	if px, py := ev.Pointer(); !ev.SecondaryPressed() || px != x || py != y {
+		t.Fatalf("secondary %v at %v,%v", ev.SecondaryPressed(), px, py)
+	}
+	r.route(platformInput{Kind: "release", Button: pointerSecondary, X: x, Y: y})
+	r.Build(view)
+	if ev.Activated() || ev.SecondaryPressed() || !r.state.focus.same(focus) {
+		t.Fatal("secondary press must not activate or move focus")
+	}
+}

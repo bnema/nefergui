@@ -32,22 +32,27 @@ type keyEvent struct {
 	Shift, Ctrl     bool
 }
 
-const pointerPrimary uint32 = 0x110 // Linux BTN_LEFT
+const pointerPrimary uint32 = 0x110   // Linux BTN_LEFT
+const pointerSecondary uint32 = 0x111 // Linux BTN_RIGHT
 
 type interactionState struct {
 	hover, capture, focus, space *identity
+	pressHover                   *identity // pressable owning the hovered element
 	button                       uint32
 	down, visible, inside        bool
 	x, y                         float64
 	lastTextPress                time.Time
 	lastTextX, lastTextY         float64
 	lastTextTarget               *identity
+	lastPress                    time.Time // last primary press on a pressable
+	lastPressX, lastPressY       float64
+	lastPressTarget              *identity
 	scroll                       map[string]layout.Size
 }
 
 func (s interactionState) flags(e *element) css.StateFlags {
 	var flags css.StateFlags
-	if e.identity.same(s.hover) {
+	if e.identity.same(s.hover) || (s.pressHover != nil && e.identity.same(s.pressHover)) {
 		flags |= css.Hover
 	}
 	if (e.identity.same(s.capture) && s.down && s.button == pointerPrimary) || (s.space != nil && e.identity.same(s.space)) {
@@ -174,6 +179,8 @@ func focusable(e *element) bool {
 		return false
 	}
 	switch e.typ {
+	case "pressable":
+		return e.focusable
 	case "button", "checkbox", "input", "radio", "slider", "textarea":
 		return true
 	}
@@ -272,9 +279,10 @@ func (r *runtime) route(in platformInput) {
 			changed = true
 		}
 	case "focus-out":
-		if s.inside || s.hover != nil || s.down || s.capture != nil || s.space != nil {
+		if s.inside || s.hover != nil || s.pressHover != nil || s.down || s.capture != nil || s.space != nil {
 			s.inside = false
 			s.hover = nil
+			s.pressHover = nil
 			s.capture = nil
 			s.down = false
 			s.space = nil
@@ -292,9 +300,10 @@ func (r *runtime) route(in platformInput) {
 	case "leave":
 		// A pointer leave is not a button release. Keep capture for the
 		// matching release, but do not hit-test its stale coordinates.
-		if s.inside || s.hover != nil {
+		if s.inside || s.hover != nil || s.pressHover != nil {
 			s.inside = false
 			s.hover = nil
+			s.pressHover = nil
 			changed = true
 		}
 	case "motion", "press", "release", "axis":
@@ -319,6 +328,13 @@ func (r *runtime) route(in platformInput) {
 			s.hover = hover
 			changed = true
 		}
+		if ph := pressHover(target); !s.pressHover.same(ph) {
+			s.pressHover = ph
+			changed = true
+		}
+		// Presses, capture and activation go to the owning control.
+		hit := target // wheel scrolling bubbles from the deepest element
+		target = interactive(target)
 		if s.down && s.button == pointerPrimary && in.Kind == "motion" {
 			if captured := r.lookup(idKey(s.capture)); focusable(captured) && (captured.typ == "input" || captured.typ == "textarea") {
 				r.pending = append(r.pending, inputEvent{Target: captured.identity, Kind: "edit-pointer", X: in.X, Y: in.Y, Shift: true})
@@ -334,6 +350,21 @@ func (r *runtime) route(in platformInput) {
 			if !s.down {
 				if in.Button != pointerPrimary || target == nil || (target.typ != "input" && target.typ != "textarea") {
 					s.lastTextPress = time.Time{}
+				}
+				if pressable := target != nil && target.typ == "pressable" && !target.disabled; pressable && in.Button == pointerPrimary {
+					at := in.Time
+					if at.IsZero() {
+						at = time.Now()
+					}
+					if target.identity.same(s.lastPressTarget) && !s.lastPress.IsZero() && at.Sub(s.lastPress) >= 0 && at.Sub(s.lastPress) <= 500*time.Millisecond && math.Hypot(in.X-s.lastPressX, in.Y-s.lastPressY) <= 4 {
+						r.pending = append(r.pending, inputEvent{Target: target.identity, Kind: "double-activate", X: in.X, Y: in.Y})
+					}
+					s.lastPress, s.lastPressX, s.lastPressY, s.lastPressTarget = at, in.X, in.Y, target.identity
+				} else {
+					s.lastPress, s.lastPressTarget = time.Time{}, nil
+					if pressable && in.Button == pointerSecondary {
+						r.pending = append(r.pending, inputEvent{Target: target.identity, Kind: "secondary", X: in.X, Y: in.Y})
+					}
 				}
 				s.down = true
 				s.button = in.Button
@@ -370,8 +401,8 @@ func (r *runtime) route(in platformInput) {
 						r.pending = append(r.pending, inputEvent{Target: captured.identity, Kind: "slider-pointer", X: in.X, Track: resultByID(r.output.Tree, idKey(captured.identity)).Content})
 						changed = true
 					}
-					if captured := r.lookup(idKey(s.capture)); captured != nil && captured == target && resultByID(r.output.Tree, idKey(s.capture)) != nil && focusable(captured) {
-						if captured.typ == "button" || captured.typ == "checkbox" || captured.typ == "radio" {
+					if captured := r.lookup(idKey(s.capture)); captured != nil && captured == target && resultByID(r.output.Tree, idKey(s.capture)) != nil && (focusable(captured) || (captured.typ == "pressable" && !captured.disabled)) {
+						if captured.typ == "button" || captured.typ == "checkbox" || captured.typ == "radio" || captured.typ == "pressable" {
 							queue(captured, "activate")
 						}
 					}
@@ -384,7 +415,7 @@ func (r *runtime) route(in platformInput) {
 			if !validPoint(in.DX, in.DY) {
 				break
 			}
-			for e := target; e != nil; e = e.parent {
+			for e := hit; e != nil; e = e.parent {
 				n := resultByID(r.output.Tree, idKey(e.identity))
 				if !scrollable(e, n) {
 					continue
@@ -474,11 +505,11 @@ func (r *runtime) route(in platformInput) {
 				changed = true
 			}
 		case "return", "kp_enter":
-			if e := r.lookup(idKey(s.focus)); focusable(e) && resultByID(r.output.Tree, idKey(s.focus)) != nil && (e.typ == "button" || e.typ == "checkbox" || e.typ == "radio") {
+			if e := r.lookup(idKey(s.focus)); focusable(e) && resultByID(r.output.Tree, idKey(s.focus)) != nil && (e.typ == "button" || e.typ == "checkbox" || e.typ == "radio" || e.typ == "pressable") {
 				queue(e, "activate")
 			}
 		case "space":
-			if e := r.lookup(idKey(s.focus)); s.space == nil && focusable(e) && resultByID(r.output.Tree, idKey(s.focus)) != nil && (e.typ == "button" || e.typ == "checkbox" || e.typ == "radio") {
+			if e := r.lookup(idKey(s.focus)); s.space == nil && focusable(e) && resultByID(r.output.Tree, idKey(s.focus)) != nil && (e.typ == "button" || e.typ == "checkbox" || e.typ == "radio" || e.typ == "pressable") {
 				s.space = e.identity
 				changed = true
 			}
