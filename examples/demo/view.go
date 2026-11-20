@@ -61,9 +61,6 @@ func home(parent nefergui.Node, m *Model) {
 		m.NewPending = false
 		m.Status = "Unsaved changes · session only"
 	}
-	if !m.SaveUntil.IsZero() {
-		editor.ProgressIndeterminate("Saving", nefergui.Key("saving"), nefergui.Class("save-progress"))
-	}
 	if m.Saved && editor.Alert(nefergui.AlertSuccess, "Saved", "The document is kept for this session.", true, nefergui.Key("saved"), nefergui.Class("save-alert")).Dismissed() {
 		m.Saved = false
 	}
@@ -75,10 +72,14 @@ func home(parent nefergui.Node, m *Model) {
 	inspector := aside.TabPanel(m.Tab, nefergui.Class("property-panel"))
 	if m.Tab == "advanced" {
 		advanced(inspector, m)
-		aside.Spacer(nefergui.Class("stretch"))
-		aside.Text("Changes stay in this session.", nefergui.Class("hint"))
-		return
+	} else {
+		general(inspector, m)
 	}
+	aside.Spacer(nefergui.Class("stretch"))
+	aside.Text("Changes stay in this session.", nefergui.Class("hint"))
+}
+
+func general(inspector nefergui.Node, m *Model) {
 	inspector.Text("Author", nefergui.Class("field-label"))
 	inspector.Input("Author", &m.Name, nefergui.Key("name"), nefergui.Placeholder("Your name"))
 	if inspector.Button("Apply", nefergui.Key("continue"), nefergui.Disabled(m.Name == "")).Activated() {
@@ -87,8 +88,6 @@ func home(parent nefergui.Node, m *Model) {
 	inspector.Separator()
 	inspector.Text("Interface density", nefergui.Class("field-label"))
 	inspector.Select("Interface density", densities, &m.Density, nefergui.Key("density"))
-	aside.Spacer(nefergui.Class("stretch"))
-	aside.Text("Changes stay in this session.", nefergui.Class("hint"))
 }
 
 func advanced(inspector nefergui.Node, m *Model) {
@@ -227,6 +226,11 @@ func app(f *nefergui.Frame, m *Model) {
 	}
 	footer := root.Footer(nefergui.Class("status-bar"))
 	footer.Text(m.Status)
+	// The status bar is on every page, so the save animation (and the frames
+	// it requests) runs until the save ends wherever the user goes.
+	if !m.SaveUntil.IsZero() {
+		footer.ProgressIndeterminate("", nefergui.Key("saving"), nefergui.Class("save-progress"))
+	}
 	footer.Spacer(nefergui.Class("stretch"))
 	footer.Text("UTF-8   •   Plain text", nefergui.Class("hint"))
 	about(f, m)
