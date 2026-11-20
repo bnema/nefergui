@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"bnema.dev/nefergui/internal/css"
+	"github.com/stretchr/testify/mock"
 )
 
 type numberHarness struct {
@@ -336,5 +337,52 @@ func TestNumberReformatsOnStepChange(t *testing.T) {
 	h.build()
 	if h.text() != "1.0" {
 		t.Fatalf("step change: %q", h.text())
+	}
+}
+
+type surroundCall struct {
+	text           string
+	cursor, anchor int
+}
+
+func numberWithIME(t *testing.T, value float64) (*numberHarness, *[]surroundCall) {
+	h := newNumberHarness(value, 0, 10, 1)
+	ime := NewMockIME(t)
+	calls := new([]surroundCall)
+	ime.EXPECT().Enable().Maybe()
+	ime.EXPECT().Disable().Maybe()
+	ime.EXPECT().ContentType(mock.Anything, mock.Anything).Maybe()
+	ime.EXPECT().CursorRect(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Maybe()
+	ime.EXPECT().Surrounding(mock.Anything, mock.Anything, mock.Anything).Run(func(text string, cursor, anchor int) {
+		*calls = append(*calls, surroundCall{text, cursor, anchor})
+	}).Maybe()
+	h.r.ime = ime
+	h.focusInput()
+	return h, calls
+}
+
+func TestNumberFollowTellsIME(t *testing.T) {
+	h, calls := numberWithIME(t, 5)
+	editor := h.r.edits[idKey(h.box().children[0].identity)]
+	editor.Move(0, false)
+	*calls = nil
+	h.value = 8
+	h.r.Redraw()
+	h.build()
+	if len(*calls) == 0 || (*calls)[len(*calls)-1] != (surroundCall{"8", 1, 1}) {
+		t.Fatalf("surrounding after an external change: %+v", *calls)
+	}
+	if editor.Cursor != 1 || editor.Anchor != 1 {
+		t.Fatalf("caret not at the end: %d %d", editor.Cursor, editor.Anchor)
+	}
+}
+
+func TestNumberCommitTellsIME(t *testing.T) {
+	h, calls := numberWithIME(t, 5)
+	h.typeText("0") // draft "50" clamps to 10
+	*calls = nil
+	h.route(key("return"))
+	if h.value != 10 || len(*calls) == 0 || (*calls)[len(*calls)-1] != (surroundCall{"10", 2, 2}) {
+		t.Fatalf("surrounding after a commit: value=%v %+v", h.value, *calls)
 	}
 }

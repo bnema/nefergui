@@ -25,15 +25,20 @@ func (n Node) Number(label string, value *float64, min, max, step float64, optio
 	f := box.frame
 	st := f.widget(box.element)
 	usable := value != nil && finiteRange(min, max, step)
+	follow := false
 	if usable {
 		// An unedited draft follows the model, even while focused.
 		old := st.numText
-		if st.format(*value, step) && (!st.numEditing || st.numDraft == old) {
-			st.numDraft = st.numText
+		if st.format(*value, step) && (!st.numEditing || st.numDraft == old) && st.numDraft != st.numText {
+			st.numDraft, follow = st.numText, true
 		}
 	}
 	ev := box.editControl("input", label, &st.numDraft, options)
 	input := box.element.children[len(box.element.children)-1]
+	if follow {
+		// editControl synced the editor to the new draft; finish like a commit.
+		st.showDraft(f, input)
+	}
 	input.numeric = true
 	disabled := input.disabled || !usable
 	minus := box.child("stepper", "button", nil)
@@ -107,7 +112,8 @@ func (n Node) Number(label string, value *float64, min, max, step float64, optio
 	return ChangeEvent{changed}
 }
 
-// format caches the text of v for step; it reports whether the text changed.
+// format caches the text of v for step. It reports whether it re-formatted,
+// that is whether the value or the step changed.
 func (st *widgetState) format(v, step float64) bool {
 	bits, stepBits := math.Float64bits(v), math.Float64bits(step)
 	if st.numFormatted && st.numShown == bits && st.numStep == stepBits {
@@ -125,10 +131,18 @@ func (st *widgetState) resetDraft(f *Frame, input *element) {
 		return
 	}
 	st.numDraft = st.numText
+	st.showDraft(f, input)
+}
+
+// showDraft syncs the editor to the draft with the caret at the end, tells
+// the input method when the field has focus, and updates the displayed text.
+func (st *widgetState) showDraft(f *Frame, input *element) {
 	if editor := f.edits[idKey(input.identity)]; editor != nil {
 		editor.Sync(st.numDraft)
 		editor.Move(len(editor.Value), false)
-		editor.Surround(f.ime, input.password)
+		if input.identity.same(f.state.focus) {
+			editor.Surround(f.ime, input.password)
+		}
 	}
 	if !input.password {
 		input.text = st.numDraft
