@@ -708,3 +708,81 @@ func BenchmarkTreeFrame(b *testing.B) {
 		}
 	}
 }
+
+var tableBenchColumns = []TableColumn{{Title: "Name", Width: 260}, {Title: "Size", Width: 90}, {Title: "Modified"}}
+
+var tableBenchCells = func() (cells [10000][3]string) {
+	for i := range cells {
+		name := pressRowKeys[i%20] + pressRowKeys[(i/20)%20] + pressRowKeys[(i/400)%25]
+		cells[i] = [3]string{name + ".txt", pressRowKeys[i%7] + " KB", "2026-11-" + pressRowKeys[i%28]}
+	}
+	return cells
+}()
+
+// tableBenchView mirrors the example demo's data page: a sidebar tree beside
+// a 10 000-row table, under a header and above a status bar.
+func tableBenchView(sel *IndexSelection) func(*Frame) {
+	return func(f *Frame) {
+		root := f.Root(Class("app"))
+		header := root.Header(Class("header"))
+		header.Heading("NeferGUI", Level(1), Class("logo"))
+		header.Spacer(Class("stretch"))
+		header.Button("Dark mode", Key("dark-mode"), Class("theme-toggle"))
+		body := root.Row(Class("body"))
+		sidebar := body.Aside(Class("sidebar"))
+		sidebar.Text("DOCUMENTS", Class("eyebrow"))
+		tree, _ := sidebar.Tree(nil, Class("files"))
+		for _, n := range treeBenchNames[:2] {
+			g, _ := tree.TreeBranch(n[0], n[0], true)
+			for _, leaf := range n[1:] {
+				g.TreeItem(leaf, leaf)
+			}
+		}
+		sidebar.Spacer(Class("stretch"))
+		sidebar.Text("Local workspace", Class("sidebar-note"))
+		content := body.Main(Class("content"))
+		pane := content.Column(Class("data-pane"))
+		bar := pane.Row(Class("pane-bar"))
+		bar.Text("Files", Class("document-title"))
+		bar.Spacer(Class("stretch"))
+		bar.Text("10 000 generated rows", Class("hint"))
+		t := pane.Table(tableBenchColumns, nil, len(tableBenchCells), 28, sel, Class("data-table"))
+		for i := t.First(); i < t.Last(); i++ {
+			row := t.Row(i)
+			c := &tableBenchCells[i]
+			row.Cell().Text(c[0])
+			row.Cell(Class("num")).Text(c[1])
+			row.Cell().Text(c[2])
+		}
+		footer := root.Footer(Class("status-bar"))
+		footer.Text("Ready")
+		footer.Spacer(Class("stretch"))
+		footer.Text("UTF-8   •   Plain text", Class("hint"))
+	}
+}
+
+// BenchmarkTableFrame moves the selection each frame, like a key press, on
+// the example demo's stylesheet.
+func BenchmarkTableFrame(b *testing.B) {
+	r := demoRuntime(b)
+	sheet, err := os.ReadFile("../../examples/demo/app.css")
+	if err != nil {
+		b.Fatal(err)
+	}
+	r.styles = css.Compile(css.UA(), css.Parse(string(sheet)))
+	r.width, r.height = 1100, 760
+	sel := &IndexSelection{}
+	view := tableBenchView(sel)
+	if !r.Build(view) {
+		b.Fatal("initial build failed")
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		sel.Set(i % 20)
+		r.Redraw()
+		if !r.Build(view) {
+			b.Fatal("build failed")
+		}
+	}
+}
