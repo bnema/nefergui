@@ -37,6 +37,8 @@ func TestDocumentedPropertyRows(t *testing.T) {
 		{"letter-spacing", "-1px", "1%"},
 		{"cursor", "pointer", "grab"},
 		{"accent-color", "red", "notacolor"},
+		{"scrollbar-width", "thin", "wide"},
+		{"scrollbar-color", "red blue", "red"},
 		{"--accent", "red", "var(--missing)"},
 	}
 	for _, side := range sideNames {

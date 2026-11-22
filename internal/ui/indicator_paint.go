@@ -50,6 +50,11 @@ func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 				}
 			}
 		}
+		if e.computed != nil && e.computed.Style.ScrollbarWidth != css.KeywordNone {
+			if n := r.paintResults.find(out.Tree, idKey(e.identity)); scrollable(e, n) {
+				r.deferPaintAfter(e, r.scrollbarCommands(r.paintCmds, e, n))
+			}
+		}
 		for _, child := range e.children {
 			visit(child)
 		}
@@ -62,7 +67,8 @@ func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 type deferredPaint struct {
 	e          *element
 	start, end int
-	at         int
+	at         int  // display index; -1 drops the run
+	after      bool // goes right after the element's clip-pop (overlay paint)
 }
 
 // paintSpan locates an element's own commands in the display list; -1 means
@@ -79,6 +85,17 @@ func (r *runtime) deferPaint(e *element, commands []layout.Command) {
 	r.paintCmds = commands
 	if len(commands) > start {
 		r.deferred = append(r.deferred, deferredPaint{e: e, start: start, end: len(commands)})
+	}
+}
+
+// deferPaintAfter is deferPaint for overlays painted over e's clipped
+// content: after its clip-pop, before later siblings, inside ancestor clips.
+// A culled e, with no clip in the display list, paints nothing.
+func (r *runtime) deferPaintAfter(e *element, commands []layout.Command) {
+	n := len(r.deferred)
+	r.deferPaint(e, commands)
+	if len(r.deferred) > n {
+		r.deferred[n].after = true
 	}
 }
 
@@ -115,17 +132,31 @@ func (r *runtime) insertDeferred(root *element, out *layout.Output) {
 		r.paintIndex[c.ID] = sp
 	}
 	r.subtreeFirst(root)
+	size := 0
 	for k := range r.deferred {
 		d := &r.deferred[k]
-		d.at = r.paintSlot(d.e, len(out.Display))
+		if d.after {
+			d.at = -1
+			if sp, ok := r.paintIndex[idKey(d.e.identity)]; ok && sp.pop >= 0 {
+				d.at = sp.pop + 1
+			}
+		} else {
+			d.at = r.paintSlot(d.e, len(out.Display))
+		}
+		if d.at >= 0 {
+			size += d.end - d.start
+		}
 	}
 	slices.SortStableFunc(r.deferred, func(a, b deferredPaint) int { return a.at - b.at })
 	// Grow once, then move the tail backwards, dropping each run at its slot.
 	n := len(out.Display)
-	out.Display = slices.Grow(out.Display, len(r.paintCmds))[:n+len(r.paintCmds)]
+	out.Display = slices.Grow(out.Display, size)[:n+size]
 	dst, src := len(out.Display), n
 	for k := len(r.deferred) - 1; k >= 0; k-- {
 		d := r.deferred[k]
+		if d.at < 0 {
+			break // dropped runs sort first
+		}
 		moved := src - d.at
 		dst -= moved
 		copy(out.Display[dst:], out.Display[d.at:src])

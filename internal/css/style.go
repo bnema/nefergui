@@ -40,9 +40,10 @@ const (
 	KeywordNumber
 	KeywordColResize
 	KeywordRowResize
+	KeywordThin
 )
 
-var keywordNames = []string{"none", "auto", "block", "flex", "content-box", "border-box", "row", "column", "nowrap", "wrap", "flex-start", "flex-end", "center", "space-between", "space-around", "space-evenly", "stretch", "visible", "hidden", "scroll", "normal", "italic", "oblique", "start", "end", "left", "right", "default", "pointer", "text", "not-allowed", "solid", "number", "col-resize", "row-resize"}
+var keywordNames = []string{"none", "auto", "block", "flex", "content-box", "border-box", "row", "column", "nowrap", "wrap", "flex-start", "flex-end", "center", "space-between", "space-around", "space-evenly", "stretch", "visible", "hidden", "scroll", "normal", "italic", "oblique", "start", "end", "left", "right", "default", "pointer", "text", "not-allowed", "solid", "number", "col-resize", "row-resize", "thin"}
 
 func keyword(s string) Keyword {
 	for i, k := range keywordNames {
@@ -91,7 +92,12 @@ type Style struct {
 	LetterSpacing                                               Length
 	LetterSpacingNormal                                         bool
 	Cursor                                                      Keyword
-	AccentColor                                                 Color // checkbox, radio, switch, slider and progress indicators
+	AccentColor                                                 Color   // checkbox, radio, switch, slider and progress indicators
+	ScrollbarWidth                                              Keyword // auto, thin or none
+	// ScrollbarThumb and ScrollbarTrack hold scrollbar-color; both are
+	// unset (ScrollbarColorAuto) for the default colors.
+	ScrollbarThumb, ScrollbarTrack Color
+	ScrollbarColorAuto             bool
 }
 
 // propertyID indexes the fixed cascade winner array.
@@ -159,10 +165,12 @@ const (
 	p_border_bottom_right_radius
 	p_border_bottom_left_radius
 	p_accent_color
+	p_scrollbar_width
+	p_scrollbar_color
 	propertyCount
 )
 
-var propertyNames = [...]string{"color", "opacity", "background-color", "outline-width", "outline-style", "outline-color", "outline-offset", "box-shadow", "width", "height", "min-width", "min-height", "max-width", "max-height", "box-sizing", "display", "flex-direction", "flex-wrap", "flex-grow", "flex-shrink", "flex-basis", "row-gap", "column-gap", "justify-content", "align-items", "align-self", "overflow-x", "overflow-y", "font-family", "font-size", "font-weight", "font-style", "line-height", "text-align", "letter-spacing", "cursor", "margin-top", "padding-top", "border-top-width", "border-top-style", "border-top-color", "margin-right", "padding-right", "border-right-width", "border-right-style", "border-right-color", "margin-bottom", "padding-bottom", "border-bottom-width", "border-bottom-style", "border-bottom-color", "margin-left", "padding-left", "border-left-width", "border-left-style", "border-left-color", "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius", "accent-color"}
+var propertyNames = [...]string{"color", "opacity", "background-color", "outline-width", "outline-style", "outline-color", "outline-offset", "box-shadow", "width", "height", "min-width", "min-height", "max-width", "max-height", "box-sizing", "display", "flex-direction", "flex-wrap", "flex-grow", "flex-shrink", "flex-basis", "row-gap", "column-gap", "justify-content", "align-items", "align-self", "overflow-x", "overflow-y", "font-family", "font-size", "font-weight", "font-style", "line-height", "text-align", "letter-spacing", "cursor", "margin-top", "padding-top", "border-top-width", "border-top-style", "border-top-color", "margin-right", "padding-right", "border-right-width", "border-right-style", "border-right-color", "margin-bottom", "padding-bottom", "border-bottom-width", "border-bottom-style", "border-bottom-color", "margin-left", "padding-left", "border-left-width", "border-left-style", "border-left-color", "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius", "accent-color", "scrollbar-width", "scrollbar-color"}
 
 func propertyIndex(n string) (propertyID, bool) {
 	switch n {
@@ -288,6 +296,10 @@ func propertyIndex(n string) (propertyID, bool) {
 		return p_border_bottom_left_radius, true
 	case "accent-color":
 		return p_accent_color, true
+	case "scrollbar-width":
+		return p_scrollbar_width, true
+	case "scrollbar-color":
+		return p_scrollbar_color, true
 	}
 	return 0, false
 }
@@ -418,6 +430,11 @@ func (s *Style) set(n propertyID, v Value) {
 		s.BorderRadius.BottomLeft = v.Length
 	case p_accent_color:
 		s.AccentColor = v.Color
+	case p_scrollbar_width:
+		s.ScrollbarWidth = keyword(v.Keyword)
+	case p_scrollbar_color:
+		s.ScrollbarColorAuto = v.Keyword == "auto"
+		s.ScrollbarThumb, s.ScrollbarTrack = v.Color, v.Color2
 	}
 }
 func (s *Style) value(n propertyID) Value {
@@ -550,6 +567,13 @@ func (s *Style) value(n propertyID) Value {
 		v.Length = s.BorderRadius.BottomLeft
 	case p_accent_color:
 		v.Color = s.AccentColor
+	case p_scrollbar_width:
+		v.Keyword = keywordNames[s.ScrollbarWidth]
+	case p_scrollbar_color:
+		if s.ScrollbarColorAuto {
+			v.Keyword = "auto"
+		}
+		v.Color, v.Color2 = s.ScrollbarThumb, s.ScrollbarTrack
 	}
 	return v
 }

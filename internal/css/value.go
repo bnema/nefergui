@@ -19,6 +19,7 @@ type Shadow struct {
 type Value struct {
 	Length   Length
 	Color    Color
+	Color2   Color // scrollbar-color track
 	Number   float64
 	Keyword  string
 	Families []string
@@ -375,7 +376,7 @@ func expand(d Declaration) ([]Declaration, bool) {
 }
 func inherited(name string) bool {
 	switch name {
-	case "color", "font-family", "font-size", "font-weight", "font-style", "line-height", "text-align", "letter-spacing", "cursor", "accent-color":
+	case "color", "font-family", "font-size", "font-weight", "font-style", "line-height", "text-align", "letter-spacing", "cursor", "accent-color", "scrollbar-color":
 		return true
 	}
 	return false
@@ -386,6 +387,8 @@ func initial(name string) string {
 		return "black"
 	case "accent-color":
 		return "#3584e4"
+	case "scrollbar-width", "scrollbar-color":
+		return "auto"
 	case "opacity", "flex-shrink":
 		return "1"
 	case "background-color":
@@ -431,6 +434,20 @@ func parseValue(name, s string, current Color, font, root float64) (Value, bool)
 	var out Value
 	s = strings.TrimSpace(s)
 	lower := strings.ToLower(s)
+	if name == "scrollbar-color" {
+		if lower == "auto" {
+			out.Keyword = "auto"
+			return out, true
+		}
+		xs := fields(s)
+		if len(xs) != 2 {
+			return out, false
+		}
+		var ok1, ok2 bool
+		out.Color, ok1 = parseColor(xs[0], current)
+		out.Color2, ok2 = parseColor(xs[1], current)
+		return out, ok1 && ok2
+	}
 	if name == "color" || name == "background-color" || strings.HasSuffix(name, "-color") {
 		var ok bool
 		out.Color, ok = parseColor(s, current)
@@ -559,7 +576,7 @@ func parseValue(name, s string, current Color, font, root float64) (Value, bool)
 		lengthName = true
 		negative = true
 		auto = strings.HasPrefix(name, "margin-")
-	case name == "font-size" || name == "line-height" || name == "row-gap" || name == "column-gap" || strings.HasPrefix(name, "padding-") || strings.HasSuffix(name, "-width") || strings.HasSuffix(name, "-radius"):
+	case name == "font-size" || name == "line-height" || name == "row-gap" || name == "column-gap" || strings.HasPrefix(name, "padding-") || strings.HasSuffix(name, "-width") && name != "scrollbar-width" || strings.HasSuffix(name, "-radius"):
 		lengthName = true
 	}
 	if name == "letter-spacing" && lower == "normal" {
@@ -574,7 +591,7 @@ func parseValue(name, s string, current Color, font, root float64) (Value, bool)
 		out.Length = resolveLen(l, font, root)
 		return out, ok && validLength(out.Length)
 	}
-	valid := map[string]string{"box-sizing": "content-box border-box", "display": "flex block none", "flex-direction": "row column", "flex-wrap": "nowrap wrap", "justify-content": "flex-start flex-end center space-between space-around space-evenly", "align-items": "stretch flex-start flex-end center", "align-self": "auto stretch flex-start flex-end center", "overflow-x": "visible hidden scroll auto", "overflow-y": "visible hidden scroll auto", "font-style": "normal italic oblique", "text-align": "start end left right center", "cursor": "auto default pointer text not-allowed col-resize row-resize"}
+	valid := map[string]string{"box-sizing": "content-box border-box", "display": "flex block none", "flex-direction": "row column", "flex-wrap": "nowrap wrap", "justify-content": "flex-start flex-end center space-between space-around space-evenly", "align-items": "stretch flex-start flex-end center", "align-self": "auto stretch flex-start flex-end center", "overflow-x": "visible hidden scroll auto", "overflow-y": "visible hidden scroll auto", "font-style": "normal italic oblique", "text-align": "start end left right center", "cursor": "auto default pointer text not-allowed col-resize row-resize", "scrollbar-width": "auto thin none"}
 	if name == "outline-style" || strings.HasPrefix(name, "border-") && strings.HasSuffix(name, "-style") {
 		valid[name] = "none solid"
 	}
