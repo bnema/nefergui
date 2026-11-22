@@ -2,6 +2,7 @@ package ui
 
 import (
 	"math"
+	"time"
 
 	"bnema.dev/nefergui/internal/css"
 	"bnema.dev/nefergui/internal/layout"
@@ -102,40 +103,26 @@ func scrollbarAxis(n *layout.Result, s *css.Style, vertical bool, total float64,
 	return g, true
 }
 
-// virtualTotal returns count·rowHeight of the virtual body scrolled by e, or
-// 0 when e is not one.
-func (r *runtime) virtualTotal(e *element) float64 {
-	for _, v := range r.frame.virtuals {
-		if v.scroll == e {
-			total, _ := virtualExtent(v.count, v.rowHeight)
-			return total
-		}
-	}
-	return 0
-}
-
 // scrollbarCommands appends the overlay bars of scroller e to dst.
 func (r *runtime) scrollbarCommands(dst []layout.Command, e *element, n *layout.Result) []layout.Command {
 	s := e.computed.Style
 	thumbColor, track := s.ScrollbarThumb, s.ScrollbarTrack
-	hot := false // widened on hover or drag: see scrollbar interaction
 	if s.ScrollbarColorAuto {
 		thumbColor, track = s.Color, css.Color{}
-		thumbColor.A *= scrollbarThumbA
-		if hot {
-			thumbColor.A = s.Color.A * scrollbarThumbHotA
-		}
 	}
 	base := layout.Command{ID: n.ID, Op: "rect", Opacity: math.Min(1, math.Max(0, s.Opacity))}
-	total := r.virtualTotal(e)
 	for _, vertical := range [2]bool{true, false} {
-		t := 0.0
-		if vertical {
-			t = total
-		}
-		g, ok := scrollbarAxis(n, s, vertical, t, hot)
+		g, ok := r.barGeom(e, n, vertical)
 		if !ok {
 			continue
+		}
+		thumb := thumbColor
+		if s.ScrollbarColorAuto {
+			b := scrollbarBar{id: n.ID, vertical: vertical}
+			thumb.A *= scrollbarThumbA
+			if r.state.barHover == b || r.state.barDrag.bar == b {
+				thumb.A = s.Color.A * scrollbarThumbHotA
+			}
 		}
 		radius := math.Min(g.track.W, g.track.H) / 2
 		radii := [4]float64{radius, radius, radius, radius}
@@ -147,8 +134,142 @@ func (r *runtime) scrollbarCommands(dst []layout.Command, e *element, n *layout.
 		c := base
 		// Whole device pixels keep the thumb edge from shimmering.
 		g.thumb.X, g.thumb.Y = r.snapScroll(g.thumb.X), r.snapScroll(g.thumb.Y)
-		c.Rect, c.Color, c.Radii = g.thumb, thumbColor, radii
+		c.Rect, c.Color, c.Radii = g.thumb, thumb, radii
 		dst = append(dst, c)
 	}
 	return dst
+}
+
+// scrollbarBar names one axis bar of a scroller; the zero value is none.
+type scrollbarBar struct {
+	id       string
+	vertical bool
+}
+
+// scrollbarDrag is a thumb drag in progress.
+type scrollbarDrag struct {
+	bar          scrollbarBar
+	from, scroll float64 // pointer coordinate on the axis and scroll at the press
+}
+
+// barAt returns the bar whose zone contains (x, y): the nearest scroller
+// containing the hit element, without leaving a layer. Call it with r.mu held.
+func (r *runtime) barAt(x, y float64) (scrollbarBar, scrollbarGeom, bool) {
+	for e := r.hit(x, y); e != nil; e = e.parent {
+		n := resultByID(r.output.Tree, idKey(e.identity))
+		if scrollable(e, n) {
+			for _, vertical := range [2]bool{true, false} {
+				g, ok := r.barGeom(e, n, vertical)
+				if ok && g.zone.X <= x && x < g.zone.X+g.zone.W && g.zone.Y <= y && y < g.zone.Y+g.zone.H {
+					return scrollbarBar{id: n.ID, vertical: vertical}, g, true
+				}
+			}
+		}
+		if e.layer {
+			break
+		}
+	}
+	return scrollbarBar{}, scrollbarGeom{}, false
+}
+
+// barGeom returns the current geometry of one bar of scroller e.
+func (r *runtime) barGeom(e *element, n *layout.Result, vertical bool) (scrollbarGeom, bool) {
+	if e.computed == nil {
+		return scrollbarGeom{}, false
+	}
+	total := 0.0
+	if vertical {
+		total = e.virtualTotal
+	}
+	b := scrollbarBar{id: n.ID, vertical: vertical}
+	hot := r.state.barHover == b || r.state.barDrag.bar == b
+	return scrollbarAxis(n, e.computed.Style, vertical, total, hot)
+}
+
+// barPointer handles pointer input on scrollbars before element routing.
+// handled reports that the event belongs to a bar; changed that a redraw is
+// needed. Call it with r.mu held.
+func (r *runtime) barPointer(in platformInput) (handled, changed bool) {
+	s := &r.state
+	if d := s.barDrag; d.bar.id != "" {
+		switch in.Kind {
+		case "motion":
+			n := resultByID(r.output.Tree, d.bar.id)
+			e := r.lookup(d.bar.id)
+			if n == nil || e == nil {
+				s.barDrag = scrollbarDrag{}
+				return true, true
+			}
+			g, ok := r.barGeom(e, n, d.bar.vertical)
+			if !ok || g.travel <= 0 {
+				return true, false
+			}
+			at := in.X
+			if d.bar.vertical {
+				at = in.Y
+			}
+			v := math.Max(0, math.Min(g.span, d.scroll+(at-d.from)*g.span/g.travel))
+			cur := s.scroll[d.bar.id]
+			if d.bar.vertical {
+				cur.H = r.snapScroll(v)
+			} else {
+				cur.W = r.snapScroll(v)
+			}
+			if cur != s.scroll[d.bar.id] {
+				r.setScroll(d.bar.id, cur)
+				return true, true
+			}
+			return true, false
+		case "release":
+			s.barDrag = scrollbarDrag{}
+			return true, true
+		}
+		return true, false
+	}
+	if in.Kind == "axis" {
+		return false, false // the wheel scrolls the scroller under the bar
+	}
+	bar, g, ok := scrollbarBar{}, scrollbarGeom{}, false
+	if s.inside {
+		bar, g, ok = r.barAt(in.X, in.Y)
+	}
+	if s.barHover != bar {
+		s.barHover = bar
+		changed = true
+	}
+	if !ok || in.Kind != "press" || in.Button != pointerPrimary {
+		return ok && in.Kind == "press", changed
+	}
+	r.cancelScrolls(r.lookup(bar.id))
+	at, lo, hi := in.X, g.thumb.X, g.thumb.X+g.thumb.W
+	if bar.vertical {
+		at, lo, hi = in.Y, g.thumb.Y, g.thumb.Y+g.thumb.H
+	}
+	cur := s.scroll[bar.id]
+	pos := cur.W
+	if bar.vertical {
+		pos = cur.H
+	}
+	if at >= lo && at < hi {
+		s.barDrag = scrollbarDrag{bar: bar, from: at, scroll: pos}
+		return true, true
+	}
+	// Page toward the press, animated.
+	n := resultByID(r.output.Tree, bar.id)
+	a := r.scrollAxesFor(bar.id)
+	m, view := &a.x, n.Content.W
+	if bar.vertical {
+		m, view = &a.y, n.Content.H
+	}
+	page := math.Max(scrollLine, 0.9*view)
+	if at < lo {
+		page = -page
+	}
+	at2 := in.Time
+	if at2.IsZero() {
+		at2 = time.Now()
+	}
+	m.ScrollTo(math.Max(0, math.Min(g.span, m.Target()+page)), at2)
+	r.stepAxes(bar.id, a, at2, scrollMax(n))
+	return true, true
 }

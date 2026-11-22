@@ -178,7 +178,8 @@ func virtualScrollTo(count int, rowHeight, viewport, s float64, i int) float64 {
 func (n Node) virtualBody(scroll Node, count int, rowHeight, s float64, moved bool) (content Node, first, last int) {
 	f := scroll.frame
 	_, first, last, gap := virtualWindow(count, rowHeight, virtualViewport(scroll), s)
-	_, height := virtualExtent(count, rowHeight)
+	total, height := virtualExtent(count, rowHeight)
+	scroll.element.virtualTotal = total
 	content = scroll.child("vlcontent", "", nil)
 	content.element.fixedH, content.element.hasFixedH = height, true
 	spacer := content.child("vlspacer", "", nil)

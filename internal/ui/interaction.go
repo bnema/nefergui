@@ -60,6 +60,8 @@ type interactionState struct {
 	menuPending                  menuPending // last highlight queued in the top menu, until it commits
 	scroll                       map[string]layout.Size
 	motion                       map[string]*scrollAxes // scroll animation by scroller ID
+	barHover                     scrollbarBar           // scrollbar zone under the pointer
+	barDrag                      scrollbarDrag          // thumb drag in progress
 }
 
 func (s interactionState) flags(e *element) css.StateFlags {
@@ -193,6 +195,9 @@ func (r *runtime) hit(x, y float64) *element { return r.lookup(layout.Hit(r.outp
 func (r *runtime) cursor() css.Keyword {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.state.barDrag.bar.id != "" || r.state.inside && r.state.barHover.id != "" {
+		return css.KeywordDefault
+	}
 	id := r.state.hover
 	if r.state.down && r.state.capture != nil {
 		id = r.state.capture
@@ -307,7 +312,13 @@ func (r *runtime) tab(reverse bool) bool {
 	return r.setFocus(order[idx], true)
 }
 func scrollable(e *element, n *layout.Result) bool {
-	if e == nil || n == nil || !n.Clipped || e.computed == nil {
+	return n != nil && n.Clipped && scrollStyled(e)
+}
+
+// scrollStyled reports whether e scrolls when its layout clips: the
+// layout-free half of scrollable.
+func scrollStyled(e *element) bool {
+	if e == nil || e.computed == nil {
 		return false
 	}
 	st := e.computed.Style
@@ -374,6 +385,10 @@ func (r *runtime) route(in platformInput) {
 	case "leave":
 		// A pointer leave is not a button release. Keep capture for the
 		// matching release, but do not hit-test its stale coordinates.
+		if s.barHover.id != "" {
+			s.barHover = scrollbarBar{}
+			changed = true
+		}
 		if s.inside || s.hover != nil || s.pressHover != nil {
 			s.inside = false
 			s.hover = nil
@@ -390,6 +405,15 @@ func (r *runtime) route(in platformInput) {
 		if in.Kind != "release" || s.inside {
 			s.x, s.y = in.X, in.Y
 			s.inside = true
+		}
+		// Scrollbars take the pointer before elements under them.
+		if handled, redraw := r.barPointer(in); handled || redraw {
+			if redraw {
+				changed = true
+			}
+			if handled {
+				break
+			}
 		}
 		var target *element
 		if s.inside {

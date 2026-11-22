@@ -50,7 +50,7 @@ func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 				}
 			}
 		}
-		if e.computed != nil && e.computed.Style.ScrollbarWidth != css.KeywordNone {
+		if scrollStyled(e) && e.computed.Style.ScrollbarWidth != css.KeywordNone {
 			if n := r.paintResults.find(out.Tree, idKey(e.identity)); scrollable(e, n) {
 				r.deferPaintAfter(e, r.scrollbarCommands(r.paintCmds, e, n))
 			}
@@ -109,6 +109,40 @@ func (r *runtime) insertDeferred(root *element, out *layout.Output) {
 	if len(r.deferred) == 0 {
 		return
 	}
+	slots := false // some run needs the tree-order index
+	for _, d := range r.deferred {
+		slots = slots || !d.after
+	}
+	if slots {
+		r.indexPaint(root, out)
+	}
+	size := 0
+	for k := range r.deferred {
+		d := &r.deferred[k]
+		if d.after {
+			d.at = clipPopAfter(out, idKey(d.e.identity))
+		} else {
+			d.at = r.paintSlot(d.e, len(out.Display))
+		}
+		if d.at >= 0 {
+			size += d.end - d.start
+		}
+	}
+	r.insertRuns(out, size)
+}
+
+// clipPopAfter returns the index after the clip-pop of id, or -1.
+func clipPopAfter(out *layout.Output, id string) int {
+	for i := len(out.Display) - 1; i >= 0; i-- {
+		if c := &out.Display[i]; c.Op == "clip-pop" && c.ID == id {
+			return i + 1
+		}
+	}
+	return -1
+}
+
+// indexPaint fills r.paintIndex and the subtree firsts for paintSlot.
+func (r *runtime) indexPaint(root *element, out *layout.Output) {
 	if r.paintIndex == nil {
 		r.paintIndex = make(map[string]paintSpan)
 	}
@@ -132,21 +166,10 @@ func (r *runtime) insertDeferred(root *element, out *layout.Output) {
 		r.paintIndex[c.ID] = sp
 	}
 	r.subtreeFirst(root)
-	size := 0
-	for k := range r.deferred {
-		d := &r.deferred[k]
-		if d.after {
-			d.at = -1
-			if sp, ok := r.paintIndex[idKey(d.e.identity)]; ok && sp.pop >= 0 {
-				d.at = sp.pop + 1
-			}
-		} else {
-			d.at = r.paintSlot(d.e, len(out.Display))
-		}
-		if d.at >= 0 {
-			size += d.end - d.start
-		}
-	}
+}
+
+// insertRuns moves the deferred runs, size commands in all, to their slots.
+func (r *runtime) insertRuns(out *layout.Output, size int) {
 	slices.SortStableFunc(r.deferred, func(a, b deferredPaint) int { return a.at - b.at })
 	// Grow once, then move the tail backwards, dropping each run at its slot.
 	n := len(out.Display)

@@ -119,6 +119,7 @@ type element struct {
 	hasToggle     bool
 	listSel       *Selection // list: the app selection, read by its items
 	indexSel      bool       // index container (VirtualList, Table body) with a selection
+	virtualTotal  float64    // virtual body scroller: count·rowHeight, sizes its scrollbar thumb
 	// fixedW and fixedH, when hasFixedW or hasFixedH is set, are border-box
 	// sizes set by a component; see layout.Node.FixedW.
 	fixedW, fixedH       float64

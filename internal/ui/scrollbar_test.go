@@ -3,6 +3,7 @@ package ui
 import (
 	"math"
 	"testing"
+	"testing/synctest"
 
 	"bnema.dev/nefergui/internal/css"
 	"bnema.dev/nefergui/internal/layout"
@@ -168,4 +169,79 @@ func steadyRuntimeAllocs(h *scrollHarness) float64 {
 		h.r.Build(h.view)
 	}
 	return testing.AllocsPerRun(10, func() { h.r.Redraw(); h.r.Build(h.view) })
+}
+
+func TestScrollbarHoverWidens(t *testing.T) {
+	h := newScrollHarness()
+	h.r.route(platformInput{Kind: "motion", X: 195, Y: 10})
+	if !h.r.Build(h.view) {
+		t.Fatal("entering the bar zone did not redraw")
+	}
+	b := barCommands(h.r.output, h.id())[0]
+	if b.Rect.W != scrollbarWide || b.Color.A != scrollbarThumbHotA {
+		t.Fatalf("hovered thumb %+v", b)
+	}
+	if h.r.cursor() != css.KeywordDefault {
+		t.Fatal("cursor over the bar")
+	}
+	h.r.route(platformInput{Kind: "motion", X: 100, Y: 10})
+	h.r.Build(h.view)
+	if w := barCommands(h.r.output, h.id())[0].Rect.W; w != scrollbarWidth {
+		t.Fatalf("bar width after leaving %v", w)
+	}
+}
+
+func TestScrollbarDragMovesOffset(t *testing.T) {
+	h := newScrollHarness()
+	// Thumb: y 2..41.6 on a 396px track; 356.4px travel maps to 3600px.
+	h.r.route(platformInput{Kind: "press", X: 195, Y: 10, Button: pointerPrimary})
+	h.r.route(platformInput{Kind: "motion", X: 300, Y: 10 + 35.64})
+	h.r.Build(h.view)
+	if got := h.y(); got != 360 {
+		t.Fatalf("drag offset %v, want 360", got)
+	}
+	h.r.route(platformInput{Kind: "motion", X: 300, Y: 1000})
+	h.r.route(platformInput{Kind: "release", X: 300, Y: 1000, Button: pointerPrimary})
+	h.r.Build(h.view)
+	if h.y() != 3600 || h.r.state.barDrag.bar.id != "" {
+		t.Fatalf("drag end offset %v drag %+v", h.y(), h.r.state.barDrag)
+	}
+}
+
+func TestScrollbarTrackPages(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newScrollHarness()
+		h.r.route(platformInput{Kind: "press", X: 195, Y: 300, Button: pointerPrimary})
+		h.r.route(platformInput{Kind: "release", X: 195, Y: 300, Button: pointerPrimary})
+		h.settle(t)
+		if h.y() != 360 {
+			t.Fatalf("track page offset %v, want 360", h.y())
+		}
+	})
+}
+
+func TestScrollbarPressSkipsRowAndNoneDisables(t *testing.T) {
+	h := newVirtual(1000, 20)
+	h.listHeight = "height:200px;width:200px"
+	h.build()
+	h.build()
+	h.r.route(platformInput{Kind: "press", X: 195, Y: 100, Button: pointerPrimary})
+	h.r.route(platformInput{Kind: "release", X: 195, Y: 100, Button: pointerPrimary})
+	h.r.route(platformInput{Kind: "press", X: 195, Y: 100, Button: pointerPrimary})
+	h.r.route(platformInput{Kind: "release", X: 195, Y: 100, Button: pointerPrimary})
+	h.build()
+	if len(h.activated) != 0 || h.r.state.focus != nil {
+		t.Fatalf("bar press reached the row: activated %v focus %v", h.activated, h.r.state.focus)
+	}
+	h.listHeight = "height:200px;width:200px;scrollbar-width:none"
+	h.build()
+	h.build()
+	h.r.route(platformInput{Kind: "press", X: 195, Y: 100, Button: pointerPrimary})
+	h.r.route(platformInput{Kind: "release", X: 195, Y: 100, Button: pointerPrimary})
+	h.r.route(platformInput{Kind: "press", X: 195, Y: 100, Button: pointerPrimary})
+	h.r.route(platformInput{Kind: "release", X: 195, Y: 100, Button: pointerPrimary})
+	h.build()
+	if len(h.activated) != 1 {
+		t.Fatalf("hidden bar still took the press: activated %v", h.activated)
+	}
 }
