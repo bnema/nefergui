@@ -596,8 +596,9 @@ func (c context) measureChildren(n *Node, st css.Style, w float64, depth int) (S
 	}
 	var size Size
 	count := 0
-	// A single-line row that does not fit shrinks its items, and a shrunk
-	// item may wrap to more lines: keep the items to measure that below.
+	// A single-line row resolves its items' widths like flex(); an item
+	// resolved narrower than its content wraps to more lines: keep the items
+	// to measure that below.
 	var items []flexItem
 	if row && st.FlexWrap != css.KeywordWrap {
 		items = c.arena.flexItems.take(len(n.Children))
@@ -646,7 +647,11 @@ func (c context) measureChildren(n *Node, st css.Style, w float64, depth int) (S
 		// distributes flex-basis and wraps against the definite container size.
 		margin := edges(cs.Margin, w)
 		if items != nil {
-			it := flexItem{node: child, base: cw, cross: ch, grow: safe(cs.FlexGrow), shrink: safe(cs.FlexShrink),
+			base := flexBase(cs, cs.Width, w, inW, measured.W)
+			if child.HasFixedW {
+				base = cw
+			}
+			it := flexItem{node: child, base: base, cross: ch, grow: safe(cs.FlexGrow), shrink: safe(cs.FlexShrink),
 				marginMain: margin.horizontal(), marginCross: margin.vertical(),
 				autoCross: !child.HasFixedH && (cs.Height.Unit == "%" || !isLength(cs.Height)),
 				minCross:  cs.MinHeight, maxCross: cs.MaxHeight, inCross: inH, borderBox: cs.BoxSizing == css.KeywordBorderBox,
@@ -677,9 +682,9 @@ func (c context) measureChildren(n *Node, st css.Style, w float64, depth int) (S
 		}
 		count++
 	}
-	if len(items) > 0 && size.W > w && w > 0 {
+	if len(items) > 0 && w > 0 {
 		// The natural width stays the unwrapped envelope; only the height
-		// follows the shrunk items.
+		// follows the resolved widths.
 		resolveFlex(items, w-gap*float64(len(items)-1))
 		if err := c.wrapCross(items, 0, depth); err != nil {
 			return Size{}, err
@@ -696,6 +701,23 @@ func (c context) measureChildren(n *Node, st css.Style, w float64, depth int) (S
 func isLength(l css.Length) bool {
 	_, ok := length(l, 0)
 	return ok
+}
+
+// flexBase returns an item's flex base size as a border box: flex-basis,
+// else the main dimension dim, else the content size. Percentages resolve
+// against mainSize.
+func flexBase(st css.Style, dim css.Length, mainSize, inMain, content float64) float64 {
+	value, ok := length(st.FlexBasis, mainSize)
+	if !ok {
+		value, ok = length(dim, mainSize)
+	}
+	if !ok {
+		return content + inMain
+	}
+	if st.BoxSizing != css.KeywordBorderBox {
+		return safe(value) + inMain
+	}
+	return safe(value)
 }
 func (c context) place(n *Node, x, y, availableW, availableH float64, forcedW, forcedH *float64, depth int) (*Result, error) {
 	if depth > 256 {
@@ -1014,9 +1036,9 @@ type flexItem struct {
 	autoCross, borderBox bool
 	minCross, maxCross   css.Length
 	inCross              float64
-	// natural is the content main size the cross size was measured with,
-	// inMain the main insets: a row item resolved narrower than its content
-	// wraps and needs its cross size measured again.
+	// Rows only: natural is the content width the height was measured with,
+	// inMain the horizontal insets. An item resolved narrower than natural
+	// wraps and needs its height measured again (wrapCross).
 	natural, inMain float64
 }
 
@@ -1215,19 +1237,8 @@ func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int
 		if !row {
 			intrinsicMain, intrinsicCross = measured.H, measured.W
 		}
-		value, ok := length(st.FlexBasis, mainSize)
-		if !ok {
-			value, ok = length(dim, mainSize)
-		}
-		if ok {
-			it.base = safe(value)
-			if st.BoxSizing != css.KeywordBorderBox {
-				it.base += inMain
-			}
-		} else {
-			it.base = intrinsicMain + inMain
-		}
-		value, ok = length(crossDim, crossSize)
+		it.base = flexBase(st, dim, mainSize, inMain, intrinsicMain)
+		value, ok := length(crossDim, crossSize)
 		if ok {
 			it.cross = safe(value)
 			if st.BoxSizing != css.KeywordBorderBox {
@@ -1237,7 +1248,9 @@ func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int
 			it.cross = intrinsicCross + inCross
 		}
 		it.autoCross = !ok
-		it.natural, it.inMain = intrinsicMain, inMain
+		if row {
+			it.natural, it.inMain = intrinsicMain, inMain
+		}
 		it.minCross, it.maxCross, it.inCross, it.borderBox = minCross, maxCross, inCross, st.BoxSizing == css.KeywordBorderBox
 		it.min, it.max = flexBounds(st, row, mainSize, inMain)
 		it.cross = boxBound(it.cross, minCross, maxCross, crossSize, inCross, st.BoxSizing == css.KeywordBorderBox)
