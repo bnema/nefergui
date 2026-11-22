@@ -35,7 +35,7 @@ Notation: `L` = nonnegative length (`px|%|em|rem|0`), `S` = signed length, `C` =
 | padding-{top,right,bottom,left} | L | 0 | no | all |
 | padding | 1–4 L | 0 | no | all |
 | width / height | L or A | auto | no | all |
-| min-width / min-height | L or A | auto | no | all |
+| min-width / min-height | L or A | auto (min-height of a column flex item: its content height, unless it clips overflow) | no | all |
 | max-width / max-height | L or A | auto | no | all |
 | box-sizing | content-box or border-box | content-box | no | all |
 | display | flex or block or none | block | no | all |

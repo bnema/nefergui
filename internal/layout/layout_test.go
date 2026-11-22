@@ -731,3 +731,54 @@ func TestRadiusOnlyBorderEmitsNoCommand(t *testing.T) {
 		}
 	}
 }
+
+// TestColumnItemsKeepContentHeight checks min-height: auto in a column: a
+// scrolling column with more items than fit scrolls them instead of
+// shrinking them, while an item with min-height: 0 or clipped overflow
+// still shrinks.
+func TestColumnItemsKeepContentHeight(t *testing.T) {
+	catalog, err := text.Load(text.DirectorySource("../../testdata/fonts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sheet := css.Compile(css.UA(), css.Parse(`box.menu { display: flex; flex-direction: column; max-height: 300px; overflow-y: auto; padding: 4px }
+		box.item { display: flex; padding: 4px 12px }
+		box.zero { min-height: 0 }
+		box.clip { overflow-y: hidden }
+		text { font-size: 16px }`))
+	menu := sheet.Compute(&css.Element{Type: "box", Classes: []string{"menu"}}, nil)
+	var items []*Node
+	for i := range 40 {
+		classes := []string{"item"}
+		switch i {
+		case 1:
+			classes = append(classes, "zero")
+		case 2:
+			classes = append(classes, "clip")
+		}
+		item := sheet.Compute(&css.Element{Type: "box", Classes: classes}, menu)
+		tx := node("", Text, *sheet.Compute(&css.Element{Type: "text"}, item).Style)
+		tx.Content = "feat/some-branch (worktree)"
+		items = append(items, node("", Box, *item.Style, tx))
+	}
+	out, err := Layout(node("menu", Box, *menu.Style, items...), Options{Width: 800, Height: 1000, TextEngine: text.NewEngine(catalog)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := out.Tree
+	if r.Border.H != 308 {
+		t.Errorf("menu height %v, want its max-height 308", r.Border.H)
+	}
+	want := r.Children[0].Children[0].Border.H + 8 // text and vertical padding
+	if got := r.Children[0].Border.H; got != want {
+		t.Errorf("item height %v, want its content height %v", got, want)
+	}
+	if r.ContentSize.H < 38*want { // all but the two shrinking items at full height
+		t.Errorf("menu content %v, want the 38 auto items at full height (%v)", r.ContentSize.H, 38*want)
+	}
+	for _, i := range []int{1, 2} {
+		if got := r.Children[i].Border.H; got >= want {
+			t.Errorf("item %d height %v, want it shrunk below %v", i, got, want)
+		}
+	}
+}

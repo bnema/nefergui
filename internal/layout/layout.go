@@ -1416,6 +1416,18 @@ func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int
 		}
 		it.minCross, it.maxCross, it.inCross, it.borderBox = minCross, maxCross, inCross, st.BoxSizing == css.KeywordBorderBox
 		it.min, it.max = flexBounds(st, row, mainSize, inMain)
+		if !row && !isLength(st.MinHeight) && !overflowClips(st.OverflowY) && ch.Kind != Scroll && !ch.EditorScroll {
+			// min-height: auto: a column item does not shrink below its
+			// content; a scrolling parent scrolls it instead.
+			content := intrinsicMain + inMain
+			if v, ok := length(dim, mainSize); ok {
+				if st.BoxSizing != css.KeywordBorderBox {
+					v += inMain
+				}
+				content = math.Min(content, v)
+			}
+			it.min = math.Max(it.min, math.Min(content, it.max))
+		}
 		it.cross = boxBound(it.cross, minCross, maxCross, crossSize, inCross, st.BoxSizing == css.KeywordBorderBox)
 		fixedMain, hasMain, fixedCross, hasCross := ch.FixedW, ch.HasFixedW, ch.FixedH, ch.HasFixedH
 		if !row {
