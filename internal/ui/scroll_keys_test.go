@@ -104,7 +104,9 @@ func TestScrollKeysMenuConsumes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newScrollHarness()
 		open := true
+		var got []KeyPress
 		view := func(f *Frame) {
+			got = append(got, f.Keys()...)
 			root := f.Root()
 			root.Scroll(Key("s")).Box(Inline(h.content))
 			m, _ := root.MenuButton("File", Open(&open))
@@ -119,11 +121,17 @@ func TestScrollKeysMenuConsumes(t *testing.T) {
 		h.r.route(platformInput{Kind: "motion", X: 10, Y: 10})
 		h.r.route(key("down"))
 		h.r.route(key("end"))
+		j := key("j")
+		j.Key.Text = "j"
+		h.r.route(j)
 		h.r.Build(view)
 		time.Sleep(time.Second)
 		h.r.Build(view)
 		if h.y() != 0 {
 			t.Fatalf("scrolled under an open menu: %v", h.y())
+		}
+		if len(got) != 0 {
+			t.Fatalf("keys reached the app under a menu: %+v", got)
 		}
 	})
 }

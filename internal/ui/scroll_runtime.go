@@ -199,7 +199,11 @@ type KeyPress struct {
 func (f *Frame) Keys() []KeyPress { return f.keys }
 
 // unconsumedKey records a key press for Frame.Keys. Call it with r.mu held.
+// An open menu owns the keyboard: nothing reaches the app behind it.
 func (r *runtime) unconsumedKey(k keyEvent) {
+	if top := r.topLayer(); top != nil && top.layerKind == layerMenu {
+		return
+	}
 	r.keys = append(r.keys, KeyPress{Name: k.Name, Text: k.Text, Shift: k.Shift, Ctrl: k.Ctrl, Repeat: k.Repeat})
 }
 
