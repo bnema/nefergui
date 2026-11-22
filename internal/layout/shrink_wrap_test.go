@@ -26,6 +26,9 @@ func TestRowItemNarrowerThanContentGrows(t *testing.T) {
 		{"equal shares that fit", "text.path, text.stat { flex: 1 1 0px; min-width: 0; }", "aaaa bbbb cccc"},
 		{"fixed width", "text.path { width: 100px; flex-shrink: 0; }", long},
 		{"percent width", "text.path { width: 50%; flex-shrink: 0; }", long},
+		// The row's own insets and width narrow the space its items share.
+		{"row padding", "text.path { flex-shrink: 1; min-width: 0; } row { padding: 0 30px; }", long},
+		{"row width", "text.path { flex-shrink: 1; min-width: 0; } row { width: 100px; }", long},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sheet := css.Compile(css.UA(), css.Parse(`

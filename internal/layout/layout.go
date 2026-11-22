@@ -615,7 +615,8 @@ func (c context) measureChildren(n *Node, st css.Style, w float64, depth int) (S
 		}
 		cs := style(child)
 		inW, inH := flexInsets(cs, w)
-		measured, _, err := c.intrinsicDepth(child, safe(w-inW), depth+1)
+		margin := edges(cs.Margin, w)
+		measured, _, err := c.intrinsicDepth(child, contentWidth(child, cs, w, margin.horizontal(), inW), depth+1)
 		if err != nil {
 			return Size{}, err
 		}
@@ -645,7 +646,6 @@ func (c context) measureChildren(n *Node, st css.Style, w float64, depth int) (S
 		}
 		// Natural measurement is an unwrapped envelope; actual placement
 		// distributes flex-basis and wraps against the definite container size.
-		margin := edges(cs.Margin, w)
 		if items != nil {
 			base := flexBase(cs, cs.Width, w, inW, measured.W)
 			if child.HasFixedW {
@@ -701,6 +701,24 @@ func (c context) measureChildren(n *Node, st css.Style, w float64, depth int) (S
 func isLength(l css.Length) bool {
 	_, ok := length(l, 0)
 	return ok
+}
+
+// contentWidth returns the width a child's content is measured at: its
+// fixed width, else its authored width within its min/max bounds, else the
+// available width less its margins; then less its padding and border (inW).
+// Percentages resolve against available.
+func contentWidth(n *Node, st css.Style, available, margins, inW float64) float64 {
+	if n.HasFixedW {
+		return safe(n.FixedW - inW)
+	}
+	if v, ok := length(st.Width, available); ok {
+		v = bounded(v, st.MinWidth, st.MaxWidth, available)
+		if st.BoxSizing == css.KeywordBorderBox {
+			v -= inW
+		}
+		return safe(v)
+	}
+	return safe(available - margins - inW)
 }
 
 // flexBase returns an item's flex base size as a border box: flex-basis,
@@ -1223,13 +1241,9 @@ func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int
 			dim, crossDim = st.Height, st.Width
 			minCross, maxCross = st.MinWidth, st.MaxWidth
 		}
-		measureWidth := 0.0
-		if row {
-			measureWidth = mainSize
-		} else {
-			measureWidth = crossSize
-		}
-		measured, _, err := c.intrinsicDepth(ch, measureWidth, 1)
+		// Measure at the width the item's content gets, as measureChildren
+		// does, so both paths size a nested row the same way.
+		measured, _, err := c.intrinsicDepth(ch, contentWidth(ch, st, r.Content.W, m.horizontal(), inW), 1)
 		if err != nil {
 			return err
 		}
