@@ -15,6 +15,10 @@ const (
 	arenaChunk     = 32  // elements per chunk
 	arenaMaxChunks = 64  // retained chunks per arena (2048 elements)
 	elementMaxKeep = 256 // retained capacity of a per-element slice
+	// childMaxKeep is the retained capacity of a child list. Pointer lists
+	// are small (32 KiB at the cap), and a long menu or list rebuilds the
+	// same children every frame.
+	childMaxKeep = 4096
 )
 
 func (a *elementArena) slot(i int) *element { return &a.chunks[i/arenaChunk][i%arenaChunk] }
@@ -44,8 +48,8 @@ func (a *elementArena) reset() {
 		clear(events)
 		clear(classes)
 		clear(nodes)
-		*e = element{children: keep(children), events: keep(events), classes: keep(classes), spanColors: keep(colors)}
-		e.ln.Children = keep(nodes)
+		*e = element{children: keepUpTo(children, childMaxKeep), events: keep(events), classes: keep(classes), spanColors: keep(colors)}
+		e.ln.Children = keepUpTo(nodes, childMaxKeep)
 		e.ln.Spans = keep(textSpans)
 	}
 	clear(a.layers)
@@ -58,8 +62,11 @@ func (a *elementArena) reset() {
 	a.n = 0
 }
 
-func keep[T any](s []T) []T {
-	if cap(s) > elementMaxKeep {
+func keep[T any](s []T) []T { return keepUpTo(s, elementMaxKeep) }
+
+// keepUpTo empties s, keeping its capacity up to limit.
+func keepUpTo[T any](s []T, limit int) []T {
+	if cap(s) > limit {
 		return nil
 	}
 	return s[:0]

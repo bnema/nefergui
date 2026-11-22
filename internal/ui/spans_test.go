@@ -99,3 +99,22 @@ func TestSpansSteadyFrameAllocations(t *testing.T) {
 		t.Fatalf("steady frame allocs: %v with spans, %v without; want 0", colored, plain)
 	}
 }
+
+// TestLongChildListSteadyAllocations checks that a column with more children
+// than elementMaxKeep, like a long Select menu, keeps its child lists across
+// frames.
+func TestLongChildListSteadyAllocations(t *testing.T) {
+	r := spanRuntime(t)
+	view := func(f *Frame) {
+		col := f.Root().Column()
+		for range 600 {
+			col.Text("feat/branch (worktree)")
+		}
+	}
+	r.Build(view)
+	r.Redraw()
+	r.Build(view)
+	if allocs := testing.AllocsPerRun(10, func() { r.Redraw(); r.Build(view) }); allocs != 0 {
+		t.Fatalf("steady frame with 600 children: %v allocs, want 0", allocs)
+	}
+}
