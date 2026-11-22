@@ -213,9 +213,10 @@ func (r *runtime) unconsumedKey(k keyEvent) bool {
 
 // scrollKey animates a scroller for an unconsumed navigation key and reports
 // whether one moved. It tries the scrollable ancestors-or-self of the focus,
-// then of the element under the pointer, nearest first, without leaving a
-// layer, and uses the first that can move that way. Repeats chain from the
-// destination. Call it with r.mu held.
+// nearest first, without leaving a layer, and uses the first that can move
+// that way. Only when the focus has no scrollable ancestor does it try the
+// scrollers under the pointer instead. Repeats chain from the destination.
+// Call it with r.mu held.
 func (r *runtime) scrollKey(name string, in platformInput) bool {
 	if in.Ctrl || in.Key.Alt || in.Key.Super {
 		return false
@@ -237,21 +238,29 @@ func (r *runtime) scrollKey(name string, in platformInput) bool {
 	if at.IsZero() {
 		at = time.Now()
 	}
-	try := func(e *element) bool {
+	// try reports whether a scroller moved, and whether the chain had one.
+	try := func(e *element) (moved, found bool) {
 		for ; e != nil; e = e.parent {
-			if n := r.outputIndex.find(r.output.Tree, idKey(e.identity)); scrollable(e, n) && r.keyScrollOn(e, n, name, in.Shift, at) {
-				return true
+			if n := r.outputIndex.find(r.output.Tree, idKey(e.identity)); scrollable(e, n) {
+				found = true
+				if r.keyScrollOn(e, n, name, in.Shift, at) {
+					return true, true
+				}
 			}
 			if e.layer {
 				break
 			}
 		}
+		return false, found
+	}
+	if moved, found := try(r.lookup(idKey(r.state.focus))); moved || found {
+		return moved // scrollers around the focus at their edge: the key is unconsumed
+	}
+	if !r.state.inside {
 		return false
 	}
-	if try(r.lookup(idKey(r.state.focus))) {
-		return true
-	}
-	return r.state.inside && try(r.hit(r.state.x, r.state.y))
+	moved, _ := try(r.hit(r.state.x, r.state.y))
+	return moved
 }
 
 // keyScrollOn applies a navigation key to scroller e and reports whether its

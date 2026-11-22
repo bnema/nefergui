@@ -390,9 +390,9 @@ func (r *runtime) route(in platformInput) {
 		}
 	case "leave":
 		// A pointer leave is not a button release. Keep capture for the
-		// matching release, but do not hit-test its stale coordinates.
-		if s.barHover.id != "" {
-			s.barHover = scrollbarBar{}
+		// matching release, but do not hit-test its stale coordinates. A
+		// thumb drag ends: leave means the implicit grab is gone.
+		if r.endBar() {
 			changed = true
 		}
 		if s.inside || s.hover != nil || s.pressHover != nil {

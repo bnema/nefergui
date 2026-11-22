@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"bnema.dev/nefergui/internal/css"
 	"bnema.dev/nefergui/internal/layout"
@@ -388,4 +389,34 @@ func TestScrollbarHoverHidesRowHover(t *testing.T) {
 	if h.r.state.barHover.id != "" {
 		t.Fatalf("bar hover after release off the bar: %+v", h.r.state.barHover)
 	}
+}
+
+func TestScrollbarLeaveEndsDrag(t *testing.T) {
+	h := newScrollHarness()
+	h.r.route(platformInput{Kind: "press", X: 195, Y: 10, Button: pointerPrimary})
+	h.r.route(platformInput{Kind: "leave"})
+	h.r.route(platformInput{Kind: "motion", X: 195, Y: 300})
+	h.r.Build(h.view)
+	if h.y() != 0 || h.r.state.barDrag.bar.id != "" {
+		t.Fatalf("drag continued after leave: offset %v", h.y())
+	}
+}
+
+func TestScrollbarTrackClickKeepsRowUnhovered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newVirtual(1000, 20)
+		h.listHeight = "height:200px;width:200px"
+		h.build()
+		h.r.route(platformInput{Kind: "motion", X: 196, Y: 150})
+		h.r.route(platformInput{Kind: "press", X: 196, Y: 150, Button: pointerPrimary})
+		h.r.route(platformInput{Kind: "release", X: 196, Y: 150, Button: pointerPrimary})
+		h.r.route(platformInput{Kind: "press", X: 196, Y: 150, Button: pointerSecondary})
+		h.r.route(platformInput{Kind: "release", X: 196, Y: 150, Button: pointerSecondary})
+		for h.r.Build(h.view) {
+			time.Sleep(16 * time.Millisecond)
+		}
+		if h.r.state.hover != nil || h.r.state.barHover.id == "" {
+			t.Fatalf("hover %v bar %+v after track click", h.r.state.hover, h.r.state.barHover)
+		}
+	})
 }

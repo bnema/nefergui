@@ -399,3 +399,34 @@ func TestScrollFrameSnapshotRace(t *testing.T) {
 	}
 	<-done
 }
+
+func TestScrollKeyFocusAtEdgeIgnoresHover(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRuntime()
+		r.styles = css.Compile(css.UA(), css.Parse(`scroll{width:200px;height:100px;flex-shrink:0} box.c{height:400px;flex-shrink:0} button{height:20px}`))
+		var got []KeyPress
+		var other string
+		view := keysView(func(f *Frame) {
+			root := f.Root()
+			a := root.Scroll()
+			a.Button("In")
+			a.Box(Class("c"))
+			b := root.Scroll()
+			other = idKey(b.element.identity)
+			b.Box(Class("c"))
+		}, &got)
+		r.Build(view)
+		r.route(key("tab")) // focus the button inside the first scroller, at its top
+		r.route(platformInput{Kind: "motion", X: 10, Y: 150})
+		r.route(platformInput{Kind: "axis", X: 10, Y: 150, DY: 100}) // the hovered scroller could move up
+		r.Build(view)
+		r.route(key("up"))
+		r.Build(view)
+		for r.Build(view) {
+			time.Sleep(16 * time.Millisecond)
+		}
+		if len(got) != 1 || got[0].Name != "up" || r.state.scroll[other].H != 100 {
+			t.Fatalf("keys %+v, hovered scroller %v", got, r.state.scroll[other].H)
+		}
+	})
+}
