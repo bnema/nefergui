@@ -112,7 +112,13 @@ func (m *scrollMotion) ScrollBy(delta float64, now time.Time) {
 
 // ScrollTo animates toward p, keeping the current velocity.
 func (m *scrollMotion) ScrollTo(p float64, now time.Time) {
-	m.ScrollBy(p-m.Target(), now)
+	m.advance(now, math.Inf(-1), math.Inf(1))
+	if m.mode != scrollAnimate && m.mode != scrollFling {
+		m.vel = 0
+	}
+	m.target = p
+	m.mode = scrollAnimate
+	m.last = now
 }
 
 // MoveBy moves the position 1:1 (finger on touchpad) and records the delta

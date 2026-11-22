@@ -286,6 +286,9 @@ type Rows struct {
 	changed      bool
 	activated    int
 	hasActivated bool
+	box          Node // the scrolling element
+	count        int
+	viewport     float64
 }
 
 // First is the first built row.
@@ -299,6 +302,42 @@ func (r Rows) Changed() bool { return r.changed }
 
 // Activated returns the row activated by Enter or a double click.
 func (r Rows) Activated() (int, bool) { return r.activated, r.hasActivated }
+
+// TopRow is the row at the top of the viewport once the current scroll
+// motion ends, so jumps computed from it chain.
+func (r Rows) TopRow() int {
+	if !r.box.valid() || r.count == 0 {
+		return 0
+	}
+	s := r.box.frame.scrollDest(idKey(r.box.element.identity))
+	o := virtualOffset(r.count, r.rowHeight, r.viewport, s)
+	return min(r.count-1, max(0, int(math.Floor(o/r.rowHeight+1e-6))))
+}
+
+// ScrollTo animates the list so row i is at the top of the viewport, as
+// far as the scroll range allows.
+func (r Rows) ScrollTo(i int) {
+	if !r.box.valid() {
+		return
+	}
+	r.request(virtualScroll(r.count, r.rowHeight, r.viewport, float64(max(0, min(i, r.count)))*r.rowHeight))
+}
+
+// ScrollBy animates the list by dy pixels of rows (count·rowHeight space,
+// also for capped lists) from the current scroll destination.
+func (r Rows) ScrollBy(dy float64) {
+	if !r.box.valid() || math.IsNaN(dy) || math.IsInf(dy, 0) {
+		return
+	}
+	s := r.box.frame.scrollDest(idKey(r.box.element.identity))
+	o := virtualOffset(r.count, r.rowHeight, r.viewport, s) + dy
+	r.request(virtualScroll(r.count, r.rowHeight, r.viewport, o))
+}
+
+func (r Rows) request(s float64) {
+	f := r.box.frame
+	f.scrollReqs = append(f.scrollReqs, scrollRequest{id: idKey(r.box.element.identity), target: s})
+}
 
 // Row adds row i, which must be in [First, Last) and added in ascending
 // order; it holds arbitrary content. A row outside the range is inert: its
@@ -370,7 +409,8 @@ func (n Node) VirtualList(count int, rowHeight float64, sel *IndexSelection, opt
 // element of an index container (VirtualList, Table body), builds its
 // virtual body and returns the frame's rows.
 func (box Node) indexRows(count int, rowHeight float64, sel *IndexSelection) Rows {
-	rows := Rows{sel: sel, rowHeight: rowHeight}
+	rows := Rows{sel: sel, rowHeight: rowHeight, box: box, count: count}
+	box.element.indexSel = sel != nil
 	var rev uint64
 	if sel != nil {
 		rev = sel.rev
@@ -378,6 +418,7 @@ func (box Node) indexRows(count int, rowHeight float64, sel *IndexSelection) Row
 	}
 	f := box.frame
 	viewport := virtualViewport(box)
+	rows.viewport = viewport
 	s := f.state.scroll[idKey(box.element.identity)].H
 	moved := false
 	for _, in := range box.element.events { // in arrival order

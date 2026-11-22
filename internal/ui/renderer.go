@@ -552,5 +552,20 @@ func keysymName(sym uint32) string {
 	case keysymEscape:
 		return "escape"
 	}
+	// Letters and digits are named for shortcuts (Frame.Keys).
+	switch {
+	case sym >= 'a' && sym <= 'z', sym >= '0' && sym <= '9':
+		return asciiNames[sym]
+	case sym >= 'A' && sym <= 'Z':
+		return asciiNames[sym-'A'+'a']
+	}
 	return ""
 }
+
+// asciiNames holds the key name of each ASCII keysym, without allocating.
+var asciiNames = func() (n [128]string) {
+	for c := '0'; c <= 'z'; c++ {
+		n[c] = string(c)
+	}
+	return
+}()

@@ -648,10 +648,15 @@ func (r *runtime) route(in platformInput) {
 						queue(e, "submit")
 					}
 				default:
-					if typable(in.Key.Text) && !in.Ctrl && !r.composing(e.identity) {
-						r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "text", Text: in.Key.Text})
-						changed = true
+					if r.composing(e.identity) {
+						break
 					}
+					if typable(in.Key.Text) && !in.Ctrl {
+						r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "text", Text: in.Key.Text})
+					} else {
+						r.unconsumedKey(in.Key) // shortcuts such as Ctrl+S reach the app
+					}
+					changed = true
 				}
 			}
 			break
@@ -662,8 +667,12 @@ func (r *runtime) route(in platformInput) {
 				r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "split-key", Text: name, Shift: in.Shift})
 				changed = true
 			}
+			if changed {
+				break
+			}
 		}
-		if e := r.lookup(idKey(s.focus)); focusable(e) && (e.typ == "list" || e.typ == "virtuallist" || e.typ == "tree" || e.typ == "tablebody") {
+		// A list without a selection leaves its keys to scrolling.
+		if e := r.lookup(idKey(s.focus)); focusable(e) && (e.typ == "list" || e.typ == "virtuallist" || e.typ == "tree" || e.typ == "tablebody") && (e.listSel != nil || e.indexSel) {
 			if selectKeyName(name, in.Ctrl) || (e.typ == "tree" && (name == "left" || name == "right")) {
 				if in.Key.Repeat && (name == "return" || name == "kp_enter" || name == "space" || name == "a") {
 					break // activate, select and select all once per press; navigation repeats
@@ -686,30 +695,47 @@ func (r *runtime) route(in platformInput) {
 				break
 			}
 		}
-		if in.Key.Repeat {
+		if r.scrollKey(name, in) {
+			changed = true
 			break
 		}
+		unconsumed := false
 		switch name {
-		case "escape":
-			if s.space != nil {
-				s.space = nil
+		case "tab", "iso_left_tab":
+			if !in.Key.Repeat && r.tab(in.Shift || name == "iso_left_tab") {
 				changed = true
 			}
-		case "tab", "iso_left_tab":
-			if r.tab(in.Shift || name == "iso_left_tab") {
+		case "escape":
+			if s.space != nil && !in.Key.Repeat {
+				s.space = nil
 				changed = true
+			} else {
+				unconsumed = true
 			}
 		case "return", "kp_enter":
 			if e := r.lookup(idKey(s.focus)); focusable(e) && resultByID(r.output.Tree, idKey(s.focus)) != nil && keyActivatable(e) {
-				queue(e, "activate")
-				keyOpen(r.pending, e)
+				if !in.Key.Repeat {
+					queue(e, "activate")
+					keyOpen(r.pending, e)
+				}
+			} else {
+				unconsumed = true
 			}
 		case "space":
-			if e := r.lookup(idKey(s.focus)); s.space == nil && focusable(e) && resultByID(r.output.Tree, idKey(s.focus)) != nil && keyActivatable(e) {
-				s.space = e.identity
-				changed = true
+			if e := r.lookup(idKey(s.focus)); focusable(e) && resultByID(r.output.Tree, idKey(s.focus)) != nil && keyActivatable(e) {
+				if s.space == nil && !in.Key.Repeat {
+					s.space = e.identity
+					changed = true
+				}
+			} else {
+				unconsumed = true
 			}
 		default:
+			unconsumed = true
+		}
+		if unconsumed {
+			r.unconsumedKey(in.Key)
+			changed = true
 		}
 	}
 	if changed {

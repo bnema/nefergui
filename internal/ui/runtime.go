@@ -61,6 +61,7 @@ type runtime struct {
 	// deadline is the earliest wakeAt of the last committed frame; zero when
 	// none. Build runs without input once it has passed.
 	deadline              time.Time
+	keys, keyBuf          []KeyPress // unconsumed keys pending, and the storage the frame reports
 	clipboard             edit.Clipboard
 	pasteCtx              context.Context
 	pasteCancel           context.CancelFunc
@@ -146,6 +147,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	scrolling := r.stepScrolls(now)
 	events := r.pending
 	r.pending = nil
+	keys := r.keys
+	clear(r.keyBuf) // drop the strings the previous frame reported
+	r.keys, r.keyBuf = r.keyBuf[:0], keys
 	r.redraw = false
 	r.generation++
 	gen := r.generation
@@ -162,7 +166,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	clear(r.frame.virtuals)
 	splits := r.frame.splits[:0]
 	clear(r.frame.splits)
-	r.frame = Frame{virtuals: virtuals, splits: splits, arena: arena, layers: arena.layers[:0], width: width, height: height, menus: r.menus[:0], generation: gen, now: now, active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
+	scrollReqs := r.frame.scrollReqs[:0]
+	clear(r.frame.scrollReqs)
+	r.frame = Frame{virtuals: virtuals, splits: splits, scrollReqs: scrollReqs, keys: keys, arena: arena, layers: arena.layers[:0], width: width, height: height, menus: r.menus[:0], generation: gen, now: now, active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
 	f := &r.frame
 	r.frameIndex.reset()
 	locked := false // r.mu is held by a commit step below
@@ -244,6 +250,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	}
 	if r.output.Tree != nil && f.root != nil && r.splitsOver(f.splits) {
 		f.wake = f.now // a split pane overflows the container it was laid out in
+	}
+	if r.applyScrollRequests(f.scrollReqs, f.now) {
+		scrolling = true
 	}
 	if scrolling {
 		f.wake = f.now // frame-paced: the loop waits for the frame callback

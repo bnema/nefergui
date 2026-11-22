@@ -132,6 +132,10 @@ type BranchEvent = ui.BranchEvent
 // Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Rows.
 type Rows = ui.Rows
 
+// KeyPress is a key press nothing consumed, reported by Frame.Keys for app
+// shortcuts.
+type KeyPress = ui.KeyPress
+
 // Table is the frame-scoped handle of a Table: First, Last, Row, Changed,
 // Activated, SortChanged and Resized. Do not retain it between frames.
 // Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Table.

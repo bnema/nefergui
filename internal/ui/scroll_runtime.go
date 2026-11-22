@@ -179,3 +179,149 @@ func (r *runtime) stepScrolls(now time.Time) bool {
 	}
 	return moving
 }
+
+// scrollLine is the distance (px) of one arrow key scroll.
+const scrollLine = 40.0
+
+// KeyPress is a key press no control, layer, editor or scroller consumed.
+// Name is a navigation or editing key name ("down", "page_up", "return",
+// "escape", ...), a lowercase letter or a digit, or empty for other keys;
+// Text is the typed text, if any.
+type KeyPress struct {
+	Name, Text          string
+	Shift, Ctrl, Repeat bool
+}
+
+// Keys returns the key presses since the last frame that nothing consumed,
+// in arrival order: the hook for app shortcuts. A key that scrolled, moved
+// focus, edited text or drove a menu or list is not reported. The slice is
+// reused and valid until the next frame.
+func (f *Frame) Keys() []KeyPress { return f.keys }
+
+// unconsumedKey records a key press for Frame.Keys. Call it with r.mu held.
+func (r *runtime) unconsumedKey(k keyEvent) {
+	r.keys = append(r.keys, KeyPress{Name: k.Name, Text: k.Text, Shift: k.Shift, Ctrl: k.Ctrl, Repeat: k.Repeat})
+}
+
+// keyScroller returns the scroller keys apply to: the nearest scrollable
+// ancestor-or-self of the focus, else of the element under the pointer.
+// Neither search leaves a layer. Call it with r.mu held.
+func (r *runtime) keyScroller() *layout.Result {
+	find := func(e *element) *layout.Result {
+		for ; e != nil; e = e.parent {
+			if n := resultByID(r.output.Tree, idKey(e.identity)); scrollable(e, n) {
+				return n
+			}
+			if e.layer {
+				break
+			}
+		}
+		return nil
+	}
+	if n := find(r.lookup(idKey(r.state.focus))); n != nil {
+		return n
+	}
+	if r.state.inside {
+		return find(r.hit(r.state.x, r.state.y))
+	}
+	return nil
+}
+
+// scrollKey animates the active scroller for an unconsumed navigation key
+// and reports whether the key was used. Repeats chain from the destination.
+func (r *runtime) scrollKey(name string, in platformInput) bool {
+	if in.Ctrl {
+		return false
+	}
+	switch name {
+	case "up", "down", "left", "right", "page_up", "page_down", "home", "end", "space":
+	default:
+		return false
+	}
+	if top := r.topLayer(); top != nil && top.layerKind == layerMenu {
+		return false
+	}
+	if name == "space" {
+		if e := r.lookup(idKey(r.state.focus)); focusable(e) && keyActivatable(e) {
+			return false
+		}
+	}
+	n := r.keyScroller()
+	if n == nil {
+		return false
+	}
+	at := in.Time
+	if at.IsZero() {
+		at = time.Now()
+	}
+	a := r.scrollAxesFor(n.ID)
+	max := scrollMax(n)
+	page := math.Max(scrollLine, 0.9*n.Content.H)
+	m, limit, d := &a.y, max.H, 0.0
+	switch name {
+	case "up":
+		d = -scrollLine
+	case "down":
+		d = scrollLine
+	case "left":
+		m, limit, d = &a.x, max.W, -scrollLine
+	case "right":
+		m, limit, d = &a.x, max.W, scrollLine
+	case "page_up":
+		d = -page
+	case "page_down", "space":
+		d = page
+		if name == "space" && in.Shift {
+			d = -page
+		}
+	case "home":
+		m.ScrollTo(0, at)
+	case "end":
+		m.ScrollTo(limit, at)
+	}
+	if d != 0 {
+		m.ScrollTo(math.Max(0, math.Min(limit, m.Target()+d)), at)
+	}
+	r.stepAxes(n.ID, a, at, max)
+	return true
+}
+
+// scrollRequest is an animated scroll asked by the view, applied at commit.
+type scrollRequest struct {
+	id     string
+	target float64 // layout scroll on Y
+}
+
+// scrollDest returns the Y layout scroll scroller id will rest at: a request
+// of this frame, else the motion destination, else the committed offset.
+func (f *Frame) scrollDest(id string) float64 {
+	for i := len(f.scrollReqs) - 1; i >= 0; i-- {
+		if f.scrollReqs[i].id == id {
+			return f.scrollReqs[i].target
+		}
+	}
+	if r := f.owner; r != nil {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		// The motion keeps the sub-pixel destination behind a snapped offset.
+		if a := r.state.motion[id]; a != nil && (a.y.Active() || a.y.mode == scrollDirect || r.snapScroll(a.y.Pos()) == r.state.scroll[id].H) {
+			return a.y.Target()
+		}
+	}
+	return f.state.scroll[id].H
+}
+
+// applyScrollRequests starts the motions the view asked for and reports
+// whether any started. Call it with r.mu held.
+func (r *runtime) applyScrollRequests(reqs []scrollRequest, now time.Time) bool {
+	for _, q := range reqs {
+		if r.state.scroll == nil {
+			r.state.scroll = make(map[string]layout.Size)
+		}
+		if _, ok := r.state.scroll[q.id]; !ok {
+			r.state.scroll[q.id] = layout.Size{}
+		}
+		r.scrollAxesFor(q.id).y.ScrollTo(q.target, now)
+	}
+	return len(reqs) > 0
+}

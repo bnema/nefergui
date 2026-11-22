@@ -221,6 +221,24 @@ for i := rows.First(); i < rows.Last(); i++ {
 - Content taller than 1<<23 logical pixels is capped: the first three rows scroll exactly, then the rest scrolls linearly with a steeper slope, so one wheel step covers more rows. Rows too tall for that leave the whole range proportional.
 - Invalid `rowHeight` (≤ 0, NaN, Inf) or `count < 0` give an empty, inert list.
 - Give the list a bounded height; debug builds report a viewport that builds over 2000 rows.
+- With a nil selection the arrow, Page and Home/End keys scroll the list instead of moving a lead.
+- `rows.ScrollBy(dy)` animates by `dy` pixels of rows and `rows.ScrollTo(i)` animates until row `i` is at the top, clamped to the scroll range. `rows.TopRow()` is the top row at the end of the current motion, so `rows.ScrollTo(rows.TopRow() + n)` chains across repeated calls. All three use row space, also for capped lists.
+
+## Scrolling and keyboard
+
+Wheel notches animate by `viewport^(2/3)` pixels (at least 40). A touchpad finger moves content 1:1 and flings on lift; other continuous sources move 1:1. A press inside a scroller stops its motion. Offsets are snapped to device pixels.
+
+A key press that no focused control, open menu or editor consumes scrolls the active scroller: the nearest scrollable ancestor of the focus, else the one under the pointer. Up/Down and Left/Right move 40 px, Page Up/Down and Space/Shift+Space move 90% of the viewport, Home/End go to either end. Keys with Ctrl never scroll. Repeated presses add to the destination of the running motion.
+
+`f.Keys()` returns, in arrival order, the key presses since the last frame that nothing consumed, including scrolling: the hook for app shortcuts. Each `KeyPress` has `Name`, `Text`, `Shift`, `Ctrl` and `Repeat`. The slice is valid until the next frame.
+
+```go
+for _, k := range f.Keys() {
+	if k.Ctrl && k.Name == "s" {
+		m.save()
+	}
+}
+```
 
 ## Tree
 
