@@ -1,0 +1,452 @@
+package ui
+
+import (
+	"math"
+
+	"bnema.dev/nefergui/internal/edit"
+	"testing"
+	"time"
+)
+
+// clicks routes n complete primary clicks at x, y without building between them.
+func clicks(r *runtime, n int, x, y float64) {
+	for range n {
+		at := tick()
+		r.route(platformInput{Kind: "press", Button: pointerPrimary, X: x, Y: y, Time: at})
+		r.route(platformInput{Kind: "release", Button: pointerPrimary, X: x, Y: y, Time: at})
+	}
+}
+
+// drain builds until nothing is left to build, returning the builds it took.
+// While input is held, each build must ask for the next one at once.
+func drain(t *testing.T, r *runtime, view func(*Frame)) int {
+	t.Helper()
+	for n := 1; n <= 10; n++ {
+		if !r.Build(view) {
+			return n - 1
+		}
+		if len(r.pending) > 0 && (r.deadline.IsZero() || r.deadline.After(time.Now())) {
+			t.Fatal("applied held input did not ask for a frame through the deadline")
+		}
+	}
+	t.Fatal("never settled")
+	return 0
+}
+
+func TestTrickleTwoClicksActivateTwice(t *testing.T) {
+	r := pressRuntime("")
+	var hits int
+	view := func(f *Frame) {
+		if f.Root().Button("go", Key("go")).Activated() {
+			hits++
+		}
+	}
+	r.Build(view)
+	clicks(r, 2, 5, 5)
+	if builds := drain(t, r, view); hits != 2 {
+		t.Fatalf("hits = %d after %d builds, want 2", hits, builds)
+	}
+}
+
+func TestTrickleCheckboxToggledTwice(t *testing.T) {
+	r := pressRuntime(`checkbox{display:block;width:50px;height:20px}`)
+	var value bool
+	var changes int
+	view := func(f *Frame) {
+		if f.Root().Checkbox("c", &value, Key("c")).Changed() {
+			changes++
+		}
+	}
+	r.Build(view)
+	clicks(r, 2, 5, 5)
+	drain(t, r, view)
+	if changes != 2 || value {
+		t.Fatalf("changes = %d, value = %v; want 2 changes back to false", changes, value)
+	}
+}
+
+// Motion between clicks applies after the first click and before the second.
+func TestTrickleKeepsMotionOrder(t *testing.T) {
+	r := pressRuntime("")
+	var hits int
+	view := func(f *Frame) {
+		root := f.Root()
+		if root.Button("a", Key("a")).Activated() {
+			hits++
+		}
+		root.Button("b", Key("b"))
+	}
+	r.Build(view)
+	clicks(r, 1, 5, 5)
+	r.route(platformInput{Kind: "press", Button: pointerPrimary, X: 5, Y: 5, Time: tick()})
+	r.route(platformInput{Kind: "motion", X: 5, Y: 25})
+	r.route(platformInput{Kind: "release", Button: pointerPrimary, X: 5, Y: 25})
+	if r.state.y != 5 {
+		t.Fatal("held motion applied before the build")
+	}
+	drain(t, r, view)
+	if hits != 1 || r.state.y != 25 {
+		t.Fatalf("hits = %d, y = %v; the release off the button must not activate", hits, r.state.y)
+	}
+}
+
+func TestTrickleKeepsDoublePress(t *testing.T) {
+	r := pressRuntime("")
+	var doubles int
+	view := func(f *Frame) {
+		if _, ev := f.Root().Pressable(Key("row")); ev.DoubleActivated() {
+			doubles++
+		}
+	}
+	r.Build(view)
+	at := tick()
+	for range 2 {
+		r.route(platformInput{Kind: "press", Button: pointerPrimary, X: 5, Y: 5, Time: at})
+		r.route(platformInput{Kind: "release", Button: pointerPrimary, X: 5, Y: 5, Time: at})
+	}
+	drain(t, r, view)
+	if doubles != 1 {
+		t.Fatalf("double presses = %d, want 1", doubles)
+	}
+}
+
+func TestTrickleEnterTwiceActivatesTwice(t *testing.T) {
+	r := pressRuntime("")
+	var hits int
+	view := func(f *Frame) {
+		if f.Root().Button("go", Key("go")).Activated() {
+			hits++
+		}
+	}
+	r.Build(view)
+	r.route(key("Tab"))
+	r.Build(view)
+	r.route(key("Return"))
+	r.route(key("Return"))
+	drain(t, r, view)
+	if hits != 2 {
+		t.Fatalf("hits = %d, want 2", hits)
+	}
+}
+
+// Typing, spaces included, lands in one build.
+func TestTrickleDoesNotSlowTyping(t *testing.T) {
+	r := pressRuntime(`input{display:block;width:100px;height:20px}`)
+	var value string
+	view := func(f *Frame) { f.Root().Input("name", &value, Key("name")) }
+	r.Build(view)
+	r.route(key("Tab"))
+	r.Build(view)
+	for _, c := range "a b c" {
+		name := string(c)
+		if c == ' ' {
+			name = "space"
+		}
+		r.route(platformInput{Kind: "key", Key: keyEvent{Name: name, Text: string(c), Pressed: true}})
+	}
+	r.Build(view)
+	if value != "a b c" || len(r.held) != 0 {
+		t.Fatalf("value = %q, held = %d after one build", value, len(r.held))
+	}
+}
+
+func TestTrickleResetDropsHeldInput(t *testing.T) {
+	r := pressRuntime("")
+	var hits int
+	view := func(f *Frame) {
+		if f.Root().Button("go", Key("go")).Activated() {
+			hits++
+		}
+	}
+	r.Build(view)
+	clicks(r, 2, 5, 5)
+	(&Renderer{rt: r}).Input(&Input{Kind: InputReset})
+	if len(r.held) != 0 {
+		t.Fatal("reset kept held input")
+	}
+	drain(t, r, view)
+	if hits != 1 {
+		t.Fatalf("hits = %d, want 1", hits)
+	}
+}
+
+// A press built on its own frame, then release, press, release before the
+// next build: the second click must not collapse into the first.
+func TestTrickleReleaseThenClick(t *testing.T) {
+	r := pressRuntime(`checkbox{display:block;width:50px;height:20px}`)
+	var hits, changes int
+	var value bool
+	view := func(f *Frame) {
+		root := f.Root()
+		if root.Button("go", Key("go")).Activated() {
+			hits++
+		}
+		if root.Checkbox("c", &value, Key("c")).Changed() {
+			changes++
+		}
+	}
+	r.Build(view)
+	for _, y := range []float64{5, 25} {
+		r.route(platformInput{Kind: "press", Button: pointerPrimary, X: 5, Y: y, Time: tick()})
+		r.Build(view)
+		r.route(platformInput{Kind: "release", Button: pointerPrimary, X: 5, Y: y})
+		clicks(r, 1, 5, y)
+		drain(t, r, view)
+	}
+	if hits != 2 || changes != 2 || value {
+		t.Fatalf("hits = %d, changes = %d, value = %v", hits, changes, value)
+	}
+}
+
+func TestTrickleSpaceReleaseThenSpace(t *testing.T) {
+	r := pressRuntime("")
+	var hits int
+	view := func(f *Frame) {
+		if f.Root().Button("go", Key("go")).Activated() {
+			hits++
+		}
+	}
+	r.Build(view)
+	r.route(key("Tab"))
+	r.Build(view)
+	up := platformInput{Kind: "key", Key: keyEvent{Name: "space"}}
+	r.route(key("space"))
+	r.Build(view)
+	r.route(up)
+	r.route(key("space"))
+	r.route(up)
+	drain(t, r, view)
+	if hits != 2 {
+		t.Fatalf("hits = %d, want 2", hits)
+	}
+}
+
+// A transition that queued nothing must not leave later input stuck.
+func TestTrickleIgnoredPressDoesNotStall(t *testing.T) {
+	r := pressRuntime("")
+	var hits int
+	view := func(f *Frame) {
+		if f.Root().Button("go", Key("go")).Activated() {
+			hits++
+		}
+	}
+	r.Build(view)
+	r.route(platformInput{Kind: "press", Button: pointerPrimary, X: math.NaN(), Y: 5})
+	r.route(platformInput{Kind: "release", Button: pointerPrimary, X: math.NaN(), Y: 5})
+	clicks(r, 1, 5, 5)
+	drain(t, r, view)
+	if hits != 1 || len(r.held) != 0 {
+		t.Fatalf("hits = %d, held = %d", hits, len(r.held))
+	}
+}
+
+// While input is held, Input reports a redraw and Deadline asks for a frame.
+func TestTrickleRendererSignalsHeldInput(t *testing.T) {
+	r := pressRuntime("")
+	view := func(f *Frame) { f.Root().Button("go", Key("go")) }
+	r.Build(view)
+	r.Build(view)
+	rd := &Renderer{rt: r}
+	rd.Input(&Input{Kind: InputPointerPress, Button: pointerPrimary, X: 5, Y: 5})
+	rd.Input(&Input{Kind: InputPointerRelease, Button: pointerPrimary, X: 5, Y: 5})
+	rd.Input(&Input{Kind: InputPointerPress, Button: pointerPrimary, X: 5, Y: 5})
+	r.mu.Lock()
+	r.pending, r.redraw = r.pending[:0], false // only the held press remains
+	r.mu.Unlock()
+	if len(r.held) != 1 || !rd.Input(&Input{Kind: InputPointerMotion, X: 6, Y: 5}) {
+		t.Fatal("Input did not report a redraw for held input")
+	}
+	r.Build(view)
+	if at, ok := rd.Deadline(); !ok || at.After(time.Now()) {
+		t.Fatalf("Deadline() = %v, %v after a build that applied held input", at, ok)
+	}
+}
+
+func typeKeys(r *runtime, s string) {
+	for _, c := range s {
+		r.route(platformInput{Kind: "key", Key: keyEvent{Name: string(c), Text: string(c), Pressed: true}})
+	}
+}
+
+// Enter in a single-line input ends the build's input, so each submit sees
+// its own value.
+func TestTrickleEnterInInputEndsBatch(t *testing.T) {
+	for _, enter := range []string{"Return", "KP_Enter"} {
+		r := pressRuntime(`input{display:block;width:100px;height:20px}`)
+		var value string
+		var submits []string
+		view := func(f *Frame) {
+			if f.Root().Input("name", &value, Key("name")).Submitted() {
+				submits = append(submits, value)
+				value = ""
+			}
+		}
+		r.Build(view)
+		r.route(key("Tab"))
+		r.Build(view)
+		typeKeys(r, "hi")
+		r.route(key(enter))
+		typeKeys(r, "yo")
+		r.route(key(enter))
+		drain(t, r, view)
+		if len(submits) != 2 || submits[0] != "hi" || submits[1] != "yo" {
+			t.Fatalf("%s: submits = %q", enter, submits)
+		}
+	}
+}
+
+// A click's up and an activating Enter in one batch would both activate the
+// target once in the same build.
+func TestTrickleClickThenEnterActivatesTwice(t *testing.T) {
+	for _, enter := range []string{"Return", "KP_Enter"} {
+		r := pressRuntime("")
+		var hits int
+		view := func(f *Frame) {
+			if f.Root().Button("go", Key("go")).Activated() {
+				hits++
+			}
+		}
+		r.Build(view)
+		r.route(key("Tab"))
+		r.Build(view)
+		r.route(platformInput{Kind: "press", Button: pointerPrimary, X: 5, Y: 5, Time: tick()})
+		r.Build(view)
+		r.route(platformInput{Kind: "release", Button: pointerPrimary, X: 5, Y: 5})
+		r.route(key(enter))
+		drain(t, r, view)
+		if hits != 2 {
+			t.Fatalf("%s: hits = %d, want 2", enter, hits)
+		}
+	}
+}
+
+func TestTrickleTypingBehindHeldClick(t *testing.T) {
+	r := pressRuntime(`input{display:block;width:100px;height:20px}`)
+	var value string
+	var hits int
+	view := func(f *Frame) {
+		root := f.Root()
+		if root.Button("go", Key("go")).Activated() {
+			hits++
+		}
+		root.Input("name", &value, Key("name"))
+	}
+	r.Build(view)
+	clicks(r, 2, 5, 5)                                                                       // the second click waits
+	r.route(platformInput{Kind: "press", Button: pointerPrimary, X: 5, Y: 25, Time: tick()}) // focus the input
+	r.route(platformInput{Kind: "release", Button: pointerPrimary, X: 5, Y: 25})
+	typeKeys(r, "abc")
+	if value != "" {
+		t.Fatal("typing behind held input applied early")
+	}
+	drain(t, r, view)
+	if hits != 2 || value != "abc" {
+		t.Fatalf("hits = %d, value = %q", hits, value)
+	}
+}
+
+func TestTrickleDragAcrossBatches(t *testing.T) {
+	r := pressRuntime("")
+	var dragged, ended, hits int
+	view := func(f *Frame) {
+		_, ev := f.Root().Pressable(Key("row"))
+		if ev.Dragging() {
+			dragged++
+		}
+		if ev.DragEnded() {
+			ended++
+		}
+		if ev.Activated() {
+			hits++
+		}
+	}
+	r.Build(view)
+	r.route(platformInput{Kind: "press", Button: pointerPrimary, X: 5, Y: 5, Time: tick()})
+	r.Build(view)
+	r.route(platformInput{Kind: "motion", X: 40, Y: 5})
+	r.Build(view)
+	r.route(platformInput{Kind: "release", Button: pointerPrimary, X: 40, Y: 5})
+	clicks(r, 1, 40, 5) // waits behind the drag's release
+	drain(t, r, view)
+	if dragged == 0 || ended != 1 || hits != 1 {
+		t.Fatalf("dragged = %d, ended = %d, hits = %d", dragged, ended, hits)
+	}
+}
+
+func TestTrickleFocusOutAndCloseDropHeldInput(t *testing.T) {
+	view := func(f *Frame) { f.Root().Button("go", Key("go")) }
+	rd, tg := newTestRenderer(t)
+	rd.rt.styles = pressRuntime("").styles
+	rd.rt.Build(view)
+	clicks(rd.rt, 2, 5, 5)
+	rd.Input(&Input{Kind: InputFocusOut})
+	if len(rd.rt.held) != 0 {
+		t.Fatal("focus out kept held input")
+	}
+	rd.rt.Build(view)
+	clicks(rd.rt, 2, 5, 5)
+	if len(rd.rt.held) == 0 {
+		t.Fatal("nothing held")
+	}
+	tg.EXPECT().Close().Return(nil).Once()
+	if err := rd.Close(); err != nil || len(rd.rt.held) != 0 {
+		t.Fatalf("Close kept held input: %v", err)
+	}
+}
+
+// Holding and applying input reuses the queue: no allocation once warm.
+func TestAllocTrickleHoldAndApply(t *testing.T) {
+	r := pressRuntime("")
+	view := func(f *Frame) { f.Root().Button("go", Key("go")) }
+	r.Build(view)
+	cycle := func() {
+		r.transitions = 0
+		r.route(platformInput{Kind: "press", Button: pointerPrimary, X: 5, Y: 5, Time: testClock})
+		r.route(platformInput{Kind: "release", Button: pointerPrimary, X: 5, Y: 5, Time: testClock})
+		r.route(platformInput{Kind: "press", Button: pointerPrimary, X: 5, Y: 5, Time: testClock})
+		r.route(platformInput{Kind: "release", Button: pointerPrimary, X: 5, Y: 5, Time: testClock})
+		r.transitions = 0
+		r.applyHeld()
+		r.pending = r.pending[:0]
+		r.redraw = false
+	}
+	cycle()
+	if n := testing.AllocsPerRun(20, cycle); n != 0 {
+		t.Fatalf("hold and apply allocates %v per cycle", n)
+	}
+}
+
+// Enter repeats and Enter during IME composition do not submit.
+func TestTrickleEnterRepeatAndCompositionDoNotSubmit(t *testing.T) {
+	r := pressRuntime(`input{display:block;width:100px;height:20px}`)
+	ime, _ := newOrderedIME(t)
+	r.ime = ime
+	value := "hi"
+	var submits int
+	view := func(f *Frame) {
+		if f.Root().Input("name", &value, Key("name")).Submitted() {
+			submits++
+		}
+	}
+	r.Build(view)
+	r.route(key("Tab"))
+	r.Build(view)
+	r.route(key("Return"))
+	for range 3 {
+		r.route(platformInput{Kind: "key", Key: keyEvent{Name: "Return", Pressed: true, Repeat: true}})
+	}
+	drain(t, r, view)
+	if submits != 1 {
+		t.Fatalf("submits = %d after one Enter and repeats, want 1", submits)
+	}
+	r.route(platformInput{Kind: "ime-done", IME: edit.IMEBatch{Preedit: "ni", Begin: 2, End: 2}})
+	r.Build(view)
+	if !r.composing(r.state.focus) {
+		t.Fatal("no composition")
+	}
+	r.route(key("Return"))
+	drain(t, r, view)
+	if submits != 1 {
+		t.Fatalf("Enter during composition submitted: %d", submits)
+	}
+}

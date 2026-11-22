@@ -278,7 +278,7 @@ func (r *Renderer) Input(ev *Input) bool {
 		return false
 	}
 	r.rt.mu.Lock()
-	need := r.rt.redraw || len(r.rt.pending) > 0
+	need := r.rt.redraw || len(r.rt.pending) > 0 || len(r.rt.held) > 0
 	r.rt.mu.Unlock()
 	return need
 }
@@ -480,6 +480,10 @@ func (r *Renderer) Close() error {
 		return nil
 	}
 	r.closed = true
+	r.rt.mu.Lock()
+	clear(r.rt.held)
+	r.rt.held = r.rt.held[:0]
+	r.rt.mu.Unlock()
 	if r.rt.pasteCancel != nil {
 		r.rt.pasteCancel()
 	}

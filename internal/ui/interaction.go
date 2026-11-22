@@ -338,7 +338,119 @@ func physicalToLogical(x, y, scale float64) (float64, float64, bool) {
 func validPoint(x, y float64) bool {
 	return !math.IsNaN(x) && !math.IsNaN(y) && !math.IsInf(x, 0) && !math.IsInf(y, 0)
 }
+
+// route applies one platform event, or holds it so each build sees at most
+// one down and one up transition: a pointer press or Space pressed outside
+// text fields is down, a pointer release or a Space release up, and Enter
+// outside text fields both. Once one of a kind has been applied since the
+// last build, the next of that kind and every later event wait in r.held, in
+// order, and apply after the next build. Enter in a single-line input ends
+// the build's input: everything after it waits. Resize and focus-out never wait; focus-out drops the
+// held events.
 func (r *runtime) route(in platformInput) {
+	r.mu.Lock()
+	t := r.transitional(in)
+	switch {
+	case in.Kind == "resize":
+	case in.Kind == "focus-out":
+		clear(r.held)
+		r.held = r.held[:0]
+	case len(r.held) > 0 || r.waits(t):
+		if in.Time.IsZero() && (in.Kind == "press" || in.Kind == "release") {
+			in.Time = time.Now() // double-press timing uses receipt time
+		}
+		r.held = append(r.held, in)
+		r.mu.Unlock()
+		return
+	}
+	r.transitions |= t
+	r.mu.Unlock()
+	r.apply(in)
+}
+
+const (
+	transitionDown uint8 = 1 << iota
+	transitionUp
+	transitionBarrier // Enter in a single-line input: everything after waits
+)
+
+// waits reports whether an event adding t must wait for the next build.
+func (r *runtime) waits(t uint8) bool {
+	return r.transitions&transitionBarrier != 0 || r.transitions&t != 0
+}
+
+// transitional reports the transition an event would add to the build. Text
+// keys are none, so typing is not slowed.
+func (r *runtime) transitional(in platformInput) uint8 {
+	switch in.Kind {
+	case "press": // a press while a button is down changes nothing
+		if !r.state.down {
+			return transitionDown
+		}
+	case "release": // only the release of the down button ends a click
+		if r.state.down && in.Button == r.state.button {
+			return transitionUp
+		}
+	case "key":
+		if in.Key.Repeat {
+			return 0
+		}
+		name := strings.ToLower(in.Key.Name)
+		if name != "space" && (!in.Key.Pressed || (name != "return" && name != "kp_enter")) {
+			return 0
+		}
+		e := r.lookup(idKey(r.state.focus))
+		if e != nil && e.typ == "input" && name != "space" && !r.composing(e.identity) {
+			return transitionBarrier // Submitted is one bool per build
+		}
+		if e != nil && (e.typ == "input" || e.typ == "textarea") {
+			return 0
+		}
+		switch {
+		case name != "space":
+			return transitionDown | transitionUp // Enter activates on its down
+		case in.Key.Pressed:
+			return transitionDown
+		}
+		return transitionUp
+	}
+	return 0
+}
+
+// applyHeld routes held events after a build commits, against its tree,
+// until one must wait again; the next build sees them. When it applied or
+// still holds input, the deadline asks for that build now. Owner goroutine
+// only, like route.
+func (r *runtime) applyHeld() bool {
+	r.mu.Lock()
+	if len(r.held) == 0 {
+		r.mu.Unlock()
+		return false
+	}
+	n := 0
+	for n < len(r.held) {
+		in := r.held[n]
+		t := r.transitional(in)
+		if r.waits(t) {
+			break
+		}
+		r.transitions |= t
+		n++
+		r.mu.Unlock()
+		r.apply(in)
+		r.mu.Lock()
+	}
+	rest := copy(r.held, r.held[n:])
+	clear(r.held[rest:])
+	r.held = r.held[:rest]
+	if now := time.Now(); r.deadline.IsZero() || r.deadline.After(now) {
+		r.deadline = now
+	}
+	r.mu.Unlock()
+	return true
+}
+
+func (r *runtime) apply(in platformInput) {
 	r.mu.Lock()
 	changed := false
 	s := &r.state
@@ -684,7 +796,7 @@ func (r *runtime) route(in platformInput) {
 							r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "text", Text: "\n"})
 							changed = true
 						}
-					} else {
+					} else if !in.Key.Repeat && !r.composing(e.identity) {
 						queue(e, "submit")
 					}
 				default:

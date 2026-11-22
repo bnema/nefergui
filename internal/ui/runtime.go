@@ -33,6 +33,8 @@ type runtime struct {
 	buildMu              sync.Mutex
 	mu                   sync.Mutex
 	pending              []inputEvent
+	held                 []platformInput      // input waiting for the next build (see route)
+	transitions          uint8                // transitionDown/Up applied since the last build
 	layerScratch         []*element           // visibleLayers storage, guarded by mu
 	paintCmds            []layout.Command     // paintIndicators: deferred commands
 	deferred             []deferredPaint      // paintIndicators: runs of paintCmds
@@ -140,7 +142,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	case <-r.wake:
 	default:
 	}
-	if len(r.pending) == 0 && !r.redraw && r.generation != 0 && (r.deadline.IsZero() || time.Now().Before(r.deadline)) {
+	if len(r.pending) == 0 && len(r.held) == 0 && !r.redraw && r.generation != 0 && (r.deadline.IsZero() || time.Now().Before(r.deadline)) {
 		r.mu.Unlock()
 		return false
 	}
@@ -369,9 +371,13 @@ func (r *runtime) Build(view func(*Frame)) bool {
 			delete(r.state.motion, key)
 		}
 	}
+	r.transitions = 0
 	follow := r.redraw
 	locked = false
 	r.mu.Unlock()
+	if r.applyHeld() {
+		follow = true
+	}
 	if follow {
 		select {
 		case r.wake <- struct{}{}:

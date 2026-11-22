@@ -231,7 +231,8 @@ func TestScrollbarPressSkipsRowAndNoneDisables(t *testing.T) {
 	h.r.route(platformInput{Kind: "press", X: 195, Y: 100, Button: pointerPrimary})
 	h.r.route(platformInput{Kind: "release", X: 195, Y: 100, Button: pointerPrimary})
 	h.build()
-	if len(h.activated) != 0 || h.r.state.focus != nil {
+	h.build() // the second click is applied one frame later
+	if len(h.r.held) != 0 || len(h.activated) != 0 || h.r.state.focus != nil {
 		t.Fatalf("bar press reached the row: activated %v focus %v", h.activated, h.r.state.focus)
 	}
 	h.listHeight = "height:200px;width:200px;scrollbar-width:none"
@@ -242,6 +243,7 @@ func TestScrollbarPressSkipsRowAndNoneDisables(t *testing.T) {
 	h.r.route(platformInput{Kind: "press", X: 195, Y: 100, Button: pointerPrimary})
 	h.r.route(platformInput{Kind: "release", X: 195, Y: 100, Button: pointerPrimary})
 	h.build()
+	h.build() // the second click is applied one frame later
 	if len(h.activated) != 1 {
 		t.Fatalf("hidden bar still took the press: activated %v", h.activated)
 	}
