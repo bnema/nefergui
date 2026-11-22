@@ -511,3 +511,41 @@ func BenchmarkGlyphKeyStatic(b *testing.B) {
 		_, _ = GlyphKey(f, gid, 32, 0.3, nil)
 	}
 }
+
+// TestGlyphKeyVariableFaceCached checks that a variable face's key uses the
+// hash cached by WithVariations, without allocating, and that coordinates
+// compare by bit pattern like their hash.
+func TestGlyphKeyVariableFaceCached(t *testing.T) {
+	base := fixture(t).primary(Request{Families: []string{"Adwaita Sans"}})
+	wght := ot.MustNewTag("wght")
+	vars := []font.Variation{{Tag: wght, Value: 700}}
+	f := base.WithVariations(vars)
+	if !f.variationSet || f.variationKey != VariationHash(vars) {
+		t.Fatal("WithVariations did not cache the variation hash")
+	}
+	gid, _ := f.Shape.NominalGlyph('A')
+	k, err := GlyphKey(f, gid, 20, 0, vars)
+	if err != nil || k.Variations != VariationHash(vars) {
+		t.Fatalf("key %v err %v", k.Variations, err)
+	}
+	if m, err := Rasterize(f, k); err != nil || m.Alpha.Rect.Dx() == 0 {
+		t.Fatalf("raster: %v", err)
+	}
+	allocs := testing.AllocsPerRun(100, func() {
+		if _, err := GlyphKey(f, gid, 20, 0.3, vars); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("GlyphKey allocated %v times", allocs)
+	}
+	nan := float32(math.NaN())
+	fn := base.WithVariations([]font.Variation{{Tag: wght, Value: nan}})
+	if _, err := GlyphKey(fn, gid, 20, 0, []font.Variation{{Tag: wght, Value: nan}}); err != nil {
+		t.Fatal("NaN coordinates did not match themselves")
+	}
+	fz := base.WithVariations([]font.Variation{{Tag: wght, Value: 0}})
+	if _, err := GlyphKey(fz, gid, 20, 0, []font.Variation{{Tag: wght, Value: float32(math.Copysign(0, -1))}}); err == nil {
+		t.Fatal("-0 matched 0")
+	}
+}

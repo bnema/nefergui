@@ -55,11 +55,19 @@ func variationHash(v []font.Variation) [32]byte {
 	return sha256.Sum256(b)
 }
 func GlyphKey(face *Face, id font.GID, physicalSize, originX float64, variations []font.Variation) (Key, error) {
-	if face == nil || !slices.Equal(variations, face.Variations) || physicalSize <= 0 || physicalSize > 4096 || math.IsNaN(physicalSize) || math.IsInf(physicalSize, 0) || math.IsNaN(originX) || math.IsInf(originX, 0) {
+	if face == nil || !sameVariations(variations, face.Variations) || physicalSize <= 0 || physicalSize > 4096 || math.IsNaN(physicalSize) || math.IsInf(physicalSize, 0) || math.IsNaN(originX) || math.IsInf(originX, 0) {
 		return Key{}, errors.New("invalid glyph key")
 	}
 	frac := originX - math.Floor(originX)
-	return Key{FaceID: face.ID, Glyph: id, Size: fixed.Int26_6(math.Round(physicalSize * 64)), Phase: uint8(math.Floor(frac * 4)), Variations: VariationHash(face.Variations)}, nil
+	return Key{FaceID: face.ID, Glyph: id, Size: fixed.Int26_6(math.Round(physicalSize * 64)), Phase: uint8(math.Floor(frac * 4)), Variations: face.variationHash()}, nil
+}
+
+// sameVariations compares coordinates by bit pattern, as their hash does:
+// NaN equals NaN and 0 differs from -0.
+func sameVariations(a, b []font.Variation) bool {
+	return slices.EqualFunc(a, b, func(x, y font.Variation) bool {
+		return x.Tag == y.Tag && math.Float32bits(x.Value) == math.Float32bits(y.Value)
+	})
 }
 
 // Rasterize uses sfnt for static faces and go-text outlines for variable faces.
@@ -68,7 +76,7 @@ func Rasterize(face *Face, key Key) (Mask, error) {
 	if face == nil || key.FaceID != face.ID || key.Size <= 0 || key.Size > 4096*64 || key.Phase > 3 {
 		return Mask{}, errors.New("invalid raster request")
 	}
-	if VariationHash(face.Variations) != key.Variations {
+	if face.variationHash() != key.Variations {
 		return Mask{}, errors.New("variation key does not match face")
 	}
 	if key.Glyph == font.EmptyGlyph {

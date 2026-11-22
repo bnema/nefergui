@@ -318,7 +318,18 @@ type Face struct {
 	unicodeRanges [4]uint32
 	catalog       *Catalog
 	bad           bool
-	familyKey     string // font.NormalizeFamily(Family), computed once by Load
+	familyKey     string   // font.NormalizeFamily(Family), computed once by Load
+	variationKey  [32]byte // VariationHash(Variations), set with variationSet
+	variationSet  bool
+}
+
+// variationHash returns VariationHash(f.Variations), cached by WithVariations
+// so variable faces do not hash per glyph.
+func (f *Face) variationHash() [32]byte {
+	if f.variationSet {
+		return f.variationKey
+	}
+	return VariationHash(f.Variations)
 }
 
 // WithVariations clones a face, preserving the font bytes and sfnt handle while
@@ -328,6 +339,7 @@ func (f *Face) WithVariations(v []font.Variation) *Face {
 	clone.Shape = font.NewFace(f.Shape.Font)
 	clone.Shape.SetVariations(v)
 	clone.Variations = append([]font.Variation(nil), v...)
+	clone.variationKey, clone.variationSet = VariationHash(clone.Variations), true
 	return &clone
 }
 
