@@ -4,7 +4,7 @@ Import `bnema.dev/nefergui`. Public `Frame`, `Node` and event types alias their 
 
 `ButtonEvent.Activated()` reports activation; `EditEvent.Changed()` and `.Submitted()` report edits and submission; `ChangeEvent.Changed()` reports value changes. These snapshots can be queried repeatedly without consuming an event.
 
-`Text`, `Heading`, `Image`, `Icon`, `Separator`, `Spacer`, `Button`, `Checkbox`, `Radio`, `Slider`, `Input` and `Textarea` build semantic nodes in the immediate frame. `Key` identifies reorderable controls; `ID` and `Class` are CSS metadata. `Image` accepts an existing `image.Image` with bounded intrinsic dimensions. Style is computed via the existing CSS cascade; the caller owns images. CSS types and default accessibility roles are assigned even though a platform accessibility adapter is not yet connected.
+`Text`, `Spans`, `Heading`, `Image`, `Icon`, `Separator`, `Spacer`, `Button`, `Checkbox`, `Radio`, `Slider`, `Input` and `Textarea` build semantic nodes in the immediate frame. `Key` identifies reorderable controls; `ID` and `Class` are CSS metadata. `Image` accepts an existing `image.Image` with bounded intrinsic dimensions. Style is computed via the existing CSS cascade; the caller owns images. CSS types and default accessibility roles are assigned even though a platform accessibility adapter is not yet connected.
 
 `Button`, `Checkbox`, `Radio` and `Slider` paint their label as text in the control's content box, using its font, `color` and `text-align` (buttons center by default).
 
@@ -21,6 +21,23 @@ Controls are implemented in `internal/ui`; the root package re-exports their typ
 The additive UA rules for `checkbox`, `radio`, `slider`, `separator`, `spacer`, and `icon` live in `internal/css/ua.css`. Their dimensions and colors are regular computed CSS and can be overridden by author styles. The control helpers hard-code no paint values; only the indicator painter fixes the shape details listed above.
 
 Sliders are left-to-right: minimum is at the left edge. CSS `direction` is not part of the supported CSS dialect; this is an explicit limitation, not an inferred text direction. Primary-pointer press/drag/release maps the computed content-box track to the min+n*step grid, clamps at both ends (a partial final step is not a stop) and keeps capture while dragging outside the slider. Keyboard steps use the same grid; NaN/Inf values normalize to the minimum.
+
+## Spans
+
+`Spans(text, spans, ...)` shows text like `Text`, with parts colored: use it for syntax highlighting. A `Span{Start, End, Class}` covers the UTF-8 bytes `[Start, End)` of `text` and takes the `color` of the CSS rule matching `span.<Class>`, computed with the text element as parent, so `text.code span.keyword` or `app.dark span.string` apply.
+
+- Spans must be sorted and must not overlap. A span that is empty, reversed, past the end or overlapping the previous one is ignored; an offset inside a rune moves to the rune's start.
+- Text outside every span keeps the text's color. Only `color` applies: spans never change the font or the layout.
+- The spans slice is borrowed until `Render` returns; do not change it before.
+- Paint emits one text command per distinct color, and a steady frame allocates nothing.
+
+```go
+row.Spans(line, []nf.Span{{Start: 0, End: 4, Class: "keyword"}}, nf.Class("code"))
+```
+
+```css
+text.code span.keyword { color: #cf222e; }
+```
 
 ## Undo and redo
 

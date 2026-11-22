@@ -41,6 +41,7 @@ type Frame struct {
 	previous      *element
 	events        []inputEvent
 	styles        *css.Engine
+	spanClass     [1]string // Classes buffer for span styles; Compute keeps no reference
 	edits         map[string]*edit.State
 	clipboard     edit.Clipboard
 	owner         *runtime
@@ -99,6 +100,8 @@ type element struct {
 	numeric       bool    // input owned by Number: Up/Down/Page keys step
 	placeholder   string
 	text          string
+	spans         []Span      // Spans: borrowed from the view until Render returns
+	spanColors    []css.Color // spans resolved by refresh, one per span
 	password      bool
 	imageSize     layout.Size
 	image         image.Image
@@ -172,6 +175,9 @@ func (f *Frame) compute(e *element) {
 // links, which only serve identity reuse while building.
 func (f *Frame) refresh(e *element) {
 	f.compute(e)
+	if len(e.spans) > 0 {
+		f.resolveSpans(e)
+	}
 	e.prev = nil
 	for _, ch := range e.children {
 		f.refresh(ch)

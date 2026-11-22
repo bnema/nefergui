@@ -161,6 +161,60 @@ type Node struct {
 	// negative values are 0.
 	FixedW, FixedH       float64
 	HasFixedW, HasFixedH bool
+	// Spans, on a Text node, color rune ranges of Content. They must be
+	// sorted and must not overlap; text outside every span keeps the style
+	// color. Paint emits one text command per distinct color, so the
+	// renderer draws them like any text.
+	Spans []TextSpan
+}
+
+// TextSpan colors the runes [Start, End) of a Text node's Content.
+type TextSpan struct {
+	Start, End int
+	Color      css.Color
+}
+
+// maxSpanColors is how many distinct colors a Text node's paint tracks on
+// the stack; more colors still work but allocate.
+const maxSpanColors = 16
+
+// spanColors returns the distinct colors of a Text node: the style color
+// first, then each span color once, appended to palette.
+func spanColors(spans []TextSpan, base css.Color, palette []css.Color) []css.Color {
+	palette = append(palette, base)
+	for i := range spans {
+		if colorIndex(palette, spans[i].Color) < 0 {
+			palette = append(palette, spans[i].Color)
+		}
+	}
+	return palette
+}
+
+func colorIndex(palette []css.Color, c css.Color) int {
+	for i := range palette {
+		if palette[i] == c {
+			return i
+		}
+	}
+	return -1
+}
+
+// glyphColor returns the palette index of the rune at cluster: the span that
+// holds it, else the style color at index 0.
+func glyphColor(spans []TextSpan, palette []css.Color, cluster int) int {
+	lo, hi := 0, len(spans)
+	for lo < hi { // first span ending after cluster
+		mid := (lo + hi) / 2
+		if spans[mid].End <= cluster {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	if lo < len(spans) && spans[lo].Start <= cluster {
+		return max(colorIndex(palette, spans[lo].Color), 0)
+	}
+	return 0
 }
 
 // Result is a detached layout snapshot. Style is deliberately not retained.
@@ -1507,11 +1561,18 @@ func countCommands(n *Node, r *Result) (c counts) {
 	if r.Clipped {
 		total += 2
 	}
-	if n.Kind == Image || n.Kind == Text {
+	if n.Kind == Image {
 		total++
 	}
 	if n.Kind == Text {
+		colors := 1
+		if len(n.Spans) > 0 {
+			var stack [maxSpanColors]css.Color
+			colors = len(spanColors(n.Spans, s.Color, stack[:0]))
+		}
+		total += colors
 		c.runs, c.glyphs = textCounts(r)
+		c.runs *= colors
 	}
 	j := 0
 	for _, child := range n.Children {
@@ -1612,35 +1673,57 @@ func (c context) paint(n *Node, r *Result, out *[]Command) {
 		*out = append(*out, cmd)
 	}
 	if n.Kind == Text {
-		cmd = base
-		cmd.Op = "text"
-		cmd.Rect = r.Content
-		cmd.Text = n.Content
-		cmd.Color = s.Color
-		runs, glyphs := textCounts(r)
-		cmd.Runs = c.arena.runs.take(runs)
-		backing := c.arena.glyphs.take(glyphs)
-		for _, line := range r.Lines {
-			offset := AlignOffset(s.TextAlign, line.Direction, r.Content.W, line.Width)
-			for _, run := range line.Runs {
-				rr := Run{Start: run.Start, End: run.End, X: run.X + r.Content.X + offset - r.ScrollX, Y: run.Y + r.Content.Y - r.ScrollY, Advance: run.Advance, Face: run.Face, Size: s.FontSize.Value}
-				if rr.Size <= 0 {
-					rr.Size = 16 // matches the intrinsic text.Measure request fallback
-				}
-				if run.Face != nil {
-					rr.FaceID = run.Face.ID
-				}
-				if len(run.Glyphs) > 0 { // keep nil for glyph-less runs
-					first := len(backing)
-					for _, g := range run.Glyphs {
-						backing = append(backing, Glyph{uint32(g.ID), g.X + r.Content.X + offset - r.ScrollX, g.Y + r.Content.Y - r.ScrollY, g.Advance, g.Cluster})
-					}
-					rr.Glyphs = backing[first:len(backing):len(backing)]
-				}
-				cmd.Runs = append(cmd.Runs, rr)
-			}
+		var stack [maxSpanColors]css.Color
+		palette := stack[:1]
+		palette[0] = s.Color
+		if len(n.Spans) > 0 {
+			palette = spanColors(n.Spans, s.Color, stack[:0])
 		}
-		*out = append(*out, cmd)
+		runs, glyphs := textCounts(r)
+		runBacking := c.arena.runs.take(runs * len(palette))
+		backing := c.arena.glyphs.take(glyphs)
+		for ci, color := range palette {
+			cmd = base
+			cmd.Op = "text"
+			cmd.Rect = r.Content
+			cmd.Text = n.Content
+			cmd.Color = color
+			first := len(runBacking)
+			for _, line := range r.Lines {
+				offset := AlignOffset(s.TextAlign, line.Direction, r.Content.W, line.Width)
+				for _, run := range line.Runs {
+					if len(run.Glyphs) == 0 && ci > 0 {
+						continue // a glyph-less run goes with the style color only
+					}
+					rr := Run{Start: run.Start, End: run.End, X: run.X + r.Content.X + offset - r.ScrollX, Y: run.Y + r.Content.Y - r.ScrollY, Advance: run.Advance, Face: run.Face, Size: s.FontSize.Value}
+					if rr.Size <= 0 {
+						rr.Size = 16 // matches the intrinsic text.Measure request fallback
+					}
+					if run.Face != nil {
+						rr.FaceID = run.Face.ID
+					}
+					if len(run.Glyphs) > 0 { // keep nil for glyph-less runs
+						g0 := len(backing)
+						for _, g := range run.Glyphs {
+							if len(palette) > 1 && glyphColor(n.Spans, palette, g.Cluster) != ci {
+								continue
+							}
+							backing = append(backing, Glyph{uint32(g.ID), g.X + r.Content.X + offset - r.ScrollX, g.Y + r.Content.Y - r.ScrollY, g.Advance, g.Cluster})
+						}
+						if len(backing) == g0 {
+							continue // no glyph of this run has this color
+						}
+						rr.Glyphs = backing[g0:len(backing):len(backing)]
+					}
+					runBacking = append(runBacking, rr)
+				}
+			}
+			cmd.Runs = runBacking[first:len(runBacking):len(runBacking)]
+			if ci > 0 && len(cmd.Runs) == 0 {
+				continue
+			}
+			*out = append(*out, cmd)
+		}
 	}
 	j := 0
 	for _, child := range n.Children {

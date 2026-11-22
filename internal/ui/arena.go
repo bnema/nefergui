@@ -39,12 +39,14 @@ func (a *elementArena) reset() {
 	for i := 0; i < a.n; i++ {
 		e := a.slot(i)
 		children, events, classes, nodes := e.children, e.events, e.classes, e.ln.Children
+		colors, textSpans := e.spanColors, e.ln.Spans
 		clear(children)
 		clear(events)
 		clear(classes)
 		clear(nodes)
-		*e = element{children: keep(children), events: keep(events), classes: keep(classes)}
+		*e = element{children: keep(children), events: keep(events), classes: keep(classes), spanColors: keep(colors)}
 		e.ln.Children = keep(nodes)
+		e.ln.Spans = keep(textSpans)
 	}
 	clear(a.layers)
 	a.layers = keep(a.layers)

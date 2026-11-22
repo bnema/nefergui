@@ -79,6 +79,9 @@ const (
 // Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.ChangeEvent.
 type ChangeEvent = ui.ChangeEvent
 
+// Span colors part of a Spans text; see Node.Spans.
+type Span = ui.Span
+
 // AlertKind selects an Alert's kind class (info, success, warning, error) and
 // role. An unknown kind is AlertInfo.
 type AlertKind = ui.AlertKind
