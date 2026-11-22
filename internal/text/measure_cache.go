@@ -25,6 +25,7 @@ type measureKey struct {
 	size     float64
 	spacing  float64
 	width    float64
+	line     float64 // Request.LineHeight when SetLineHeight, else -1
 }
 
 type measureEntry struct {
@@ -38,6 +39,14 @@ type measureCache struct {
 	entries map[measureKey]*measureEntry
 	frame   uint64
 	free    []*measureEntry // evicted entries, reused by put
+}
+
+// lineKey keys a request's line height; -1 is the font's own.
+func lineKey(r Request) float64 {
+	if !r.SetLineHeight {
+		return -1
+	}
+	return r.LineHeight
 }
 
 func requestKey(s string, r Request, width float64) measureKey {
@@ -54,7 +63,7 @@ func requestKey(s string, r Request, width float64) measureKey {
 		binary.LittleEndian.PutUint32(b[4:], math.Float32bits(v.Value))
 		h.Write(b[:])
 	}
-	return measureKey{text: s, families: h.Sum64(), weight: r.Weight, stretch: r.Stretch, italic: r.Italic, dir: uint8(r.Direction), size: r.Size, spacing: r.LetterSpacing, width: width}
+	return measureKey{text: s, families: h.Sum64(), weight: r.Weight, stretch: r.Stretch, italic: r.Italic, dir: uint8(r.Direction), size: r.Size, spacing: r.LetterSpacing, width: width, line: lineKey(r)}
 }
 
 func (c *measureCache) get(s string, r Request, width float64) (Layout, bool) {

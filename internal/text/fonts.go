@@ -641,6 +641,11 @@ type Request struct {
 	// LetterSpacing is the signed logical-pixel spacing between shaped clusters.
 	LetterSpacing float64
 	Variations    []font.Variation
+	// With SetLineHeight, lines are spaced by LineHeight logical pixels
+	// (zero included) instead of the font's line height, each line's glyphs
+	// centered in it.
+	LineHeight    float64
+	SetLineHeight bool
 }
 
 // match takes a family already normalized with font.NormalizeFamily.

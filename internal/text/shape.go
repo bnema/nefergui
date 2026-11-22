@@ -316,9 +316,35 @@ func (e *Engine) Measure(s string, r Request, width float64) (Layout, error) {
 	}
 	l, err := e.measure(s, r, width)
 	if err == nil {
+		if r.SetLineHeight {
+			l.setLineHeight(r.LineHeight)
+		}
 		e.cache.put(s, r, width, l)
 	}
 	return l, err
+}
+
+// setLineHeight spaces the lines of a fresh layout by h, keeping the glyphs'
+// shaped positions: each line moves down and its baseline sits centered in
+// the new height. h equal to the font's keeps the layout.
+func (l *Layout) setLineHeight(h float64) {
+	if h == l.LineHeight || len(l.Lines) == 0 {
+		return
+	}
+	for i := range l.Lines {
+		line := &l.Lines[i]
+		dy := float64(i)*(h-l.LineHeight) + (h-l.LineHeight)/2
+		line.Baseline += dy
+		line.Height = h
+		for j := range line.Runs {
+			run := &line.Runs[j]
+			run.Y += dy
+			for k := range run.Glyphs {
+				run.Glyphs[k].Y += dy
+			}
+		}
+	}
+	l.Height = float64(len(l.Lines)) * h
 }
 
 // EndFrame evicts measurements not used during the last two frames. Call it

@@ -660,37 +660,19 @@ func (c context) intrinsicDepth(n *Node, w float64, depth int) (Size, []text.Lin
 			// and IME composition without painting a visible glyph.
 			content = " "
 		}
-		l, err := c.options.TextEngine.Measure(content, req, w)
-		if err != nil {
-			return Size{}, nil, err
-		}
-		lineHeight := l.LineHeight
 		switch st.LineHeightKind {
 		case css.KeywordNumber:
-			lineHeight = safe(req.Size * st.LineHeightNumber)
+			req.LineHeight, req.SetLineHeight = safe(req.Size*st.LineHeightNumber), true
 		case css.KeywordNormal:
 		default:
 			if st.LineHeight.Unit != "auto" && st.LineHeight.Unit != "" {
-				lineHeight = positive(st.LineHeight, req.Size)
+				req.LineHeight, req.SetLineHeight = positive(st.LineHeight, req.Size), true
 			}
 		}
-		// Keep the glyphs' shaped positions; adjust baseline and line origins, not outlines.
-		if lineHeight != l.LineHeight && len(l.Lines) > 0 {
-			l = l.Clone() // Measure results are shared with the engine cache
-			for i := range l.Lines {
-				line := &l.Lines[i]
-				dy := float64(i)*(lineHeight-l.LineHeight) + (lineHeight-l.LineHeight)/2
-				line.Baseline += dy
-				line.Height = lineHeight
-				for j := range line.Runs {
-					run := &line.Runs[j]
-					run.Y += dy
-					for k := range run.Glyphs {
-						run.Glyphs[k].Y += dy
-					}
-				}
-			}
-			l.Height = float64(len(l.Lines)) * lineHeight
+		// The engine applies the line height once and caches the result.
+		l, err := c.options.TextEngine.Measure(content, req, w)
+		if err != nil {
+			return Size{}, nil, err
 		}
 		return Size{safe(l.Width), safe(l.Height)}, l.Lines, nil
 	}

@@ -269,3 +269,34 @@ func TestTextSpansGrowingFrame(t *testing.T) {
 		t.Errorf("glyph color scratch holds %d, frame needed %d", got, want)
 	}
 }
+
+// TestLineHeightSteadyAllocs checks that text with a CSS line-height other
+// than the font's lays out without allocating once its measure is cached.
+func TestLineHeightSteadyAllocs(t *testing.T) {
+	catalog, err := text.Load(text.DirectorySource("../../testdata/fonts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := text.NewEngine(catalog)
+	s := css.Compile(css.UA(), css.Parse("text { font-size: 13px; line-height: 20px; }")).Compute(&css.Element{Type: "text"}, nil).Style
+	col := css.Compile(css.UA(), css.Parse("")).Compute(&css.Element{Type: "column"}, nil).Style
+	var rows []*Node
+	for range 40 {
+		n := node("", Text, *s)
+		n.Content = "func main() { return nil }"
+		rows = append(rows, n)
+	}
+	root := node("root", Box, *col, rows...)
+	var arena Arena
+	opts := Options{Width: 800, Height: 1200, TextEngine: engine, Arena: &arena}
+	out, err := Layout(root, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := out.Tree.Children[1].Border.H; h != 20 {
+		t.Fatalf("row height %v, want the 20px line-height", h)
+	}
+	if allocs := testing.AllocsPerRun(10, func() { _, _ = Layout(root, opts) }); allocs != 0 {
+		t.Fatalf("steady layout with line-height: %v allocs, want 0", allocs)
+	}
+}
