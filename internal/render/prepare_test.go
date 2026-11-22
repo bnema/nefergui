@@ -3,6 +3,7 @@ package render
 import (
 	"image"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -247,5 +248,52 @@ func TestFirstPrepareFailureKeepsUndrainedAtlasChanges(t *testing.T) {
 	p.Submitted(f.Uploads)
 	if g, err := p.Prepare([]layout.Command{cmd}, 1, 200, 100); err != nil || len(g.Uploads) != 0 {
 		t.Fatalf("uploads after ack: %v %d", err, len(g.Uploads))
+	}
+}
+
+// TestClippedGlyphsSkipAtlas checks that text far outside the clip is not
+// rasterized, while text at the clip edge still draws its visible glyphs
+// the same as unclipped text would.
+func TestClippedGlyphsSkipAtlas(t *testing.T) {
+	cmd := glyphCommand(t, "office")
+	clipped := func(dy float64) []layout.Command {
+		c := cmd
+		c.Runs = slices.Clone(cmd.Runs)
+		for i := range c.Runs {
+			c.Runs[i].Glyphs = slices.Clone(cmd.Runs[i].Glyphs)
+			for j := range c.Runs[i].Glyphs {
+				c.Runs[i].Glyphs[j].Y += dy
+			}
+		}
+		return []layout.Command{{Op: "clip-push", Rect: layout.Rect{W: 200, H: 40}}, c, {Op: "clip-pop"}}
+	}
+	p, err := NewPreparer(1024, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := p.Prepare(clipped(500), 1, 400, 600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Quads) != 0 || p.Atlas.PagesUsed() != 0 {
+		t.Fatalf("text 500px below the clip: %d quads, %d atlas pages; want none rasterized", len(f.Quads), p.Atlas.PagesUsed())
+	}
+	// Baseline 20px below the 40px clip: the glyph tops still show.
+	edge, err := p.Prepare(clipped(20), 1, 400, 600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := NewPreparer(1024, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := clipped(20)
+	c[0].Rect.H = 600 // no clip
+	full, err := q.Prepare(c, 1, 400, 600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(edge.Quads) == 0 || len(edge.Quads) != len(full.Quads) {
+		t.Fatalf("text at the clip edge: %d quads, want the %d of unclipped text", len(edge.Quads), len(full.Quads))
 	}
 }

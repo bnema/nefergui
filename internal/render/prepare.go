@@ -79,6 +79,11 @@ func scaled(e layout.Edges, scale float64) layout.Edges {
 // Visible frames larger than this grow normally as their quads are emitted.
 const maxQuadPrealloc = 512
 
+// glyphReach bounds, in ems, how far a glyph's ink extends from its pen
+// position (stacked marks, swashes, italic overhang); glyphs farther than
+// this outside the clip are skipped before rasterizing.
+const glyphReach = 4
+
 // quadCapacity estimates one quad per glyph and drawable command, capped so
 // offscreen content cannot force a large allocation before culling.
 func quadCapacity(commands []layout.Command) int {
@@ -147,8 +152,16 @@ func (p *Preparer) PrepareInto(quads []Quad, commands []layout.Command, scale fl
 				if run.Face == nil || run.FaceID != run.Face.ID || run.Size <= 0 {
 					return Frame{}, fmt.Errorf("render: missing or mismatched face for %q", cmd.ID)
 				}
+				// A glyph's ink stays within reach of its pen position:
+				// test that cheaply before the atlas lookup, so clipped
+				// text, like the hidden rows of a long scrolled menu,
+				// costs a few compares per glyph.
+				reach := glyphReach * run.Size * scale
 				for _, glyph := range run.Glyphs {
 					x, y := glyph.X*scale, glyph.Y*scale
+					if y+reach <= clip.Y || y-reach >= clip.Y+clip.H || x+reach+glyph.Advance*scale <= clip.X || x-reach >= clip.X+clip.W {
+						continue
+					}
 					key, err := text.GlyphKey(run.Face, font.GID(glyph.ID), run.Size*scale, x, run.Face.Variations)
 					if err != nil {
 						return Frame{}, err
@@ -168,7 +181,7 @@ func (p *Preparer) PrepareInto(quads []Quad, commands []layout.Command, scale fl
 						continue
 					}
 					r := layout.Rect{X: float64(int(math.Floor(x)) + place.Origin.X), Y: float64(int(math.Floor(y)) + place.Origin.Y), W: float64(place.Rect.Dx()), H: float64(place.Rect.Dy())}
-					if intersect(clip, r).W > 0 && intersect(clip, r).H > 0 {
+					if v := intersect(clip, r); v.W > 0 && v.H > 0 {
 						frame.Quads = append(frame.Quads, Quad{Op: "glyph", Rect: r, Clip: clip, Color: opacity(cmd.Color, cmd.Opacity), Glyph: place})
 					}
 				}
@@ -209,7 +222,7 @@ func (p *Preparer) PrepareInto(quads []Quad, commands []layout.Command, scale fl
 				r = layout.Rect{X: r.X + shadow[0] - pad, Y: r.Y + shadow[1] - pad, W: r.W + 2*pad, H: r.H + 2*pad}
 			}
 		}
-		if intersect(clip, r).W == 0 || intersect(clip, r).H == 0 {
+		if v := intersect(clip, r); v.W == 0 || v.H == 0 {
 			continue
 		}
 		color := cmd.Color
