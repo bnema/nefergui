@@ -162,7 +162,7 @@ func (n Node) ContextMenu(options ...MenuOption) (Menu, bool) {
 		case DisabledOption:
 			disabled = o.disabled
 		case CommonOption:
-			if o.kind == optKey {
+			if o.kind == optKey || o.kind == optRequestFocus {
 				ignored = true
 			} else {
 				styles = append(styles, o)
@@ -172,7 +172,7 @@ func (n Node) ContextMenu(options ...MenuOption) (Menu, bool) {
 		}
 	}
 	if ignored && debugDiagnostics {
-		f.diagnostics = append(f.diagnostics, "ContextMenu ignores Key and Tooltip")
+		f.diagnostics = append(f.diagnostics, "ContextMenu ignores Key, RequestFocus and Tooltip")
 	}
 	_, existed := f.owner.widgets[idKey(e.identity)]
 	st := f.widget(e)

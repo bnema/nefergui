@@ -283,6 +283,19 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	if len(events) > 0 {
 		r.redraw = true
 	}
+	if r.state.focus != nil && (resultByID(r.output.Tree, idKey(r.state.focus)) == nil || !focusable(r.lookup(idKey(r.state.focus)))) {
+		r.setFocus(nil, false)
+		r.redraw = true
+	}
+	if r.trapFocus() {
+		r.redraw = true
+	}
+	// A focus request applies after the trap and only inside it.
+	if f.hasFocusReq {
+		if e := r.focusRequest(r.output.Tree); e != nil && r.setFocus(e, true) {
+			r.redraw = true
+		}
+	}
 	// Release every losing editor before enabling the winner: the IME port
 	// represents one seat, not one port per editor. Never depend on map order.
 	for id, editor := range r.edits {
@@ -307,13 +320,6 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	}
 	if r.state.space != nil && (resultByID(r.output.Tree, idKey(r.state.space)) == nil || !focusable(r.lookup(idKey(r.state.space)))) {
 		r.state.space = nil
-		r.redraw = true
-	}
-	if r.state.focus != nil && (resultByID(r.output.Tree, idKey(r.state.focus)) == nil || !focusable(r.lookup(idKey(r.state.focus)))) {
-		r.setFocus(nil, false)
-		r.redraw = true
-	}
-	if r.trapFocus() {
 		r.redraw = true
 	}
 	// A moving scroller would restyle its hover every frame; the frame it
@@ -383,4 +389,24 @@ func (r *runtime) Wait(ctx context.Context) error {
 	case <-r.wake:
 		return nil
 	}
+}
+
+// focusRequest is the first laid-out, focusable element of the layout tree,
+// in document order, built with RequestFocus(true), skipping elements outside
+// an open modal dialog trap.
+func (r *runtime) focusRequest(n *layout.Result) *element {
+	if n == nil {
+		return nil
+	}
+	if e := r.lookup(n.ID); e != nil && e.requestFocus && focusable(e) {
+		if trapped, inside := r.inTrap(e); !trapped || inside {
+			return e
+		}
+	}
+	for _, ch := range n.Children {
+		if e := r.focusRequest(ch); e != nil {
+			return e
+		}
+	}
+	return nil
 }

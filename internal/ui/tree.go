@@ -56,6 +56,7 @@ type Frame struct {
 	virtuals      []virtualRef    // virtual lists built this frame, checked after layout
 	splits        []splitRef      // split panes built this frame, checked after layout
 	scrollReqs    []scrollRequest // Rows scroll calls, applied at commit
+	hasFocusReq   bool            // an element was built with RequestFocus(true)
 	keys          []KeyPress      // unconsumed key presses, see Keys
 	dialogs       int             // Dialog calls so far; unkeyed dialog index
 	hasTooltip    bool            // an element of this frame has a Tooltip
@@ -86,6 +87,7 @@ type element struct {
 	usedKeys      map[string]bool // debug builds only
 	events        []inputEvent
 	disabled      bool
+	requestFocus  bool // RequestFocus option, read once after commit
 	focusable     bool // Focusable option, pressable only; sortable columnheader
 	layer         bool // a Frame.Layer; never set by Element("layer")
 	layerKind     layerKind
@@ -233,6 +235,9 @@ func childBuild[O any](n Node, typ, role, key string, hasKey bool, class string,
 		e.classes = append(e.classes, class)
 	}
 	applyOptions(e, options)
+	if e.requestFocus {
+		n.frame.hasFocusReq = true
+	}
 	if indexed && e.hasKey {
 		if debugDiagnostics {
 			n.frame.diagnostics = append(n.frame.diagnostics, fmt.Sprintf("Key %q ignored on indexed child %d", e.key, index))

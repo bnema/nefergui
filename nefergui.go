@@ -192,6 +192,12 @@ func Class(class string) commonOption { return ui.Class(class) }
 // option is applied, which may allocate; prefer Class in hot views.
 func Inline(src string) commonOption { return ui.Inline(src) }
 
+// RequestFocus(true) moves the focus to the element, as keyboard focus does,
+// once the frame commits: the first laid-out, focusable requester in document
+// order, inside the open dialog if any, wins. It does not hold the focus:
+// pass true only on the frames that ask for it.
+func RequestFocus(v bool) commonOption { return ui.RequestFocus(v) }
+
 // Disabled blocks focus and interaction on an interactive control.
 func Disabled(v bool) disabledOption { return ui.Disabled(v) }
 

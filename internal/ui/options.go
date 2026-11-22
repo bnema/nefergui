@@ -10,13 +10,15 @@ type EditOption interface{ edit(*element) }
 // ValueOption accepts CSS options and Disabled for pointer-backed controls.
 type ValueOption interface{ valueOption(*element) }
 
-// CommonOption is the concrete type of Key, ID, Class and Inline; it belongs
-// to every option family. It is exported only so the root facade can return it.
+// CommonOption is the concrete type of Key, ID, Class, Inline and
+// RequestFocus; it belongs to every option family. It is exported only so the
+// root facade can return it.
 // Options are plain data applied through applyOption's type switch rather
 // than dynamic calls, so passing them to a control does not heap-allocate;
 // Inline still parses its CSS on every call.
 type CommonOption struct {
 	kind commonKind
+	b    bool
 	s    string
 }
 
@@ -27,6 +29,7 @@ const (
 	optID
 	optClass
 	optInline
+	optRequestFocus
 )
 
 func (o CommonOption) apply(e *element) {
@@ -39,16 +42,22 @@ func (o CommonOption) apply(e *element) {
 		e.classes = append(e.classes, o.s)
 	case optInline:
 		e.inline, _ = css.ParseInline(o.s)
+	case optRequestFocus:
+		e.requestFocus = o.b
 	}
 }
-func (CommonOption) container(*element)                 {}
-func (CommonOption) button(*element)                    {}
-func (CommonOption) edit(*element)                      {}
-func (CommonOption) valueOption(*element)               {}
-func Key(key string) CommonOption                       { return CommonOption{optKey, key} }
-func ID(id string) CommonOption                         { return CommonOption{optID, id} }
-func Class(class string) CommonOption                   { return CommonOption{optClass, class} }
-func Inline(src string) CommonOption                    { return CommonOption{optInline, src} }
+func (CommonOption) container(*element)   {}
+func (CommonOption) button(*element)      {}
+func (CommonOption) edit(*element)        {}
+func (CommonOption) valueOption(*element) {}
+func Key(key string) CommonOption         { return CommonOption{kind: optKey, s: key} }
+func ID(id string) CommonOption           { return CommonOption{kind: optID, s: id} }
+func Class(class string) CommonOption     { return CommonOption{kind: optClass, s: class} }
+func Inline(src string) CommonOption      { return CommonOption{kind: optInline, s: src} }
+
+// RequestFocus(true) asks for the focus once: after the frame commits, the
+// element takes it, with :focus-visible, if it is laid out and focusable.
+func RequestFocus(v bool) CommonOption                  { return CommonOption{kind: optRequestFocus, b: v} }
 func (CommonOption) press(*element)                     {}
 func applyContainer(e *element, opts []ContainerOption) { applyOptions(e, opts) }
 

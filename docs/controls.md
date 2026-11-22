@@ -155,6 +155,10 @@ if d, ok := f.Dialog(&m.about); ok {
 }
 ```
 
+## Focus
+
+`RequestFocus(v)` is accepted wherever `Key` is. Once the frame commits, the first laid-out, focusable requester in document order, inside the open dialog if any, takes the focus with `:focus-visible`, as with keyboard focus. It is a one-shot request, not a binding: pass true only on the frames that ask for it, for example `RequestFocus(m.refocus)` and then clear the flag. Requests on hidden, disabled or non-focusable elements (such as `VirtualList` rows), or behind an open modal dialog, do nothing.
+
 ## Tooltip
 
 `Tooltip(text)` belongs to every option family. The text shows below the element after the pointer rests on it, or on a descendant, for 500 ms. A press hides it until the pointer leaves. The tooltip never takes input. Like submenus, the delay needs a loop that honours `Renderer.Deadline`.
