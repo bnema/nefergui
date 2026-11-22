@@ -222,7 +222,7 @@ func (c context) glyphColors(spans []TextSpan, r *Result, palette []css.Color, g
 				slots++ // painted with the style color only
 				continue
 			}
-			var seen uint64
+			var seen [4]uint64 // one bit per palette index (maxPalette < 256)
 			for _, g := range run.Glyphs {
 				ci := uint8(0)
 				if sp, ok := findSpan(spans, g.Cluster, &cursor); ok {
@@ -230,11 +230,10 @@ func (c context) glyphColors(spans []TextSpan, r *Result, palette []css.Color, g
 				}
 				out[k] = ci
 				k++
-				seen |= 1 << (ci & 63)
+				seen[ci>>6] |= 1 << (ci & 63)
 			}
-			slots += bits.OnesCount64(seen)
-			if len(palette) > 64 {
-				slots += len(palette) // indexes above 63 share bits: count them all
+			for _, w := range seen {
+				slots += bits.OnesCount64(w)
 			}
 		}
 	}
@@ -248,6 +247,15 @@ func findSpan(spans []TextSpan, cluster int, cursor *int) (int, bool) {
 	if h := *cursor; h < len(spans) {
 		if spans[h].Start <= cluster && cluster < spans[h].End {
 			return h, true
+		}
+		if h > 0 && cluster < spans[h].Start { // going back, as in RTL runs
+			if cluster >= spans[h-1].End {
+				return 0, false // between the previous span and this one
+			}
+			if cluster >= spans[h-1].Start {
+				*cursor = h - 1
+				return h - 1, true
+			}
 		}
 		if cluster >= spans[h].End {
 			next := h + 1
@@ -546,8 +554,8 @@ func (c context) display(root *Node, tree *Result) []Command {
 	// size by the larger of the estimate and the last frame's demand.
 	a.runs.reset(max(n.runs, a.runs.need))
 	a.glyphs.reset(n.glyphs)
-	a.spanColor.reset(a.spanColor.need)
-	a.glyphColor.reset(a.glyphColor.need)
+	a.spanColor.reset(n.spans)
+	a.glyphColor.reset(n.spanGlyphs)
 	if n.commands == 0 {
 		return nil
 	}
@@ -1639,6 +1647,9 @@ func countCommands(n *Node, r *Result) (c counts) {
 		}
 		total += colors
 		c.runs, c.glyphs = textCounts(r)
+		if colors > 1 { // paint's glyphColors scratch
+			c.spans, c.spanGlyphs = len(n.Spans), c.glyphs
+		}
 		// An estimate: paint counts the exact number, and the arena keeps
 		// the last frame's demand.
 		c.runs = min(c.runs*colors, c.runs+2*len(n.Spans))
@@ -1653,6 +1664,8 @@ func countCommands(n *Node, r *Result) (c counts) {
 			total += cc.commands
 			c.shadows += cc.shadows
 			c.runs += cc.runs
+			c.spans += cc.spans
+			c.spanGlyphs += cc.spanGlyphs
 			c.glyphs += cc.glyphs
 			j++
 		}
@@ -1661,7 +1674,7 @@ func countCommands(n *Node, r *Result) (c counts) {
 	return c
 }
 
-type counts struct{ commands, shadows, runs, glyphs int }
+type counts struct{ commands, shadows, runs, glyphs, spans, spanGlyphs int }
 
 func textCounts(r *Result) (runs, glyphs int) {
 	for i := range r.Lines {

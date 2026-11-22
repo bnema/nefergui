@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"strings"
 	"testing"
 
 	"bnema.dev/nefergui/internal/css"
@@ -111,7 +112,7 @@ func TestTextSpansSteadyAllocs(t *testing.T) {
 }
 
 // paintColors lays n out and maps each glyph's rune index to its color. It
-// fails when a glyph is painted twice, and checks that the runs arena held
+// fails when one rune's glyphs get two colors, and checks that the runs arena held
 // exactly the runs paint emitted.
 func paintColors(t *testing.T, n *Node, width float64) map[int]css.Color {
 	t.Helper()
@@ -132,8 +133,8 @@ func paintColors(t *testing.T, n *Node, width float64) map[int]css.Color {
 		runs += len(cmd.Runs)
 		for _, run := range cmd.Runs {
 			for _, g := range run.Glyphs {
-				if _, dup := got[g.Cluster]; dup {
-					t.Errorf("rune %d painted twice", g.Cluster)
+				if c, dup := got[g.Cluster]; dup && c != cmd.Color {
+					t.Errorf("rune %d painted in two colors", g.Cluster)
 				}
 				got[g.Cluster] = cmd.Color
 			}
@@ -224,5 +225,47 @@ func BenchmarkTextSpans(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// TestTextSpansPaletteAbove64 checks the exact run reservation when one
+// text holds more colors than one 64-bit word tracks.
+func TestTextSpansPaletteAbove64(t *testing.T) {
+	s := css.Compile(css.UA(), css.Parse("text { color: #000000; font-size: 16px; }")).Compute(&css.Element{Type: "text"}, nil).Style
+	n := node("t", Text, *s)
+	n.Content = strings.Repeat("ab", 50)
+	for i := range 100 {
+		n.Spans = append(n.Spans, TextSpan{i, i + 1, css.Color{R: float64(i+1) / 100, A: 1}})
+	}
+	got := paintColors(t, n, 2000) // also checks runs reserved == painted
+	if got[99] != n.Spans[99].Color {
+		t.Errorf("rune 99 painted %v, want %v", got[99], n.Spans[99].Color)
+	}
+}
+
+// TestTextSpansGrowingFrame checks that a frame with more highlighted glyphs
+// than the last one allocates no span scratch beyond the display list.
+func TestTextSpansGrowingFrame(t *testing.T) {
+	catalog, err := text.Load(text.DirectorySource("../../testdata/fonts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := text.NewEngine(catalog)
+	s := css.Compile(css.UA(), css.Parse("text { font-size: 16px; }")).Compute(&css.Element{Type: "text"}, nil).Style
+	red := css.Color{R: 1, A: 1}
+	n := node("t", Text, *s)
+	n.Spans = []TextSpan{{0, 2, red}}
+	var arena Arena
+	opts := Options{Width: 2000, Height: 100, TextEngine: engine, Arena: &arena}
+	n.Content = "ab cd"
+	if _, err := Layout(n, opts); err != nil {
+		t.Fatal(err)
+	}
+	n.Content = "ab cd ef gh ij kl mn"
+	if _, err := Layout(n, opts); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := cap(arena.glyphColor.block), arena.glyphColor.need; got < want {
+		t.Errorf("glyph color scratch holds %d, frame needed %d", got, want)
 	}
 }

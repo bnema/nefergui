@@ -24,7 +24,8 @@ type Span struct {
 // the text element as its parent, so rules like "text.code span.keyword" or
 // "app.dark span.string" apply. Only color is used: spans never change the
 // font or the layout; a ligature or cluster takes the color of its first
-// character. The spans slice is borrowed until Render or Measure returns
+// character, and a text holds at most 254 distinct span colors (further ones
+// keep the text's color). The spans slice is borrowed until Render or Measure returns
 // (later frames keep it referenced but never read it); do not change it
 // before. Build spans once, outside the view, so passing them allocates
 // nothing.
