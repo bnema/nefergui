@@ -35,7 +35,7 @@ Notation: `L` = nonnegative length (`px|%|em|rem|0`), `S` = signed length, `C` =
 | padding-{top,right,bottom,left} | L | 0 | no | all |
 | padding | 1–4 L | 0 | no | all |
 | width / height | L or A | auto | no | all |
-| min-width / min-height | L or A | auto (min-height of a column flex item: its content height, unless it clips overflow) | no | all |
+| min-width / min-height | L or A | auto (min-height of a column flex item: its content height, or its definite height when smaller; none for items with `overflow-y` other than visible, scroll containers and editors. Give a column item that wraps a scroller `min-height: 0` so the scroller, not the window, takes the overflow) | no | all |
 | max-width / max-height | L or A | auto | no | all |
 | box-sizing | content-box or border-box | content-box | no | all |
 | display | flex or block or none | block | no | all |

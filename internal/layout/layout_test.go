@@ -781,4 +781,57 @@ func TestColumnItemsKeepContentHeight(t *testing.T) {
 			t.Errorf("item %d height %v, want it shrunk below %v", i, got, want)
 		}
 	}
+	for i := 1; i < len(r.Children); i++ {
+		if prev, c := r.Children[i-1].Border, r.Children[i].Border; c.Y < prev.Y+prev.H-1e-9 {
+			t.Fatalf("item %d at y %v overlaps item %d ending at %v", i, c.Y, i-1, prev.Y+prev.H)
+		}
+	}
+}
+
+// TestColumnItemMinimumClamps covers the bounds of a column item's
+// automatic minimum: a definite height below the content (content-box and
+// border-box), a max-height below the content, and scroll containers.
+func TestColumnItemMinimumClamps(t *testing.T) {
+	catalog, err := text.Load(text.DirectorySource("../../testdata/fonts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := text.NewEngine(catalog)
+	for _, tc := range []struct {
+		name, item string
+		kind       Kind
+		want       float64 // item border height in a 40px column of 4 such items; 0: shrinks
+	}{
+		{"height below content", "height: 20px; padding: 2px", Box, 24},
+		{"border-box height below content", "height: 20px; padding: 2px; box-sizing: border-box", Box, 20},
+		{"max-height below content", "max-height: 30px", Box, 30},
+		{"scroll container", "", Scroll, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sheet := css.Compile(css.UA(), css.Parse("box.col { display: flex; flex-direction: column; height: 40px; overflow-y: auto } box.item, scroll.item { display: flex; flex-direction: column; "+tc.item+" } box.big { height: 100px }"))
+			col := sheet.Compute(&css.Element{Type: "box", Classes: []string{"col"}}, nil)
+			typ := "box"
+			if tc.kind == Scroll {
+				typ = "scroll"
+			}
+			item := sheet.Compute(&css.Element{Type: typ, Classes: []string{"item"}}, col)
+			big := sheet.Compute(&css.Element{Type: "box", Classes: []string{"big"}}, item)
+			var items []*Node
+			for range 4 {
+				items = append(items, node("", tc.kind, *item.Style, node("", Box, *big.Style)))
+			}
+			out, err := Layout(node("col", Box, *col.Style, items...), Options{Width: 200, Height: 400, TextEngine: engine})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := out.Tree.Children[0].Border.H
+			if tc.want == 0 {
+				if got > 10 {
+					t.Errorf("height %v, want the item shrunk to share 40px", got)
+				}
+			} else if got != tc.want {
+				t.Errorf("height %v, want %v", got, tc.want)
+			}
+		})
+	}
 }
