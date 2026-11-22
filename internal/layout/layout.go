@@ -707,9 +707,9 @@ func isLength(l css.Length) bool {
 // fixed width, else its authored width, else the available width less its
 // margins, bounded by min/max-width; then less its padding and border (inW).
 // Percentages resolve against available. The text engine reads a width of 0
-// as unbounded, so a positive available width never yields 0: when the
-// insets use it all, the content gets minContentWidth and wraps as tightly
-// as it can.
+// as unbounded, so a positive available width or a definite own width never
+// yields 0: when the insets use it all, the content gets minContentWidth and
+// wraps as tightly as it can.
 func contentWidth(n *Node, st css.Style, available, margins, inW float64) float64 {
 	var v float64
 	if n.HasFixedW {
@@ -728,15 +728,18 @@ func contentWidth(n *Node, st css.Style, available, margins, inW float64) float6
 			v -= inW
 		}
 	}
-	if v > 0 || available <= 0 {
+	// An unknown available width stays unbounded unless the item's own width
+	// is definite.
+	if v > 0 || available <= 0 && !n.HasFixedW && !isLength(st.Width) {
 		return safe(v)
 	}
 	return minContentWidth
 }
 
-// minContentWidth is a positive width below any glyph, so text measured at
-// it breaks at every opportunity (CSS min-content).
-const minContentWidth = 1e-3
+// minContentWidth is one step of the text engine's 26.6 fixed point: a
+// positive width below any glyph, so text measured at it breaks at every
+// opportunity (CSS min-content).
+const minContentWidth = 1.0 / 64
 
 // flexBase returns an item's flex base size as a border box: flex-basis,
 // else the main dimension dim, else the content size. Percentages resolve
