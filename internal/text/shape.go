@@ -309,7 +309,7 @@ func (e *Engine) shape(text []rune, r Request, direction di.Direction, levels []
 //
 // Results are cached per (text, request, width) until EndFrame evicts them.
 // The returned Lines, Runs and Glyphs are shared with the cache: treat them as
-// immutable and copy before changing positions (see Layout.Clone).
+// immutable. Request.LineHeight moves lines inside the cached result.
 func (e *Engine) Measure(s string, r Request, width float64) (Layout, error) {
 	if l, ok := e.cache.get(s, r, width); ok {
 		return l, nil
@@ -365,6 +365,9 @@ func (e *Engine) measure(s string, r Request, width float64) (Layout, error) {
 	}
 	if math.IsNaN(r.LetterSpacing) || math.IsInf(r.LetterSpacing, 0) || math.Abs(r.LetterSpacing) > 4096 {
 		return result, errors.New("invalid letter spacing")
+	}
+	if r.SetLineHeight && (math.IsNaN(r.LineHeight) || math.IsInf(r.LineHeight, 0) || r.LineHeight < 0) {
+		return result, errors.New("invalid line height")
 	}
 	e.scratch.runes = appendRunes(e.scratch.runes[:0], s)
 	text := e.scratch.runes

@@ -270,9 +270,9 @@ func TestTextSpansGrowingFrame(t *testing.T) {
 	}
 }
 
-// TestLineHeightSteadyAllocs checks that text with a CSS line-height other
+// TestAllocLineHeight checks that text with a CSS line-height other
 // than the font's lays out without allocating once its measure is cached.
-func TestLineHeightSteadyAllocs(t *testing.T) {
+func TestAllocLineHeight(t *testing.T) {
 	catalog, err := text.Load(text.DirectorySource("../../testdata/fonts"))
 	if err != nil {
 		t.Fatal(err)

@@ -2,6 +2,7 @@ package text
 
 import (
 	"fmt"
+	"math"
 	"testing"
 
 	"github.com/go-text/typesetting/font"
@@ -75,7 +76,7 @@ func TestMeasureCacheHitsKeysAndEviction(t *testing.T) {
 	}
 }
 
-func TestMeasureCacheBoundAndCloneIsolation(t *testing.T) {
+func TestMeasureCacheBound(t *testing.T) {
 	e := NewEngine(fixture(t))
 	r := Request{Families: []string{"Noto Sans"}, Size: 16}
 	for i := 0; i < maxMeasureEntries+10; i++ {
@@ -90,13 +91,40 @@ func TestMeasureCacheBoundAndCloneIsolation(t *testing.T) {
 	if err != nil || len(cached.Lines) == 0 || len(cached.Lines[0].Runs) == 0 || len(cached.Lines[0].Runs[0].Glyphs) == 0 {
 		t.Fatalf("measure: %+v %v", cached, err)
 	}
-	y := cached.Lines[0].Runs[0].Glyphs[0].Y
-	c := cached.Clone()
-	c.Lines[0].Baseline += 10
-	c.Lines[0].Runs[0].Y += 10
-	c.Lines[0].Runs[0].Glyphs[0].Y += 10
-	again, _ := e.Measure("0", r, 0)
-	if again.Lines[0].Runs[0].Glyphs[0].Y != y || again.Lines[0].Baseline != cached.Lines[0].Baseline {
-		t.Fatal("Clone shares memory with the cache")
+}
+
+// TestMeasureLineHeight checks that a set line height spaces lines, is part
+// of the cache key, and that invalid values are rejected.
+func TestMeasureLineHeight(t *testing.T) {
+	e := NewEngine(fixture(t))
+	r := Request{Families: []string{"Noto Sans"}, Size: 16}
+	natural, err := e.Measure("a\nb", r, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := r
+	set.LineHeight, set.SetLineHeight = 30, true
+	spaced, err := e.Measure("a\nb", set, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spaced.Height != 60 || spaced.Lines[1].Height != 30 {
+		t.Fatalf("spaced height %v, line %v; want 60 and 30", spaced.Height, spaced.Lines[1].Height)
+	}
+	again, _ := e.Measure("a\nb", r, 0)
+	if again.Height != natural.Height {
+		t.Fatalf("natural measure changed to %v after a spaced one", again.Height)
+	}
+	zero := r
+	zero.SetLineHeight = true
+	if z, err := e.Measure("a\nb", zero, 0); err != nil || z.Height != 0 {
+		t.Fatalf("line-height 0: height %v, err %v; want 0", z.Height, err)
+	}
+	for _, h := range []float64{math.NaN(), math.Inf(1), -1} {
+		bad := r
+		bad.LineHeight, bad.SetLineHeight = h, true
+		if _, err := e.Measure("a", bad, 0); err == nil {
+			t.Errorf("line height %v accepted", h)
+		}
 	}
 }

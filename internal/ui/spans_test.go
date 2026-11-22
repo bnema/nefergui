@@ -155,9 +155,9 @@ func TestMovingLongListRetention(t *testing.T) {
 	}
 }
 
-// TestManyElementsSteadyAllocations checks that a frame of more than 2048
+// TestAllocManyElements checks that a frame of more than 2048
 // elements, like the file list of a large diff, reuses its arena.
-func TestManyElementsSteadyAllocations(t *testing.T) {
+func TestAllocManyElements(t *testing.T) {
 	r := spanRuntime(t)
 	view := func(f *Frame) {
 		col := f.Root().Column()

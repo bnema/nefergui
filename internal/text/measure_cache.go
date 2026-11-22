@@ -106,20 +106,3 @@ func (c *measureCache) endFrame() {
 	}
 	c.frame++
 }
-
-// Clone deep-copies lines, runs and glyphs so positions can be adjusted
-// without changing a cached measurement.
-func (l Layout) Clone() Layout {
-	lines := make([]Line, len(l.Lines))
-	for i, line := range l.Lines {
-		runs := make([]Run, len(line.Runs))
-		for j, run := range line.Runs {
-			run.Glyphs = slices.Clone(run.Glyphs)
-			runs[j] = run
-		}
-		line.Runs = runs
-		lines[i] = line
-	}
-	l.Lines = lines
-	return l
-}
