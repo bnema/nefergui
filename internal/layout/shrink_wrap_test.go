@@ -17,11 +17,15 @@ func TestRowItemNarrowerThanContentGrows(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine := text.NewEngine(catalog)
-	for _, tc := range []struct{ name, path string }{
-		{"shrunk", "text.path { flex-shrink: 1; min-width: 0; }"},
-		{"flex basis zero", "text.path { flex: 1 1 0px; min-width: 0; }"},
-		{"fixed width", "text.path { width: 100px; flex-shrink: 0; }"},
-		{"percent width", "text.path { width: 50%; flex-shrink: 0; }"},
+	const long = "internal/adapters/in/tui/help_pane_test.go"
+	for _, tc := range []struct{ name, css, content string }{
+		{"shrunk", "text.path { flex-shrink: 1; min-width: 0; }", long},
+		{"flex basis zero", "text.path { flex: 1 1 0px; min-width: 0; }", long},
+		// Natural widths fit in the row, but equal flex shares make the
+		// path narrower than its content.
+		{"equal shares that fit", "text.path, text.stat { flex: 1 1 0px; min-width: 0; }", "aaaa bbbb cccc"},
+		{"fixed width", "text.path { width: 100px; flex-shrink: 0; }", long},
+		{"percent width", "text.path { width: 50%; flex-shrink: 0; }", long},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sheet := css.Compile(css.UA(), css.Parse(`
@@ -29,7 +33,7 @@ column { width: 140px; }
 row { align-items: center; }
 text { font-size: 16px; }
 text.stat { flex-shrink: 0; }
-`+tc.path))
+`+tc.css))
 			compute := func(typ string, parent *css.Computed, classes ...string) *css.Computed {
 				return sheet.Compute(&css.Element{Type: typ, Classes: classes}, parent)
 			}
@@ -39,7 +43,7 @@ text.stat { flex-shrink: 0; }
 			statStyle := compute("text", rowStyle, "stat")
 			row := func(id string) *Node {
 				path := node(id+"-path", Text, *pathStyle.Style)
-				path.Content = "internal/adapters/in/tui/help_pane_test.go"
+				path.Content = tc.content
 				stat := node(id+"-stat", Text, *statStyle.Style)
 				stat.Content = "+5"
 				return node(id, Box, *rowStyle.Style, path, stat)
@@ -61,6 +65,9 @@ text.stat { flex-shrink: 0; }
 			}
 			if b.Border.Y < a.Border.Y+a.Border.H {
 				t.Errorf("second row at y=%v overlaps the first (y=%v, h=%v)", b.Border.Y, a.Border.Y, a.Border.H)
+			}
+			if out.Tree.Border.H < a.Border.H+b.Border.H {
+				t.Errorf("column height %v < rows %v + %v", out.Tree.Border.H, a.Border.H, b.Border.H)
 			}
 		})
 	}
