@@ -93,22 +93,13 @@ func (r *runtime) trapFocus() bool {
 			}
 		}
 	}
-	layers := r.visibleLayers()
-	k := dialogTrap(layers)
-	if k < 0 || r.state.focus == nil {
-		// No focus is not outside the trap: a press on a blank dialog area
-		// clears focus, and Tab then starts inside the trap.
+	// No focus is not outside the trap: Tab then starts inside it.
+	if r.state.focus == nil {
 		return changed
 	}
-	for e := r.lookup(idKey(r.state.focus)); e != nil; e = e.parent {
-		if e.layer {
-			for _, l := range layers[k:] {
-				if l == e {
-					return changed
-				}
-			}
-			break
-		}
+	trapped, inside := r.inTrap(r.lookup(idKey(r.state.focus)))
+	if !trapped || inside {
+		return changed
 	}
 	// A trap without controls clears focus, so keys never reach the
 	// content behind the modal.
@@ -117,6 +108,27 @@ func (r *runtime) trapFocus() bool {
 		first = order[0]
 	}
 	return r.setFocus(first, r.state.visible) || changed
+}
+
+// inTrap reports whether a modal dialog is open (trapped) and whether e lies
+// in the topmost dialog layer or a layer above it (inside).
+func (r *runtime) inTrap(e *element) (trapped, inside bool) {
+	layers := r.visibleLayers()
+	k := dialogTrap(layers)
+	if k < 0 {
+		return false, false
+	}
+	for ; e != nil; e = e.parent {
+		if e.layer {
+			for _, l := range layers[k:] {
+				if l == e {
+					return true, true
+				}
+			}
+			break
+		}
+	}
+	return true, false
 }
 
 // dialogShown reports whether the panel of dialog layer l is laid out.

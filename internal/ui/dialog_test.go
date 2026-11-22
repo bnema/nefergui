@@ -172,12 +172,50 @@ func TestDialogBlankPressKeepsFocus(t *testing.T) {
 	panel := resultByID(r.output.Tree, idKey(layerOf(r, 0).children[0].children[0].identity)).Border
 	click(r, view, panel.X+panel.W-5, panel.Y+panel.H-5) // dialog padding
 	settle(r, view)
-	if k := focusKey(r); k == "a" || k == "b" {
-		t.Fatalf("blank dialog press moved focus to %q", k)
+	if k := focusKey(r); k != "c" {
+		t.Fatalf("blank dialog press: focus %q, want c", k)
 	}
 	press(r, view, "tab")
-	if k := focusKey(r); k != "a" && k != "b" && k != "c" {
-		t.Fatalf("tab after blank press: focus %q outside the dialog", k)
+	if k := focusKey(r); k != "a" {
+		t.Fatalf("tab after blank press: focus %q, want a", k)
+	}
+}
+
+func TestDialogTextPressKeepsInputFocus(t *testing.T) {
+	r := dialogRuntime()
+	open := true
+	value := ""
+	view := func(f *Frame) {
+		f.Root().Button("Behind", Key("behind"))
+		if d, ok := f.Dialog(&open); ok {
+			d.Input("", &value, Key("in"))
+			d.Text("note", Key("note"))
+		}
+	}
+	r.Build(view)
+	settle(r, view)
+	if focusKey(r) != "in" {
+		t.Fatalf("setup: focus %q", focusKey(r))
+	}
+	var note *element
+	for _, e := range layerOf(r, 0).children[0].children[0].children {
+		if e.key == "note" {
+			note = e
+		}
+	}
+	if note == nil {
+		t.Fatal("note not found")
+	}
+	b := resultByID(r.output.Tree, idKey(note.identity)).Border
+	click(r, view, b.X+2, b.Y+2)
+	settle(r, view)
+	if k := focusKey(r); k != "in" {
+		t.Fatalf("text press: focus %q, want in", k)
+	}
+	r.route(platformInput{Kind: "key", Key: keyEvent{Name: "q", Text: "x", Pressed: true}})
+	settle(r, view)
+	if value != "x" {
+		t.Fatalf("typing after text press: value %q", value)
 	}
 }
 

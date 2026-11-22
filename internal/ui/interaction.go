@@ -524,7 +524,13 @@ func (r *runtime) route(in platformInput) {
 						focusTarget = c // a chevron press focuses its tree
 					}
 				}
-				if in.Button == pointerPrimary && !inMenu(hit) && (target == nil || (target.typ != "stepper" && target.typ != "colresizer")) && r.setFocus(focusTarget, false) {
+				// A press on a non-focusable spot inside a modal dialog keeps the
+				// focus, so the keyboard stays in the dialog.
+				keep := false
+				if in.Button == pointerPrimary && !focusable(focusTarget) {
+					_, keep = r.inTrap(hit)
+				}
+				if in.Button == pointerPrimary && !keep && !inMenu(hit) && (target == nil || (target.typ != "stepper" && target.typ != "colresizer")) && r.setFocus(focusTarget, false) {
 					changed = true
 				}
 				if in.Button == pointerPrimary && focusable(target) && (target.typ == "input" || target.typ == "textarea") {
