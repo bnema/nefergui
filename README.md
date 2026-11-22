@@ -63,7 +63,6 @@ go get bnema.dev/nefergui
 - [CSS properties and limitations](docs/css.md)
 - [Runtime requirements and behavior](docs/runtime.md) and [troubleshooting](docs/troubleshooting.md)
 - [Performance](docs/performance.md)
-- [Architecture decisions](docs/adr)
 
 ## License
 
