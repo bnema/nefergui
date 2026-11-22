@@ -290,8 +290,8 @@ func (r *runtime) barPointer(in platformInput) (handled, changed bool) {
 			changed = true
 		}
 		// A release over the bar without a drag (after a track press or a
-		// secondary click) belongs to the bar too.
-		return true, changed
+		// secondary click) belongs to the bar too, unless a press is held.
+		return in.Kind == "motion" || !s.down, changed
 	}
 	// A press: dismiss layers and hide the tooltip like any press.
 	s.tipHidden = r.tipOwner(s.hover)

@@ -214,7 +214,7 @@ func (r *runtime) unconsumedKey(k keyEvent) bool {
 // scrollKey animates a scroller for an unconsumed navigation key and reports
 // whether one moved. It tries the scrollable ancestors-or-self of the focus,
 // nearest first, without leaving a layer, and uses the first that can move
-// that way. Only when the focus has no scrollable ancestor does it try the
+// that way. Only when the focus has no overflowing scroller around it does it try the
 // scrollers under the pointer instead. Repeats chain from the destination.
 // Call it with r.mu held.
 func (r *runtime) scrollKey(name string, in platformInput) bool {
@@ -242,7 +242,11 @@ func (r *runtime) scrollKey(name string, in platformInput) bool {
 	try := func(e *element) (moved, found bool) {
 		for ; e != nil; e = e.parent {
 			if n := r.outputIndex.find(r.output.Tree, idKey(e.identity)); scrollable(e, n) {
-				found = true
+				// Only a scroller with a range counts: an overflow:auto
+				// wrapper that fits keeps the pointer fallback.
+				if m := scrollMax(n); m.W > 0.5 || m.H > 0.5 {
+					found = true
+				}
 				if r.keyScrollOn(e, n, name, in.Shift, at) {
 					return true, true
 				}

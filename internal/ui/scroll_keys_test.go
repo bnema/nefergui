@@ -430,3 +430,28 @@ func TestScrollKeyFocusAtEdgeIgnoresHover(t *testing.T) {
 		}
 	})
 }
+
+func TestScrollKeyFittingWrapperKeepsPointerFallback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRuntime()
+		r.styles = css.Compile(css.UA(), css.Parse(`box.w{overflow:auto;height:40px;flex-shrink:0} button{height:20px} scroll{width:200px;height:100px;flex-shrink:0} box.c{height:400px;flex-shrink:0}`))
+		var list string
+		view := func(f *Frame) {
+			root := f.Root()
+			root.Box(Class("w")).Button("In")
+			s := root.Scroll()
+			list = idKey(s.element.identity)
+			s.Box(Class("c"))
+		}
+		r.Build(view)
+		r.route(key("tab"))
+		r.route(platformInput{Kind: "motion", X: 10, Y: 80})
+		r.route(key("down"))
+		for r.Build(view) {
+			time.Sleep(16 * time.Millisecond)
+		}
+		if r.state.scroll[list].H != ScrollLineStep {
+			t.Fatalf("list offset %v, want %v", r.state.scroll[list].H, ScrollLineStep)
+		}
+	})
+}
