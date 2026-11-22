@@ -13,7 +13,6 @@ type elementArena struct {
 
 const (
 	arenaChunk     = 32  // elements per chunk
-	arenaMaxChunks = 64  // retained chunks per arena (2048 elements)
 	elementMaxKeep = 256 // retained capacity of a per-element slice
 	// childMaxKeep is the retained capacity of a child list. Pointer lists
 	// are small (32 KiB at the cap), and a long menu or list rebuilds the
@@ -38,7 +37,7 @@ func (a *elementArena) newElement() *element {
 
 // reset recycles every element handed out. It drops references so the old
 // tree can be collected, keeps modest slice capacity and releases chunks
-// beyond twice what the last frame needed, or the retention cap.
+// beyond twice what the last frame needed.
 func (a *elementArena) reset() {
 	for i := 0; i < a.n; i++ {
 		e := a.slot(i)
@@ -55,7 +54,7 @@ func (a *elementArena) reset() {
 	clear(a.layers)
 	a.layers = keep(a.layers)
 	needed := (a.n + arenaChunk - 1) / arenaChunk
-	if limit := min(2*needed+1, arenaMaxChunks); len(a.chunks) > limit {
+	if limit := 2*needed + 1; len(a.chunks) > limit {
 		clear(a.chunks[limit:])
 		a.chunks = a.chunks[:limit]
 	}

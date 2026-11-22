@@ -154,3 +154,23 @@ func TestMovingLongListRetention(t *testing.T) {
 		t.Fatalf("%d slots keep a long child list's capacity, want at most 4", big)
 	}
 }
+
+// TestManyElementsSteadyAllocations checks that a frame of more than 2048
+// elements, like the file list of a large diff, reuses its arena.
+func TestManyElementsSteadyAllocations(t *testing.T) {
+	r := spanRuntime(t)
+	view := func(f *Frame) {
+		col := f.Root().Column()
+		for range 1200 {
+			row := col.Row()
+			row.Text("a.go")
+			row.Text("+12")
+		}
+	}
+	r.Build(view)
+	r.Redraw()
+	r.Build(view)
+	if allocs := testing.AllocsPerRun(5, func() { r.Redraw(); r.Build(view) }); allocs != 0 {
+		t.Fatalf("steady frame with 3600 elements: %v allocs, want 0", allocs)
+	}
+}
