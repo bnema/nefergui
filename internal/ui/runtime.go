@@ -307,7 +307,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	}
 	// A moving scroller would restyle its hover every frame; the frame it
 	// settles re-hits once.
-	if r.state.inside && !scrolling {
+	if r.state.inside && !scrolling && r.state.barHover.id == "" {
 		hit := r.hit(r.state.x, r.state.y)
 		var id *identity
 		if hit != nil {

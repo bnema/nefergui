@@ -57,7 +57,7 @@ func TestScrollbarCappedVirtualList(t *testing.T) {
 	s := &css.Style{ScrollbarColorAuto: true, ScrollbarWidth: css.KeywordAuto}
 	total, _ := virtualExtent(1_000_000, 20)
 	n.ScrollY = (virtualCap - 200) / 2
-	g, ok := scrollbarAxis(n, s, true, total, false)
+	g, ok := scrollbarAxis(n, s, true, true, total, false)
 	if !ok || g.thumb.H != scrollbarMinThumb {
 		t.Fatalf("capped thumb %+v ok %v", g.thumb, ok)
 	}
@@ -66,7 +66,7 @@ func TestScrollbarCappedVirtualList(t *testing.T) {
 	}
 	// The virtual total, not the capped layout height, sizes the thumb.
 	n.ContentSize.H = 2000
-	g, _ = scrollbarAxis(n, s, true, 4000, false)
+	g, _ = scrollbarAxis(n, s, true, true, 4000, false)
 	if want := (200 - 2*scrollbarInset) * 200 / 4000; g.thumb.H != math.Max(scrollbarMinThumb, want) {
 		t.Fatalf("thumb %v", g.thumb.H)
 	}
@@ -243,5 +243,149 @@ func TestScrollbarPressSkipsRowAndNoneDisables(t *testing.T) {
 	h.build()
 	if len(h.activated) != 1 {
 		t.Fatalf("hidden bar still took the press: activated %v", h.activated)
+	}
+}
+
+// boxRuntime lays out one 200x100 box with style over a 1000x300 child.
+func boxRuntime(style string) (*runtime, func(*Frame), func() string) {
+	r := newRuntime()
+	r.styles = css.Compile(css.UA(), css.Parse(`box.s {width:200px;height:100px;`+style+`} box.c {width:1000px;height:300px;flex-shrink:0}`))
+	var id string
+	view := func(f *Frame) {
+		s := f.Root().Box(Class("s"))
+		id = idKey(s.element.identity)
+		s.Box(Class("c"))
+	}
+	r.Build(view)
+	return r, view, func() string { return id }
+}
+
+func TestScrollbarHiddenAxisHasNoBar(t *testing.T) {
+	r, _, id := boxRuntime("overflow-y:auto;overflow-x:hidden")
+	bars := barCommands(r.output, id())
+	if len(bars) != 1 || bars[0].Rect.W != scrollbarWidth {
+		t.Fatalf("bars %+v", bars)
+	}
+	if want := 100 - 2*scrollbarInset; bars[0].Rect.Y != scrollbarInset || r.output.Tree.Children[0].Content.H != 100 {
+		t.Fatalf("vertical bar %+v", bars[0].Rect)
+	} else if _, g, ok := r.barAt(195, 50); !ok || g.zone.H != want {
+		t.Fatalf("zone %+v ok %v, want full height %v (no corner)", g.zone, ok, want)
+	}
+	if _, _, ok := r.barAt(100, 97); ok {
+		t.Fatal("hidden horizontal axis took a press")
+	}
+}
+
+func TestScrollbarBothAxesCorner(t *testing.T) {
+	r, _, id := boxRuntime("overflow:auto")
+	bars := barCommands(r.output, id())
+	if len(bars) != 2 {
+		t.Fatalf("bars %+v", bars)
+	}
+	corner := scrollbarWide + scrollbarInset
+	v, hz := bars[0].Rect, bars[1].Rect
+	if v.Y+v.H > 100-scrollbarInset-corner+0.5 || hz.H != scrollbarWidth || hz.Y != 100-scrollbarInset-scrollbarWidth || hz.X+hz.W > 200-scrollbarInset-corner+0.5 {
+		t.Fatalf("vertical %+v horizontal %+v", v, hz)
+	}
+}
+
+func TestScrollbarDragEndsOnFocusOutAndNewPress(t *testing.T) {
+	h := newScrollHarness()
+	h.r.route(platformInput{Kind: "press", X: 195, Y: 10, Button: pointerPrimary})
+	h.r.route(platformInput{Kind: "focus-out"})
+	if h.r.state.barDrag.bar.id != "" || h.r.state.barHover.id != "" {
+		t.Fatal("drag survived focus-out")
+	}
+	h.r.route(platformInput{Kind: "press", X: 195, Y: 10, Button: pointerPrimary})
+	// A second press, its release lost, on the track restarts cleanly.
+	h.r.route(platformInput{Kind: "press", X: 195, Y: 300, Button: pointerPrimary})
+	if h.r.state.barDrag.bar.id != "" {
+		t.Fatal("old drag kept across a new press on the track")
+	}
+	(&Renderer{rt: h.r}).Input(&Input{Kind: InputPointerPress, X: 195, Y: 10, Button: pointerPrimary})
+	(&Renderer{rt: h.r}).Input(&Input{Kind: InputReset})
+	if h.r.state.barDrag.bar.id != "" {
+		t.Fatal("drag survived reset")
+	}
+}
+
+func TestScrollbarPressDismissesMenu(t *testing.T) {
+	r := menuRuntime()
+	r.styles = css.Compile(css.UA(), css.Parse(`text{display:block;height:20px} menubutton{width:80px;height:24px} menuitem{height:20px} scroll{width:400px;height:200px} box.c{height:2000px}`))
+	open := true
+	view := func(f *Frame) {
+		root := f.Root()
+		root.Scroll().Box(Class("c"))
+		m, _ := root.MenuButton("File", Open(&open))
+		m.Item("New")
+	}
+	r.Build(view)
+	r.Redraw()
+	r.Build(view)
+	if r.topLayer() == nil {
+		t.Fatal("menu not open")
+	}
+	r.route(platformInput{Kind: "press", X: 396, Y: 150, Button: pointerPrimary})
+	r.route(platformInput{Kind: "release", X: 396, Y: 150, Button: pointerPrimary})
+	r.Build(view)
+	if open {
+		t.Fatal("bar press left the menu open")
+	}
+}
+
+func TestScrollbarIgnoredWhileCaptured(t *testing.T) {
+	r := newRuntime()
+	r.styles = css.Compile(css.UA(), css.Parse(`scroll{width:200px;height:200px} box.c{height:2000px} button{width:100px;height:20px}`))
+	view := func(f *Frame) {
+		root := f.Root()
+		root.Button("Hold")
+		root.Scroll().Box(Class("c"))
+	}
+	r.Build(view)
+	r.route(platformInput{Kind: "press", X: 10, Y: 10, Button: pointerPrimary})
+	r.route(platformInput{Kind: "motion", X: 196, Y: 100})
+	if r.state.barHover.id != "" {
+		t.Fatal("bar hovered during another control's capture")
+	}
+	if c := r.cursor(); c != css.KeywordPointer {
+		t.Fatalf("captured button lost its cursor: %v", c)
+	}
+}
+
+func TestScrollbarOuterBarWins(t *testing.T) {
+	r := newRuntime()
+	r.styles = css.Compile(css.UA(), css.Parse(`scroll.o{width:200px;height:200px} scroll.i{width:200px;height:400px;flex-shrink:0} box.c{height:2000px}`))
+	var outer string
+	view := func(f *Frame) {
+		o := f.Root().Scroll(Class("o"))
+		outer = idKey(o.element.identity)
+		o.Scroll(Class("i")).Box(Class("c"))
+	}
+	r.Build(view)
+	if bar, _, ok := r.barAt(197, 100); !ok || bar.id != outer {
+		t.Fatalf("bar %+v, want outer %s", bar, outer)
+	}
+}
+
+func TestScrollbarHoverHidesRowHover(t *testing.T) {
+	h := newVirtual(1000, 20)
+	h.listHeight = "height:200px;width:200px"
+	h.build()
+	h.r.route(platformInput{Kind: "motion", X: 100, Y: 50})
+	h.build()
+	if h.r.state.hover == nil {
+		t.Fatal("row not hovered")
+	}
+	h.r.route(platformInput{Kind: "motion", X: 196, Y: 50})
+	h.build()
+	if h.r.state.hover != nil || h.r.state.barHover.id == "" {
+		t.Fatalf("hover %v bar %+v", h.r.state.hover, h.r.state.barHover)
+	}
+	// A drag released off the bar re-hits: the bar is no longer hovered.
+	h.r.route(platformInput{Kind: "press", X: 196, Y: 5, Button: pointerPrimary})
+	h.r.route(platformInput{Kind: "motion", X: 100, Y: 5})
+	h.r.route(platformInput{Kind: "release", X: 100, Y: 5, Button: pointerPrimary})
+	if h.r.state.barHover.id != "" {
+		t.Fatalf("bar hover after release off the bar: %+v", h.r.state.barHover)
 	}
 }

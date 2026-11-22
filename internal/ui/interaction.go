@@ -195,12 +195,14 @@ func (r *runtime) hit(x, y float64) *element { return r.lookup(layout.Hit(r.outp
 func (r *runtime) cursor() css.Keyword {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.state.barDrag.bar.id != "" || r.state.inside && r.state.barHover.id != "" {
+	if r.state.barDrag.bar.id != "" {
 		return css.KeywordDefault
 	}
 	id := r.state.hover
 	if r.state.down && r.state.capture != nil {
-		id = r.state.capture
+		id = r.state.capture // a capturing control keeps its cursor over bars
+	} else if r.state.inside && r.state.barHover.id != "" {
+		return css.KeywordDefault
 	}
 	if !r.state.inside || id == nil {
 		return css.KeywordDefault
@@ -356,6 +358,9 @@ func (r *runtime) route(in platformInput) {
 			changed = true
 		}
 	case "focus-out":
+		if r.endBar() {
+			changed = true // a drag cannot outlive the pointer focus
+		}
 		if s.dragged {
 			if captured := r.lookup(idKey(s.capture)); captured != nil && pressLike(captured.typ) {
 				r.pending = append(r.pending, inputEvent{Target: captured.identity, Kind: "drag-end", X: s.x, Y: s.y})

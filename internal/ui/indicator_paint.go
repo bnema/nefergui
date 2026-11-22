@@ -117,11 +117,10 @@ func (r *runtime) insertDeferred(root *element, out *layout.Output) {
 		r.indexPaint(root, out)
 	}
 	size := 0
+	r.clipPopsAfter(out)
 	for k := range r.deferred {
 		d := &r.deferred[k]
-		if d.after {
-			d.at = clipPopAfter(out, idKey(d.e.identity))
-		} else {
+		if !d.after {
 			d.at = r.paintSlot(d.e, len(out.Display))
 		}
 		if d.at >= 0 {
@@ -131,14 +130,25 @@ func (r *runtime) insertDeferred(root *element, out *layout.Output) {
 	r.insertRuns(out, size)
 }
 
-// clipPopAfter returns the index after the clip-pop of id, or -1.
-func clipPopAfter(out *layout.Output, id string) int {
-	for i := len(out.Display) - 1; i >= 0; i-- {
-		if c := &out.Display[i]; c.Op == "clip-pop" && c.ID == id {
-			return i + 1
+// clipPopsAfter sets the slot of every overlay run to the index after its
+// element's clip-pop, or -1, in one scan of the display list.
+func (r *runtime) clipPopsAfter(out *layout.Output) {
+	for k := range r.deferred {
+		if r.deferred[k].after {
+			r.deferred[k].at = -1
 		}
 	}
-	return -1
+	for i := range out.Display {
+		c := &out.Display[i]
+		if c.Op != "clip-pop" {
+			continue
+		}
+		for k := range r.deferred {
+			if d := &r.deferred[k]; d.after && idKey(d.e.identity) == c.ID {
+				d.at = i + 1
+			}
+		}
+	}
 }
 
 // indexPaint fills r.paintIndex and the subtree firsts for paintSlot.

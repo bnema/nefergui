@@ -48,12 +48,35 @@ func paddingBox(n *layout.Result) layout.Rect {
 	return layout.Rect{X: b.X + w.Left, Y: b.Y + w.Top, W: math.Max(0, b.W-w.Left-w.Right), H: math.Max(0, b.H-w.Top-w.Bottom)}
 }
 
-// scrollbarAxis computes the bar of one axis. vertical picks the axis; total
-// is the scrolled extent the thumb represents (the virtual total for
-// virtual bodies), hot widens the bar. ok is false without overflow.
-func scrollbarAxis(n *layout.Result, s *css.Style, vertical bool, total float64, hot bool) (g scrollbarGeom, ok bool) {
+// axisScrolls reports whether layout scrolls n on one axis: overflow scroll
+// or auto there, or a Scroll kind (scroll, virtuallist, tablebody), matching
+// layout's own rule. A hidden axis clips without a bar.
+func axisScrolls(s *css.Style, kindScroll, vertical bool) bool {
+	k := s.OverflowX
+	if vertical {
+		k = s.OverflowY
+	}
+	return kindScroll || k == css.KeywordScroll || k == css.KeywordAuto
+}
+
+// axisOverflows reports whether n scrolls and overflows on one axis.
+func axisOverflows(n *layout.Result, s *css.Style, kindScroll, vertical bool) bool {
+	if !axisScrolls(s, kindScroll, vertical) {
+		return false
+	}
+	if vertical {
+		return n.ContentSize.H-n.Content.H > 0.5
+	}
+	return n.ContentSize.W-n.Content.W > 0.5
+}
+
+// scrollbarAxis computes the bar of one axis. vertical picks the axis;
+// kindScroll marks a Scroll kind element; total is the scrolled extent the
+// thumb represents (the virtual total for virtual bodies), hot widens the
+// bar. ok is false when the axis does not scroll or overflow.
+func scrollbarAxis(n *layout.Result, s *css.Style, kindScroll, vertical bool, total float64, hot bool) (g scrollbarGeom, ok bool) {
 	idle, wide := scrollbarWidths(s)
-	if idle == 0 {
+	if idle == 0 || !axisOverflows(n, s, kindScroll, vertical) {
 		return g, false
 	}
 	view, content, scroll := n.Content.W, n.ContentSize.W, n.ScrollX
@@ -61,7 +84,7 @@ func scrollbarAxis(n *layout.Result, s *css.Style, vertical bool, total float64,
 		view, content, scroll = n.Content.H, n.ContentSize.H, n.ScrollY
 	}
 	g.span = content - view
-	if g.span <= 0.5 {
+	if g.span <= 0.5 { // unreachable after axisOverflows; keeps travel finite
 		return g, false
 	}
 	if total < content {
@@ -74,7 +97,7 @@ func scrollbarAxis(n *layout.Result, s *css.Style, vertical bool, total float64,
 	p := paddingBox(n)
 	// Leave the corner to the other axis when both overflow.
 	corner := 0.0
-	if vertical && n.ContentSize.W-n.Content.W > 0.5 || !vertical && n.ContentSize.H-n.Content.H > 0.5 {
+	if axisOverflows(n, s, kindScroll, !vertical) {
 		corner = wide + scrollbarInset
 	}
 	if vertical {
@@ -152,16 +175,19 @@ type scrollbarDrag struct {
 	from, scroll float64 // pointer coordinate on the axis and scroll at the press
 }
 
-// barAt returns the bar whose zone contains (x, y): the nearest scroller
-// containing the hit element, without leaving a layer. Call it with r.mu held.
-func (r *runtime) barAt(x, y float64) (scrollbarBar, scrollbarGeom, bool) {
+// barAt returns the bar whose zone contains (x, y) among the scrollers
+// containing the hit element, without leaving a layer. An outer scroller's
+// bar paints over an inner one, so the outermost match wins. Call it with
+// r.mu held.
+func (r *runtime) barAt(x, y float64) (bar scrollbarBar, geom scrollbarGeom, found bool) {
 	for e := r.hit(x, y); e != nil; e = e.parent {
-		n := resultByID(r.output.Tree, idKey(e.identity))
+		n := r.outputIndex.find(r.output.Tree, idKey(e.identity))
 		if scrollable(e, n) {
 			for _, vertical := range [2]bool{true, false} {
 				g, ok := r.barGeom(e, n, vertical)
 				if ok && g.zone.X <= x && x < g.zone.X+g.zone.W && g.zone.Y <= y && y < g.zone.Y+g.zone.H {
-					return scrollbarBar{id: n.ID, vertical: vertical}, g, true
+					bar, geom, found = scrollbarBar{id: n.ID, vertical: vertical}, g, true
+					break
 				}
 			}
 		}
@@ -169,7 +195,17 @@ func (r *runtime) barAt(x, y float64) (scrollbarBar, scrollbarGeom, bool) {
 			break
 		}
 	}
-	return scrollbarBar{}, scrollbarGeom{}, false
+	return bar, geom, found
+}
+
+// endBar drops any scrollbar drag and hover; it reports whether one was set.
+func (r *runtime) endBar() bool {
+	s := &r.state
+	if s.barDrag.bar.id == "" && s.barHover.id == "" {
+		return false
+	}
+	s.barDrag, s.barHover = scrollbarDrag{}, scrollbarBar{}
+	return true
 }
 
 // barGeom returns the current geometry of one bar of scroller e.
@@ -183,7 +219,7 @@ func (r *runtime) barGeom(e *element, n *layout.Result, vertical bool) (scrollba
 	}
 	b := scrollbarBar{id: n.ID, vertical: vertical}
 	hot := r.state.barHover == b || r.state.barDrag.bar == b
-	return scrollbarAxis(n, e.computed.Style, vertical, total, hot)
+	return scrollbarAxis(n, e.computed.Style, layoutKind(e) == layout.Scroll, vertical, total, hot)
 }
 
 // barPointer handles pointer input on scrollbars before element routing.
@@ -191,10 +227,14 @@ func (r *runtime) barGeom(e *element, n *layout.Result, vertical bool) (scrollba
 // needed. Call it with r.mu held.
 func (r *runtime) barPointer(in platformInput) (handled, changed bool) {
 	s := &r.state
+	if d := s.barDrag; d.bar.id != "" && in.Kind == "press" {
+		s.barDrag = scrollbarDrag{} // a press without the release ends the old drag
+		changed = true
+	}
 	if d := s.barDrag; d.bar.id != "" {
 		switch in.Kind {
 		case "motion":
-			n := resultByID(r.output.Tree, d.bar.id)
+			n := r.outputIndex.find(r.output.Tree, d.bar.id)
 			e := r.lookup(d.bar.id)
 			if n == nil || e == nil {
 				s.barDrag = scrollbarDrag{}
@@ -222,23 +262,42 @@ func (r *runtime) barPointer(in platformInput) (handled, changed bool) {
 			return true, false
 		case "release":
 			s.barDrag = scrollbarDrag{}
+			s.barHover, _, _ = r.barAt(in.X, in.Y) // the pointer may rest off the bar
 			return true, true
 		}
 		return true, false
 	}
 	if in.Kind == "axis" {
-		return false, false // the wheel scrolls the scroller under the bar
+		return false, changed // the wheel scrolls the scroller under the bar
 	}
 	bar, g, ok := scrollbarBar{}, scrollbarGeom{}, false
-	if s.inside {
+	// A control holding the pointer (a splitter drag) keeps it: no bar hover.
+	if s.inside && !(s.down && s.capture != nil) {
 		bar, g, ok = r.barAt(in.X, in.Y)
 	}
 	if s.barHover != bar {
 		s.barHover = bar
 		changed = true
 	}
-	if !ok || in.Kind != "press" || in.Button != pointerPrimary {
-		return ok && in.Kind == "press", changed
+	if !ok {
+		return false, changed
+	}
+	if in.Kind == "motion" || in.Kind == "release" {
+		// The row under the bar is not hovered.
+		if s.hover != nil || s.pressHover != nil {
+			s.hover, s.pressHover = nil, nil
+			r.hoverChanged(time.Now())
+			changed = true
+		}
+		return in.Kind == "motion", changed
+	}
+	// A press: dismiss layers and hide the tooltip like any press.
+	s.tipHidden = r.tipOwner(s.hover)
+	if !s.down && r.dismissOnPress(r.hit(in.X, in.Y)) {
+		changed = true
+	}
+	if in.Button != pointerPrimary {
+		return true, changed
 	}
 	r.cancelScrolls(r.lookup(bar.id))
 	at, lo, hi := in.X, g.thumb.X, g.thumb.X+g.thumb.W
@@ -255,7 +314,7 @@ func (r *runtime) barPointer(in platformInput) (handled, changed bool) {
 		return true, true
 	}
 	// Page toward the press, animated.
-	n := resultByID(r.output.Tree, bar.id)
+	n := r.outputIndex.find(r.output.Tree, bar.id)
 	a := r.scrollAxesFor(bar.id)
 	m, view := &a.x, n.Content.W
 	if bar.vertical {
