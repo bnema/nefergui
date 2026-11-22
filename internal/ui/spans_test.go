@@ -118,3 +118,39 @@ func TestLongChildListSteadyAllocations(t *testing.T) {
 		t.Fatalf("steady frame with 600 children: %v allocs, want 0", allocs)
 	}
 }
+
+// TestMovingLongListRetention checks that a long child list built at a
+// different arena slot each frame leaves big capacity in few slots, not in
+// every slot it passed through.
+func TestMovingLongListRetention(t *testing.T) {
+	r := spanRuntime(t)
+	extra := 0
+	view := func(f *Frame) {
+		root := f.Root()
+		for range extra {
+			root.Text("log line")
+		}
+		col := root.Column()
+		for range 600 {
+			col.Text("feat/branch (worktree)")
+		}
+	}
+	for extra = range 40 {
+		r.Redraw()
+		r.Build(view)
+	}
+	big := 0
+	for i := range r.arenas {
+		a := &r.arenas[i]
+		for _, chunk := range a.chunks {
+			for j := range chunk {
+				if cap(chunk[j].children) > elementMaxKeep || cap(chunk[j].ln.Children) > elementMaxKeep {
+					big++
+				}
+			}
+		}
+	}
+	if big > 4 {
+		t.Fatalf("%d slots keep a long child list's capacity, want at most 4", big)
+	}
+}

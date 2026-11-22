@@ -64,9 +64,12 @@ func (a *elementArena) reset() {
 
 func keep[T any](s []T) []T { return keepUpTo(s, elementMaxKeep) }
 
-// keepUpTo empties s, keeping its capacity up to limit.
+// keepUpTo empties s, keeping its capacity up to limit. Past elementMaxKeep,
+// it keeps only capacity the slot used this frame (within 4×), so a long
+// list moving between slots from frame to frame does not pin memory in
+// every slot it passed through.
 func keepUpTo[T any](s []T, limit int) []T {
-	if cap(s) > limit {
+	if c := cap(s); c > limit || c > elementMaxKeep && c > 4*len(s)+64 {
 		return nil
 	}
 	return s[:0]
