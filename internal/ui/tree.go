@@ -100,7 +100,7 @@ type element struct {
 	numeric       bool    // input owned by Number: Up/Down/Page keys step
 	placeholder   string
 	text          string
-	spans         []Span      // Spans: borrowed from the view until Render returns
+	spans         []Span      // Spans: borrowed from the view until Render or Measure returns
 	spanColors    []css.Color // spans resolved by refresh, one per span
 	password      bool
 	imageSize     layout.Size

@@ -23,8 +23,11 @@ type Span struct {
 // Each span takes the color of span.<Class> in the style sheet, computed with
 // the text element as its parent, so rules like "text.code span.keyword" or
 // "app.dark span.string" apply. Only color is used: spans never change the
-// font or the layout. The spans slice is borrowed until Render returns; do
-// not change it before.
+// font or the layout; a ligature or cluster takes the color of its first
+// character. The spans slice is borrowed until Render or Measure returns
+// (later frames keep it referenced but never read it); do not change it
+// before. Build spans once, outside the view, so passing them allocates
+// nothing.
 func (n Node) Spans(text string, spans []Span, options ...ContainerOption) {
 	child := n.child("text", "", options)
 	if child.valid() {
@@ -34,19 +37,34 @@ func (n Node) Spans(text string, spans []Span, options ...ContainerOption) {
 }
 
 // resolveSpans computes the color of each span once the text element has its
-// style. Consecutive spans of the same class share one lookup.
+// style. A small table on the stack maps the classes seen in this text to
+// their color, so highlighted code, which changes class at almost every
+// token, looks each class up in the style sheet once.
 func (f *Frame) resolveSpans(e *element) {
 	e.spanColors = e.spanColors[:0]
 	if f.styles == nil || e.computed == nil {
 		return
 	}
-	var last string
-	var color css.Color
+	var table [8]struct {
+		class string
+		color css.Color
+	}
+	known := 0
 	for i := range e.spans {
-		if c := e.spans[i].Class; i == 0 || c != last {
-			f.spanClass[0] = c
-			color = f.styles.Compute(&css.Element{Type: "span", Classes: f.spanClass[:]}, e.computed).Style.Color
-			last = c
+		c := e.spans[i].Class
+		j := 0
+		for j < known && table[j].class != c {
+			j++
+		}
+		if j < known {
+			e.spanColors = append(e.spanColors, table[j].color)
+			continue
+		}
+		f.spanClass[0] = c
+		color := f.styles.Compute(&css.Element{Type: "span", Classes: f.spanClass[:]}, e.computed).Style.Color
+		if known < len(table) {
+			table[known].class, table[known].color = c, color
+			known++
 		}
 		e.spanColors = append(e.spanColors, color)
 	}

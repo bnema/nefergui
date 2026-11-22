@@ -28,11 +28,15 @@ Sliders are left-to-right: minimum is at the left edge. CSS `direction` is not p
 
 - Spans must be sorted and must not overlap. A span that is empty, reversed, past the end or overlapping the previous one is ignored; an offset inside a rune moves to the rune's start.
 - Text outside every span keeps the text's color. Only `color` applies: spans never change the font or the layout.
-- The spans slice is borrowed until `Render` returns; do not change it before.
-- Paint emits one text command per distinct color, and a steady frame allocates nothing.
+- A ligature or cluster that crosses a span boundary takes the color of its first character.
+- The spans slice is borrowed until `Render` or `Measure` returns; do not change it before. Build the spans once, outside the view (for example when the text changes), and keep them in the model.
+- Paint emits one text command per distinct color. With at most 16 distinct colors per text and spans kept in the model, a steady frame allocates nothing.
 
 ```go
-row.Spans(line, []nf.Span{{Start: 0, End: 4, Class: "keyword"}}, nf.Class("code"))
+// Once, when the line changes:
+m.spans = []nefergui.Span{{Start: 0, End: 4, Class: "keyword"}}
+// In the view:
+row.Spans(m.line, m.spans, nefergui.Class("code"))
 ```
 
 ```css

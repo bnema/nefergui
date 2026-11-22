@@ -6,6 +6,7 @@ import (
 	"errors"
 	"image"
 	"math"
+	"math/bits"
 	"slices"
 
 	"bnema.dev/nefergui/internal/css"
@@ -163,8 +164,10 @@ type Node struct {
 	HasFixedW, HasFixedH bool
 	// Spans, on a Text node, color rune ranges of Content. They must be
 	// sorted and must not overlap; text outside every span keeps the style
-	// color. Paint emits one text command per distinct color, so the
-	// renderer draws them like any text.
+	// color, and a cluster takes the color of its first rune. Paint emits one
+	// text command per distinct color, so the renderer draws them like any
+	// text. Editors must not set Spans: their geometry reads one text command
+	// per node.
 	Spans []TextSpan
 }
 
@@ -178,12 +181,16 @@ type TextSpan struct {
 // the stack; more colors still work but allocate.
 const maxSpanColors = 16
 
+// maxPalette bounds a Text node's distinct colors, so a glyph's palette
+// index fits a byte. Spans of further colors keep the style color.
+const maxPalette = 255
+
 // spanColors returns the distinct colors of a Text node: the style color
 // first, then each span color once, appended to palette.
 func spanColors(spans []TextSpan, base css.Color, palette []css.Color) []css.Color {
 	palette = append(palette, base)
 	for i := range spans {
-		if colorIndex(palette, spans[i].Color) < 0 {
+		if len(palette) < maxPalette && colorIndex(palette, spans[i].Color) < 0 {
 			palette = append(palette, spans[i].Color)
 		}
 	}
@@ -199,9 +206,60 @@ func colorIndex(palette []css.Color, c css.Color) int {
 	return -1
 }
 
-// glyphColor returns the palette index of the rune at cluster: the span that
-// holds it, else the style color at index 0.
-func glyphColor(spans []TextSpan, palette []css.Color, cluster int) int {
+// glyphColors returns the palette index of every glyph of r, in paint order,
+// and how many runs paint emits: each run once per distinct color it holds.
+// It looks the spans up once per glyph, walking them with a cursor.
+func (c context) glyphColors(spans []TextSpan, r *Result, palette []css.Color, glyphs int) ([]uint8, int) {
+	spanColor := c.arena.spanColor.take(len(spans))[:len(spans)]
+	for i := range spans {
+		spanColor[i] = uint8(max(colorIndex(palette, spans[i].Color), 0))
+	}
+	out := c.arena.glyphColor.take(glyphs)[:glyphs]
+	k, slots, cursor := 0, 0, 0
+	for _, line := range r.Lines {
+		for _, run := range line.Runs {
+			if len(run.Glyphs) == 0 {
+				slots++ // painted with the style color only
+				continue
+			}
+			var seen uint64
+			for _, g := range run.Glyphs {
+				ci := uint8(0)
+				if sp, ok := findSpan(spans, g.Cluster, &cursor); ok {
+					ci = spanColor[sp]
+				}
+				out[k] = ci
+				k++
+				seen |= 1 << (ci & 63)
+			}
+			slots += bits.OnesCount64(seen)
+			if len(palette) > 64 {
+				slots += len(palette) // indexes above 63 share bits: count them all
+			}
+		}
+	}
+	return out, slots
+}
+
+// findSpan returns the span holding the rune at cluster. cursor is the last
+// span found: glyphs mostly come in rune order, so the span at or after the
+// cursor answers without a search, and so does a gap right after it.
+func findSpan(spans []TextSpan, cluster int, cursor *int) (int, bool) {
+	if h := *cursor; h < len(spans) {
+		if spans[h].Start <= cluster && cluster < spans[h].End {
+			return h, true
+		}
+		if cluster >= spans[h].End {
+			next := h + 1
+			if next == len(spans) || cluster < spans[next].Start {
+				return 0, false // between this span and the next
+			}
+			if cluster < spans[next].End {
+				*cursor = next
+				return next, true
+			}
+		}
+	}
 	lo, hi := 0, len(spans)
 	for lo < hi { // first span ending after cluster
 		mid := (lo + hi) / 2
@@ -212,9 +270,10 @@ func glyphColor(spans []TextSpan, palette []css.Color, cluster int) int {
 		}
 	}
 	if lo < len(spans) && spans[lo].Start <= cluster {
-		return max(colorIndex(palette, spans[lo].Color), 0)
+		*cursor = lo
+		return lo, true
 	}
-	return 0
+	return 0, false
 }
 
 // Result is a detached layout snapshot. Style is deliberately not retained.
@@ -292,6 +351,10 @@ type Arena struct {
 	shadows   slab[css.Shadow]
 	runs      slab[Run]
 	glyphs    slab[Glyph]
+	// Spans scratch, valid during paint: the palette index of each span and
+	// of each glyph of the Text node being painted.
+	spanColor  slab[uint8]
+	glyphColor slab[uint8]
 	// intrinsic memoizes container measurements for one Layout call.
 	intrinsic map[intrinsicKey]intrinsicMemo
 	memoOff   bool // tests: disable memo hits
@@ -479,8 +542,12 @@ func (c context) display(root *Node, tree *Result) []Command {
 		clear(a.commands[:cap(a.commands)]) // callers may have appended in place
 	}
 	a.shadows.reset(n.shadows)
-	a.runs.reset(n.runs)
+	// Spans make the run count an estimate: paint knows the exact count, so
+	// size by the larger of the estimate and the last frame's demand.
+	a.runs.reset(max(n.runs, a.runs.need))
 	a.glyphs.reset(n.glyphs)
+	a.spanColor.reset(a.spanColor.need)
+	a.glyphColor.reset(a.glyphColor.need)
 	if n.commands == 0 {
 		return nil
 	}
@@ -1572,7 +1639,9 @@ func countCommands(n *Node, r *Result) (c counts) {
 		}
 		total += colors
 		c.runs, c.glyphs = textCounts(r)
-		c.runs *= colors
+		// An estimate: paint counts the exact number, and the arena keeps
+		// the last frame's demand.
+		c.runs = min(c.runs*colors, c.runs+2*len(n.Spans))
 	}
 	j := 0
 	for _, child := range n.Children {
@@ -1680,9 +1749,14 @@ func (c context) paint(n *Node, r *Result, out *[]Command) {
 			palette = spanColors(n.Spans, s.Color, stack[:0])
 		}
 		runs, glyphs := textCounts(r)
-		runBacking := c.arena.runs.take(runs * len(palette))
+		var colorOf []uint8 // palette index of each glyph; nil with one color
+		if len(palette) > 1 {
+			colorOf, runs = c.glyphColors(n.Spans, r, palette, glyphs)
+		}
+		runBacking := c.arena.runs.take(runs)
 		backing := c.arena.glyphs.take(glyphs)
 		for ci, color := range palette {
+			k := 0 // index of the next glyph in colorOf
 			cmd = base
 			cmd.Op = "text"
 			cmd.Rect = r.Content
@@ -1705,7 +1779,8 @@ func (c context) paint(n *Node, r *Result, out *[]Command) {
 					if len(run.Glyphs) > 0 { // keep nil for glyph-less runs
 						g0 := len(backing)
 						for _, g := range run.Glyphs {
-							if len(palette) > 1 && glyphColor(n.Spans, palette, g.Cluster) != ci {
+							k++
+							if colorOf != nil && int(colorOf[k-1]) != ci {
 								continue
 							}
 							backing = append(backing, Glyph{uint32(g.ID), g.X + r.Content.X + offset - r.ScrollX, g.Y + r.Content.Y - r.ScrollY, g.Advance, g.Cluster})

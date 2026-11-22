@@ -74,7 +74,7 @@ func TestSpansColorsFromCSS(t *testing.T) {
 }
 
 // TestSpansSteadyFrameAllocations checks that a steady frame of highlighted
-// lines allocates no more than the same frame of plain text.
+// lines allocates nothing, like the same frame of plain text.
 func TestSpansSteadyFrameAllocations(t *testing.T) {
 	measure := func(spans []Span) float64 {
 		r := spanRuntime(t)
@@ -95,8 +95,7 @@ func TestSpansSteadyFrameAllocations(t *testing.T) {
 	}
 	plain := measure(nil)
 	colored := measure([]Span{{0, 4, "keyword"}, {14, 20, "keyword"}, {21, 25, "string"}})
-	t.Logf("steady frame allocs: plain %v, spans %v", plain, colored)
-	if colored > plain {
-		t.Fatalf("steady frame allocs: %v with spans, %v without", colored, plain)
+	if colored != 0 || plain != 0 {
+		t.Fatalf("steady frame allocs: %v with spans, %v without; want 0", colored, plain)
 	}
 }
