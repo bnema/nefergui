@@ -485,3 +485,29 @@ func TestAllocMeasureMissShort(t *testing.T) {
 		})
 	}
 }
+
+// TestGlyphKeyStaticFaceIsCheap guards the per-glyph, per-frame cost: a static
+// face's key must not hash its (empty) variations.
+func TestGlyphKeyStaticFaceIsCheap(t *testing.T) {
+	f := fixture(t).primary(Request{Families: []string{"Noto Sans"}})
+	gid, _ := f.Shape.NominalGlyph('A')
+	if VariationHash(nil) != variationHash(nil) {
+		t.Fatal("empty variation hash differs from the computed one")
+	}
+	allocs := testing.AllocsPerRun(100, func() {
+		if _, err := GlyphKey(f, gid, 32, 0.3, nil); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("GlyphKey allocated %v times", allocs)
+	}
+}
+
+func BenchmarkGlyphKeyStatic(b *testing.B) {
+	f := fixture(b).primary(Request{Families: []string{"Noto Sans"}})
+	gid, _ := f.Shape.NominalGlyph('A')
+	for b.Loop() {
+		_, _ = GlyphKey(f, gid, 32, 0.3, nil)
+	}
+}

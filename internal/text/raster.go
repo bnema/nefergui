@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/draw"
 	"math"
+	"slices"
 
 	"github.com/go-text/typesetting/font"
 	"golang.org/x/image/font/sfnt"
@@ -28,9 +29,20 @@ type Mask struct {
 	Origin image.Point
 }
 
+// noVariations is the hash of an empty coordinate list, the common case of a
+// static face: glyph keys are built per glyph and frame, so it is computed once.
+var noVariations = variationHash(nil)
+
 // VariationHash hashes the axis coordinates without allocating for up to 16
 // axes (fonts rarely have more).
 func VariationHash(v []font.Variation) [32]byte {
+	if len(v) == 0 {
+		return noVariations
+	}
+	return variationHash(v)
+}
+
+func variationHash(v []font.Variation) [32]byte {
 	var buf [16 * 8]byte
 	b := buf[:0]
 	if len(v) > 16 {
@@ -43,11 +55,11 @@ func VariationHash(v []font.Variation) [32]byte {
 	return sha256.Sum256(b)
 }
 func GlyphKey(face *Face, id font.GID, physicalSize, originX float64, variations []font.Variation) (Key, error) {
-	if face == nil || VariationHash(variations) != VariationHash(face.Variations) || physicalSize <= 0 || physicalSize > 4096 || math.IsNaN(physicalSize) || math.IsInf(physicalSize, 0) || math.IsNaN(originX) || math.IsInf(originX, 0) {
+	if face == nil || !slices.Equal(variations, face.Variations) || physicalSize <= 0 || physicalSize > 4096 || math.IsNaN(physicalSize) || math.IsInf(physicalSize, 0) || math.IsNaN(originX) || math.IsInf(originX, 0) {
 		return Key{}, errors.New("invalid glyph key")
 	}
 	frac := originX - math.Floor(originX)
-	return Key{FaceID: face.ID, Glyph: id, Size: fixed.Int26_6(math.Round(physicalSize * 64)), Phase: uint8(math.Floor(frac * 4)), Variations: VariationHash(variations)}, nil
+	return Key{FaceID: face.ID, Glyph: id, Size: fixed.Int26_6(math.Round(physicalSize * 64)), Phase: uint8(math.Floor(frac * 4)), Variations: VariationHash(face.Variations)}, nil
 }
 
 // Rasterize uses sfnt for static faces and go-text outlines for variable faces.
