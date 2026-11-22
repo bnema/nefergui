@@ -218,7 +218,9 @@ type Rect = ui.Rect
 // latched Caps Lock and Num Lock state.
 type (
 	InputKind = ui.InputKind
-	Modifiers = ui.Modifiers
+	// AxisSource identifies the device behind a pointer axis event.
+	AxisSource = ui.AxisSource
+	Modifiers  = ui.Modifiers
 )
 
 const (
@@ -231,6 +233,12 @@ const (
 	InputFocusIn        = ui.InputFocusIn
 	InputFocusOut       = ui.InputFocusOut
 	InputReset          = ui.InputReset
+
+	AxisSourceUnknown    = ui.AxisSourceUnknown
+	AxisSourceWheel      = ui.AxisSourceWheel
+	AxisSourceFinger     = ui.AxisSourceFinger
+	AxisSourceContinuous = ui.AxisSourceContinuous
+	AxisSourceWheelTilt  = ui.AxisSourceWheelTilt
 
 	ModShift = ui.ModShift
 	ModCtrl  = ui.ModCtrl

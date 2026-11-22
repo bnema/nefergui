@@ -3,8 +3,6 @@ package ui
 import (
 	"fmt"
 	"math"
-
-	"bnema.dev/nefergui/internal/layout"
 )
 
 // virtualRange returns the half-open range of rows to build for a viewport
@@ -121,13 +119,10 @@ func (r *runtime) commitVirtualScrolls(refs []virtualRef) {
 		if !v.moved {
 			continue
 		}
-		if r.state.scroll == nil {
-			r.state.scroll = make(map[string]layout.Size)
-		}
 		id := idKey(v.scroll.identity)
 		next := r.state.scroll[id]
 		next.H = v.offset
-		r.state.scroll[id] = next
+		r.setScroll(id, next)
 	}
 }
 

@@ -95,9 +95,14 @@ func (m *scrollMotion) Target() float64 {
 }
 
 // ScrollBy animates toward Target()+delta, keeping the current velocity.
+// A delta against the current direction starts from the current position.
 func (m *scrollMotion) ScrollBy(delta float64, now time.Time) {
 	m.advance(now, math.Inf(-1), math.Inf(1))
-	m.target = m.Target() + delta
+	base := m.Target()
+	if (base-m.pos)*delta < 0 {
+		base = m.pos // a reversal restarts from the current position
+	}
+	m.target = base + delta
 	if m.mode != scrollAnimate && m.mode != scrollFling {
 		m.vel = 0
 	}

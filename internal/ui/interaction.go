@@ -23,6 +23,9 @@ type platformInput struct {
 	Shift, Ctrl          bool
 	IME                  edit.IMEBatch
 	Time                 time.Time // optional event timestamp; zero uses receipt time
+	Source               AxisSource
+	Value120X, Value120Y int32 // wheel notches in 1/120
+	StopX, StopY         bool  // finger lifted on that axis
 }
 
 // keyEvent is the key part of a platformInput.
@@ -56,6 +59,7 @@ type interactionState struct {
 	tipOwner                     *identity   // tooltip owner of the hovered element; hoverSince restarts when it changes
 	menuPending                  menuPending // last highlight queued in the top menu, until it commits
 	scroll                       map[string]layout.Size
+	motion                       map[string]*scrollAxes // scroll animation by scroller ID
 }
 
 func (s interactionState) flags(e *element) css.StateFlags {
@@ -441,6 +445,7 @@ func (r *runtime) route(in platformInput) {
 		}
 		switch in.Kind {
 		case "press":
+			r.cancelScrolls(hit)
 			s.tipHidden = r.tipOwner(s.hover) // a press hides the tooltip until the pointer leaves
 			if !s.down && r.dismissOnPress(hit) {
 				changed = true
@@ -549,13 +554,7 @@ func (r *runtime) route(in platformInput) {
 					}
 					continue
 				}
-				old := s.scroll[n.ID]
-				next := layout.Size{W: math.Max(0, math.Min(n.ContentSize.W-n.Content.W, old.W+in.DX)), H: math.Max(0, math.Min(n.ContentSize.H-n.Content.H, old.H+in.DY))}
-				if next != old {
-					if s.scroll == nil {
-						s.scroll = make(map[string]layout.Size)
-					}
-					s.scroll[n.ID] = next
+				if r.axisScroll(n, in) {
 					changed = true
 				}
 				break

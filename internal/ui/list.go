@@ -330,10 +330,7 @@ func (r *runtime) scrollReveals(reveals []reveal, out *layout.Output) bool {
 			start := item.Border.Y - n.Clip.Y + old.H
 			next.H = revealOffset(old.H, n.Clip.H, start, start+item.Border.H, n.ContentSize.H-n.Content.H)
 			if next != old {
-				if r.state.scroll == nil {
-					r.state.scroll = make(map[string]layout.Size)
-				}
-				r.state.scroll[id] = next
+				r.setScroll(id, next)
 				moved = true
 			}
 			break

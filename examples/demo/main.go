@@ -248,7 +248,20 @@ func (d *demo) Pointer(ev *neferclient.PointerEvent) {
 			in.Modifiers = d.heldKeys.mods()
 		}
 	case neferclient.PointerAxis:
-		in.Kind, in.DX, in.DY = nefergui.InputPointerAxis, ev.DX, ev.DY
+		// neferclient v0.5 reports no axis source: a wheel carries value120,
+		// anything else is treated as a touchpad finger.
+		in.Kind, in.DX, in.DY, in.Source = nefergui.InputPointerAxis, ev.DX, ev.DY, nefergui.AxisSourceFinger
+		if ev.Value120 != 0 {
+			in.Source = nefergui.AxisSourceWheel
+			if ev.Axis == neferclient.AxisHorizontal {
+				in.Value120X = ev.Value120
+			} else {
+				in.Value120Y = ev.Value120
+			}
+		}
+	case neferclient.PointerAxisStop:
+		in.Kind, in.Source = nefergui.InputPointerAxis, nefergui.AxisSourceFinger
+		in.StopX, in.StopY = ev.Axis == neferclient.AxisHorizontal, ev.Axis == neferclient.AxisVertical
 	default:
 		return
 	}

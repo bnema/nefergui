@@ -624,10 +624,7 @@ func (r *runtime) scrollHighlights(menus []menuRef, out *layout.Output) bool {
 		if next == old {
 			continue
 		}
-		if r.state.scroll == nil {
-			r.state.scroll = make(map[string]layout.Size)
-		}
-		r.state.scroll[id] = next
+		r.setScroll(id, next)
 		moved = true
 	}
 	return moved

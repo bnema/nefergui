@@ -63,9 +63,6 @@ func (r *runtime) scrollCaret(root *element, out *layout.Output) bool {
 	if next == old {
 		return false
 	}
-	if r.state.scroll == nil {
-		r.state.scroll = make(map[string]layout.Size)
-	}
-	r.state.scroll[id] = next
+	r.setScroll(id, next)
 	return true
 }

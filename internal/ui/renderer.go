@@ -70,6 +70,13 @@ type Input struct {
 	Keysym       uint32 // xkb keysym
 	Text         []byte
 	Modifiers    Modifiers
+	// Axis events only.
+	Source               AxisSource
+	Value120X, Value120Y int32 // wheel notches in 1/120; 0 when not a wheel
+	StopX, StopY         bool  // finger lifted on that axis; deltas may be zero
+	// Time is the platform event timestamp from an arbitrary monotonic
+	// origin; 0 means unknown and uses the receipt time.
+	Time time.Duration
 }
 
 // Output describes one frame to present, in physical pixels. Every file
@@ -117,6 +124,11 @@ type Renderer struct {
 	scale  float64
 	pw, ph int32
 	closed bool
+
+	// Maps platform event timestamps to wall time.
+	clockTS  time.Duration
+	clockAt  time.Time
+	clockSet bool
 
 	// Last input region handed out, to report only changes.
 	region     []Rect
@@ -242,10 +254,10 @@ func (r *Renderer) Input(ev *Input) bool {
 	case InputPointerRelease:
 		r.rt.route(platformInput{Kind: "release", X: ev.X, Y: ev.Y, Button: ev.Button})
 	case InputPointerAxis:
-		if ev.DX == 0 && ev.DY == 0 {
+		if ev.DX == 0 && ev.DY == 0 && ev.Value120X == 0 && ev.Value120Y == 0 && !ev.StopX && !ev.StopY {
 			return false
 		}
-		r.rt.route(platformInput{Kind: "axis", X: ev.X, Y: ev.Y, DX: ev.DX, DY: ev.DY})
+		r.rt.route(platformInput{Kind: "axis", X: ev.X, Y: ev.Y, DX: ev.DX, DY: ev.DY, Source: ev.Source, Value120X: ev.Value120X, Value120Y: ev.Value120Y, StopX: ev.StopX, StopY: ev.StopY, Time: r.eventTime(ev.Time, time.Now())})
 	case InputPointerLeave:
 		r.rt.route(platformInput{Kind: "leave"})
 	case InputFocusIn:
@@ -267,6 +279,26 @@ func (r *Renderer) Input(ev *Input) bool {
 	r.rt.mu.Unlock()
 	return need
 }
+
+// eventTime maps a platform timestamp to wall time. The anchor resets when
+// the mapping lands in the future or more than eventClockSlack behind now
+// (another clock origin, or a long idle).
+func (r *Renderer) eventTime(ts time.Duration, now time.Time) time.Time {
+	if ts == 0 {
+		return now
+	}
+	if r.clockSet {
+		at := r.clockAt.Add(ts - r.clockTS)
+		if !at.After(now) && now.Sub(at) <= eventClockSlack {
+			return at
+		}
+	}
+	r.clockTS, r.clockAt, r.clockSet = ts, now, true
+	return now
+}
+
+// eventClockSlack is how far behind now a mapped event time may lag.
+const eventClockSlack = time.Second
 
 // Render builds the view and, when something changed and a buffer is free,
 // draws it. It returns false without touching the GPU when nothing changed, no

@@ -142,6 +142,8 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		r.mu.Unlock()
 		return false
 	}
+	now := time.Now()
+	scrolling := r.stepScrolls(now)
 	events := r.pending
 	r.pending = nil
 	r.redraw = false
@@ -160,7 +162,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	clear(r.frame.virtuals)
 	splits := r.frame.splits[:0]
 	clear(r.frame.splits)
-	r.frame = Frame{virtuals: virtuals, splits: splits, arena: arena, layers: arena.layers[:0], width: width, height: height, menus: r.menus[:0], generation: gen, now: time.Now(), active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
+	r.frame = Frame{virtuals: virtuals, splits: splits, arena: arena, layers: arena.layers[:0], width: width, height: height, menus: r.menus[:0], generation: gen, now: now, active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
 	f := &r.frame
 	r.frameIndex.reset()
 	locked := false // r.mu is held by a commit step below
@@ -243,6 +245,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	if r.output.Tree != nil && f.root != nil && r.splitsOver(f.splits) {
 		f.wake = f.now // a split pane overflows the container it was laid out in
 	}
+	if scrolling {
+		f.wake = f.now // frame-paced: the loop waits for the frame callback
+	}
 	r.deadline = f.wake
 	for key, w := range r.widgets {
 		if w.seen != gen {
@@ -291,7 +296,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	if r.trapFocus() {
 		r.redraw = true
 	}
-	if r.state.inside {
+	// A moving scroller would restyle its hover every frame; the frame it
+	// settles re-hits once.
+	if r.state.inside && !scrolling {
 		hit := r.hit(r.state.x, r.state.y)
 		var id *identity
 		if hit != nil {
@@ -315,8 +322,25 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		e := r.lookup(key)
 		if n == nil || (!scrollable(e, n) && (e == nil || (e.typ != "input" && e.typ != "textarea"))) {
 			delete(r.state.scroll, key)
+			delete(r.state.motion, key)
 		} else {
-			r.state.scroll[key] = layout.Size{W: n.ScrollX, H: n.ScrollY}
+			next := layout.Size{W: n.ScrollX, H: n.ScrollY}
+			if a := r.state.motion[key]; a != nil {
+				// Layout clamped the offset: move the motion there.
+				old := r.state.scroll[key]
+				if next.W != old.W {
+					a.x.SetPos(next.W)
+				}
+				if next.H != old.H {
+					a.y.SetPos(next.H)
+				}
+			}
+			r.state.scroll[key] = next
+		}
+	}
+	for key := range r.state.motion {
+		if _, ok := r.state.scroll[key]; !ok {
+			delete(r.state.motion, key)
 		}
 	}
 	follow := r.redraw
