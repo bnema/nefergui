@@ -2,10 +2,10 @@
 
 A pure-Go GUI renderer for Linux: build your view from the current model, style it with CSS, and draw it with Vulkan into DMA-BUF buffers. Controls return events during the view call. No cgo required.
 
-NeferGUI imports no Wayland library. Your application owns the Wayland client (connection, surface, linux-dmabuf feedback, buffer import, seat events) and drives a `Renderer`; [bnema.dev/neferclient](https://github.com/bnema/neferclient) is a client toolkit built for this. The two do not import each other: the application copies plain fields between them.
+NeferGUI imports no Wayland library. Your application owns the Wayland client (connection, surface, linux-dmabuf feedback, buffer import, seat events) and drives a `Renderer`. [bnema.dev/neferclient](https://github.com/bnema/neferclient) is a client toolkit built for this, and its `bnema.dev/neferclient/gui` package hosts a `Renderer` on a neferclient surface: it builds the renderer from dmabuf feedback, presents frames and forwards input, the cursor and the input region.
 
 > [!WARNING]
-> **Early development.** No release yet. Expect bugs and breaking changes. Platform accessibility is not connected.
+> **Early development.** Pre-1.0: expect bugs and breaking changes between minor versions. Platform accessibility is not connected.
 
 ## A small example
 
@@ -43,7 +43,7 @@ r.Released(buffer) // when out.ReleaseFD becomes readable
 
 ## Demo
 
-[`examples/demo`](examples/demo) is a document workspace (toolbar, file tree sidebar, resizable editor/properties split, sortable 10 000-row files table, light and dark themes) in a Wayland window, using neferclient as the client. It lives in its own module, so NeferGUI does not depend on neferclient, and it always builds against the NeferGUI code in this checkout:
+[`examples/demo`](examples/demo) is a document workspace (toolbar, file tree sidebar, resizable editor/properties split, sortable 10 000-row files table, light and dark themes) in a Wayland window, hosted by `neferclient/gui`. It lives in its own module, so NeferGUI does not depend on neferclient, and it always builds against the NeferGUI code in this checkout:
 
 ```sh
 cd examples && go run ./demo
