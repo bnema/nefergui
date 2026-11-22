@@ -265,8 +265,11 @@ func (r *Renderer) Input(ev *Input) bool {
 	case InputFocusOut:
 		r.rt.route(platformInput{Kind: "focus-out"})
 	case InputKey:
+		if modifierKeysym(ev.Keysym) {
+			return false // Modifiers carries modifier state; the key itself does nothing
+		}
 		shift, ctrl := ev.Modifiers&ModShift != 0, ev.Modifiers&ModCtrl != 0
-		key := keyEvent{Name: keysymName(ev.Keysym), Pressed: ev.Pressed, Repeat: ev.Repeat, Shift: shift, Ctrl: ctrl}
+		key := keyEvent{Name: keysymName(ev.Keysym), Pressed: ev.Pressed, Repeat: ev.Repeat, Shift: shift, Ctrl: ctrl, Alt: ev.Modifiers&ModAlt != 0, Super: ev.Modifiers&ModSuper != 0}
 		if len(ev.Text) > 0 {
 			key.Text = string(ev.Text)
 		}
@@ -552,14 +555,28 @@ func keysymName(sym uint32) string {
 	case keysymEscape:
 		return "escape"
 	}
-	// Letters and digits are named for shortcuts (Frame.Keys).
+	// Letters, digits and F1–F12 are named for shortcuts (Frame.Keys).
 	switch {
+	case sym >= keysymF1 && sym < keysymF1+12:
+		return fNames[sym-keysymF1]
 	case sym >= 'a' && sym <= 'z', sym >= '0' && sym <= '9':
 		return asciiNames[sym]
 	case sym >= 'A' && sym <= 'Z':
 		return asciiNames[sym-'A'+'a']
 	}
 	return ""
+}
+
+// keysymF1 is XK_F1; F2–F12 follow it.
+const keysymF1 = 0xffbe
+
+var fNames = [12]string{"f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"}
+
+// modifierKeysym reports Shift, Control, Caps/Shift Lock, Meta, Alt, Super,
+// Hyper (XK_Shift_L..XK_Hyper_R), AltGr (ISO_Level3_Shift and friends) and
+// Num Lock.
+func modifierKeysym(sym uint32) bool {
+	return sym >= 0xffe1 && sym <= 0xffee || sym >= 0xfe01 && sym <= 0xfe13 || sym == 0xff7e || sym == 0xff7f
 }
 
 // asciiNames holds the key name of each ASCII keysym, without allocating.

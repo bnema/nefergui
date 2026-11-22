@@ -180,6 +180,7 @@ func (n Node) virtualBody(scroll Node, count int, rowHeight, s float64, moved bo
 	_, first, last, gap := virtualWindow(count, rowHeight, virtualViewport(scroll), s)
 	total, height := virtualExtent(count, rowHeight)
 	scroll.element.virtualTotal = total
+	scroll.element.vcount, scroll.element.vrow = count, rowHeight
 	content = scroll.child("vlcontent", "", nil)
 	content.element.fixedH, content.element.hasFixedH = height, true
 	spacer := content.child("vlspacer", "", nil)

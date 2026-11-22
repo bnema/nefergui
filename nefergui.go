@@ -136,6 +136,10 @@ type Rows = ui.Rows
 // shortcuts.
 type KeyPress = ui.KeyPress
 
+// ScrollLineStep is the distance in logical pixels one arrow key scrolls;
+// use it for app scroll keys (j/k) so they match the arrows.
+const ScrollLineStep = ui.ScrollLineStep
+
 // Table is the frame-scoped handle of a Table: First, Last, Row, Changed,
 // Activated, SortChanged and Resized. Do not retain it between frames.
 // Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Table.

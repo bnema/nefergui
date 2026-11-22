@@ -107,7 +107,7 @@ func (m *scrollMotion) ScrollBy(delta float64, now time.Time) {
 		m.vel = 0
 	}
 	m.mode = scrollAnimate
-	m.last = now
+	m.later(now)
 }
 
 // ScrollTo animates toward p, keeping the current velocity.
@@ -118,7 +118,15 @@ func (m *scrollMotion) ScrollTo(p float64, now time.Time) {
 	}
 	m.target = p
 	m.mode = scrollAnimate
-	m.last = now
+	m.later(now)
+}
+
+// later moves the clock to now unless now lags the last step (an event time
+// older than the frame clock), which would replay that interval.
+func (m *scrollMotion) later(now time.Time) {
+	if now.After(m.last) {
+		m.last = now
+	}
 }
 
 // MoveBy moves the position 1:1 (finger on touchpad) and records the delta
@@ -193,7 +201,7 @@ func (m *scrollMotion) Step(now time.Time, max float64) (pos float64, active boo
 		m.target = math.Max(0, math.Min(max, m.target))
 	}
 	m.advance(now, 0, max)
-	m.last = now
+	m.later(now)
 	return m.pos, m.Active()
 }
 

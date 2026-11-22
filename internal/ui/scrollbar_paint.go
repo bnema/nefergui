@@ -320,7 +320,7 @@ func (r *runtime) barPointer(in platformInput) (handled, changed bool) {
 	if bar.vertical {
 		m, view = &a.y, n.Content.H
 	}
-	page := math.Max(scrollLine, 0.9*view)
+	page := math.Max(ScrollLineStep, 0.9*view)
 	if at < lo {
 		page = -page
 	}

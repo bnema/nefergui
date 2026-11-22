@@ -61,7 +61,8 @@ type runtime struct {
 	// deadline is the earliest wakeAt of the last committed frame; zero when
 	// none. Build runs without input once it has passed.
 	deadline              time.Time
-	keys, keyBuf          []KeyPress // unconsumed keys pending, and the storage the frame reports
+	keys, keyBuf          []KeyPress             // unconsumed keys pending, and the storage the frame reports
+	frameScroll           map[string]layout.Size // the frame's copy of state.scroll
 	clipboard             edit.Clipboard
 	pasteCtx              context.Context
 	pasteCancel           context.CancelFunc
@@ -155,6 +156,16 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	gen := r.generation
 	previous := r.committed
 	state := r.state
+	// The view reads scroll offsets while input writes r.state.scroll: give
+	// it a copy, reusing one map across frames.
+	if r.frameScroll == nil {
+		r.frameScroll = make(map[string]layout.Size, len(r.state.scroll))
+	}
+	clear(r.frameScroll)
+	for k, v := range r.state.scroll {
+		r.frameScroll[k] = v
+	}
+	state.scroll = r.frameScroll
 	width, height := r.width, r.height
 	r.mu.Unlock()
 	// Build in the arena that does not hold the committed tree, which this

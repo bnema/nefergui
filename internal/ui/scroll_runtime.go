@@ -180,61 +180,44 @@ func (r *runtime) stepScrolls(now time.Time) bool {
 	return moving
 }
 
-// scrollLine is the distance (px) of one arrow key scroll.
-const scrollLine = 40.0
+// ScrollLineStep is the distance (logical px) of one arrow key scroll. Apps
+// that scroll with their own keys (j/k) can use it to match the arrows.
+const ScrollLineStep = 40.0
 
 // KeyPress is a key press no control, layer, editor or scroller consumed.
 // Name is a navigation or editing key name ("down", "page_up", "return",
-// "escape", ...), a lowercase letter or a digit, or empty for other keys;
-// Text is the typed text, if any.
+// "escape", ...), "f1" to "f12", a lowercase letter or a digit, or empty for
+// other keys; Text is the typed text, if any. Pure modifier keys are never
+// reported.
 type KeyPress struct {
-	Name, Text          string
-	Shift, Ctrl, Repeat bool
+	Name, Text                      string
+	Shift, Ctrl, Alt, Super, Repeat bool
 }
 
 // Keys returns the key presses since the last frame that nothing consumed,
 // in arrival order: the hook for app shortcuts. A key that scrolled, moved
-// focus, edited text or drove a menu or list is not reported. The slice is
+// focus, edited text or drove a menu or list is not reported, and nothing is
+// while a menu or a dialog is on top: they own the keyboard. The slice is
 // reused and valid until the next frame.
 func (f *Frame) Keys() []KeyPress { return f.keys }
 
-// unconsumedKey records a key press for Frame.Keys. Call it with r.mu held.
-// An open menu owns the keyboard: nothing reaches the app behind it.
-func (r *runtime) unconsumedKey(k keyEvent) {
-	if top := r.topLayer(); top != nil && top.layerKind == layerMenu {
-		return
+// unconsumedKey records a key press for Frame.Keys and reports whether it
+// did. Call it with r.mu held.
+func (r *runtime) unconsumedKey(k keyEvent) bool {
+	if top := r.topLayer(); top != nil && (top.layerKind == layerMenu || top.layerKind == layerDialog) {
+		return false
 	}
-	r.keys = append(r.keys, KeyPress{Name: k.Name, Text: k.Text, Shift: k.Shift, Ctrl: k.Ctrl, Repeat: k.Repeat})
+	r.keys = append(r.keys, KeyPress{Name: k.Name, Text: k.Text, Shift: k.Shift, Ctrl: k.Ctrl, Alt: k.Alt, Super: k.Super, Repeat: k.Repeat})
+	return true
 }
 
-// keyScroller returns the scroller keys apply to: the nearest scrollable
-// ancestor-or-self of the focus, else of the element under the pointer.
-// Neither search leaves a layer. Call it with r.mu held.
-func (r *runtime) keyScroller() *layout.Result {
-	find := func(e *element) *layout.Result {
-		for ; e != nil; e = e.parent {
-			if n := resultByID(r.output.Tree, idKey(e.identity)); scrollable(e, n) {
-				return n
-			}
-			if e.layer {
-				break
-			}
-		}
-		return nil
-	}
-	if n := find(r.lookup(idKey(r.state.focus))); n != nil {
-		return n
-	}
-	if r.state.inside {
-		return find(r.hit(r.state.x, r.state.y))
-	}
-	return nil
-}
-
-// scrollKey animates the active scroller for an unconsumed navigation key
-// and reports whether the key was used. Repeats chain from the destination.
+// scrollKey animates a scroller for an unconsumed navigation key and reports
+// whether one moved. It tries the scrollable ancestors-or-self of the focus,
+// then of the element under the pointer, nearest first, without leaving a
+// layer, and uses the first that can move that way. Repeats chain from the
+// destination. Call it with r.mu held.
 func (r *runtime) scrollKey(name string, in platformInput) bool {
-	if in.Ctrl {
+	if in.Ctrl || in.Key.Alt || in.Key.Super {
 		return false
 	}
 	switch name {
@@ -250,42 +233,80 @@ func (r *runtime) scrollKey(name string, in platformInput) bool {
 			return false
 		}
 	}
-	n := r.keyScroller()
-	if n == nil {
-		return false
-	}
 	at := in.Time
 	if at.IsZero() {
 		at = time.Now()
 	}
-	a := r.scrollAxesFor(n.ID)
+	try := func(e *element) bool {
+		for ; e != nil; e = e.parent {
+			if n := r.outputIndex.find(r.output.Tree, idKey(e.identity)); scrollable(e, n) && r.keyScrollOn(e, n, name, in.Shift, at) {
+				return true
+			}
+			if e.layer {
+				break
+			}
+		}
+		return false
+	}
+	if try(r.lookup(idKey(r.state.focus))) {
+		return true
+	}
+	return r.state.inside && try(r.hit(r.state.x, r.state.y))
+}
+
+// keyScrollOn applies a navigation key to scroller e and reports whether its
+// destination moved. Virtual bodies step in row space, so a page is a page
+// of rows also on capped lists.
+func (r *runtime) keyScrollOn(e *element, n *layout.Result, name string, shift bool, at time.Time) bool {
+	vertical := name != "left" && name != "right"
+	if !axisScrolls(e.computed.Style, layoutKind(e) == layout.Scroll, vertical) {
+		return false
+	}
 	max := scrollMax(n)
-	page := math.Max(scrollLine, 0.9*n.Content.H)
-	m, limit, d := &a.y, max.H, 0.0
+	limit, view := max.H, n.Content.H
+	if !vertical {
+		limit, view = max.W, n.Content.W
+	}
+	if limit <= 0 {
+		return false
+	}
+	a := r.scrollAxesFor(n.ID)
+	m := &a.y
+	if !vertical {
+		m = &a.x
+	}
+	page := math.Max(ScrollLineStep, 0.9*view)
+	d := 0.0
 	switch name {
-	case "up":
-		d = -scrollLine
-	case "down":
-		d = scrollLine
-	case "left":
-		m, limit, d = &a.x, max.W, -scrollLine
-	case "right":
-		m, limit, d = &a.x, max.W, scrollLine
+	case "up", "left":
+		d = -ScrollLineStep
+	case "down", "right":
+		d = ScrollLineStep
 	case "page_up":
 		d = -page
 	case "page_down", "space":
 		d = page
-		if name == "space" && in.Shift {
+		if name == "space" && shift {
 			d = -page
 		}
-	case "home":
-		m.ScrollTo(0, at)
-	case "end":
-		m.ScrollTo(limit, at)
 	}
-	if d != 0 {
-		m.ScrollTo(math.Max(0, math.Min(limit, m.Target()+d)), at)
+	cur := math.Max(0, math.Min(limit, m.Target()))
+	var dest float64
+	switch {
+	case name == "home":
+		dest = 0
+	case name == "end":
+		dest = limit
+	case vertical && e.vcount > 0:
+		o := virtualOffset(e.vcount, e.vrow, view, cur) + d
+		dest = virtualScroll(e.vcount, e.vrow, view, o)
+	default:
+		dest = math.Max(0, math.Min(limit, cur+d))
 	}
+	if math.Abs(dest-cur) < 0.5 {
+		return false // at the end that way: an outer scroller may move
+	}
+	m.ScrollTo(dest, at)
 	r.stepAxes(n.ID, a, at, max)
 	return true
 }
@@ -318,14 +339,25 @@ func (f *Frame) scrollDest(id string) float64 {
 // applyScrollRequests starts the motions the view asked for and reports
 // whether any started. Call it with r.mu held.
 func (r *runtime) applyScrollRequests(reqs []scrollRequest, now time.Time) bool {
+	moving := false
 	for _, q := range reqs {
+		a := r.scrollAxesFor(q.id)
+		if !a.y.Active() && r.snapScroll(a.y.Pos()) == r.snapScroll(q.target) {
+			continue // already there: no motion, no wake
+		}
 		if r.state.scroll == nil {
 			r.state.scroll = make(map[string]layout.Size)
 		}
 		if _, ok := r.state.scroll[q.id]; !ok {
 			r.state.scroll[q.id] = layout.Size{}
 		}
-		r.scrollAxesFor(q.id).y.ScrollTo(q.target, now)
+		a.y.ScrollTo(q.target, now)
+		if n := r.outputIndex.find(r.output.Tree, q.id); n != nil {
+			r.stepAxes(q.id, a, now, scrollMax(n)) // settles a target past the end
+		}
+		if a.y.Active() {
+			moving = true
+		}
 	}
-	return len(reqs) > 0
+	return moving
 }

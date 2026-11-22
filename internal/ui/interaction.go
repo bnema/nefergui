@@ -33,6 +33,7 @@ type keyEvent struct {
 	Name, Text      string
 	Pressed, Repeat bool
 	Shift, Ctrl     bool
+	Alt, Super      bool
 }
 
 const pointerPrimary uint32 = 0x110   // Linux BTN_LEFT
@@ -639,6 +640,10 @@ func (r *runtime) route(in platformInput) {
 				case "left", "right", "up", "down", "home", "end", "page_up", "page_down":
 					queue(e, "slider-key")
 					r.pending[len(r.pending)-1].Text = name
+				default:
+					if r.unconsumedKey(in.Key) { // shortcuts such as Ctrl+S reach the app
+						changed = true
+					}
 				}
 			} else if e.numeric && (name == "up" || name == "down" || name == "page_up" || name == "page_down") {
 				r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "number-step", Text: name})
@@ -682,21 +687,22 @@ func (r *runtime) route(in platformInput) {
 					}
 					if typable(in.Key.Text) && !in.Ctrl {
 						r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "text", Text: in.Key.Text})
-					} else {
-						r.unconsumedKey(in.Key) // shortcuts such as Ctrl+S reach the app
+						changed = true
+					} else if r.unconsumedKey(in.Key) { // shortcuts such as Ctrl+S reach the app
+						changed = true
 					}
-					changed = true
 				}
 			}
 			break
 		}
 		if e := r.lookup(idKey(s.focus)); focusable(e) && e.typ == "splitter" {
+			handled := false
 			switch name {
 			case "left", "right", "up", "down", "home", "end":
 				r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "split-key", Text: name, Shift: in.Shift})
-				changed = true
+				changed, handled = true, true
 			}
-			if changed {
+			if handled {
 				break
 			}
 		}
@@ -762,8 +768,7 @@ func (r *runtime) route(in platformInput) {
 		default:
 			unconsumed = true
 		}
-		if unconsumed {
-			r.unconsumedKey(in.Key)
+		if unconsumed && r.unconsumedKey(in.Key) {
 			changed = true
 		}
 	}

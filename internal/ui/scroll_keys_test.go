@@ -2,6 +2,8 @@ package ui
 
 import (
 	"testing"
+
+	"bnema.dev/nefergui/internal/css"
 	"testing/synctest"
 	"time"
 )
@@ -34,8 +36,8 @@ func TestScrollKeysNilSelectionFallThrough(t *testing.T) {
 		down.Key.Repeat = true
 		h.r.route(down) // chains from the destination, not the position
 		settleVirtual(t, h)
-		if got := vlScroll(h); got != 2*scrollLine {
-			t.Fatalf("scroll %v, want %v", got, 2*scrollLine)
+		if got := vlScroll(h); got != 2*ScrollLineStep {
+			t.Fatalf("scroll %v, want %v", got, 2*ScrollLineStep)
 		}
 		h.r.route(key("end"))
 		settleVirtual(t, h)
@@ -154,7 +156,7 @@ func TestScrollKeysReportsUnconsumed(t *testing.T) {
 			t.Fatalf("keys %+v", got)
 		}
 		h.settle(t)
-		if len(got) != 1 || h.y() != scrollLine {
+		if len(got) != 1 || h.y() != ScrollLineStep {
 			t.Fatalf("keys reported twice or no scroll: %+v %v", got, h.y())
 		}
 	})
@@ -222,4 +224,178 @@ func TestRowsScrollToTopRowCapped(t *testing.T) {
 			t.Fatalf("rows [%d,%d)", h2.first, h2.last)
 		}
 	})
+}
+
+// keysView wraps view and collects the frame's Keys.
+func keysView(view func(*Frame), got *[]KeyPress) func(*Frame) {
+	return func(f *Frame) { *got = append(*got, f.Keys()...); view(f) }
+}
+
+func TestScrollRequestAtPositionDoesNotWake(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newVirtual(1000, 20)
+		view := func(f *Frame) {
+			rows := f.Root().VirtualList(h.count, h.rh, nil, Key("vl"), Inline(h.listHeight))
+			for i := rows.First(); i < rows.Last(); i++ {
+				rows.Row(i).Text("row")
+			}
+			rows.ScrollTo(h.count - 1) // past the end: clamps to the tail
+		}
+		h.r.Redraw()
+		frames := 0
+		for h.r.Build(view) {
+			time.Sleep(16 * time.Millisecond)
+			if frames++; frames > 100 {
+				t.Fatal("ScrollTo at the tail keeps waking")
+			}
+		}
+		if got := vlScroll(h); got != 1000*20-200 {
+			t.Fatalf("offset %v", got)
+		}
+	})
+}
+
+func TestScrollKeyAtEdgeIsUnconsumed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRuntime()
+		r.styles = css.Compile(css.UA(), css.Parse(`scroll.o{width:200px;height:200px} scroll.i{width:200px;height:100px;flex-shrink:0} box.c{height:400px;flex-shrink:0}`))
+		var got []KeyPress
+		var outer, inner string
+		view := keysView(func(f *Frame) {
+			o := f.Root().Scroll(Class("o"))
+			outer = idKey(o.element.identity)
+			in := o.Scroll(Class("i"))
+			inner = idKey(in.element.identity)
+			in.Box(Class("c"))
+			o.Box(Class("c"))
+		}, &got)
+		r.Build(view)
+		r.route(platformInput{Kind: "motion", X: 10, Y: 10})
+		r.route(key("up"))
+		r.Build(view)
+		if len(got) != 1 || got[0].Name != "up" {
+			t.Fatalf("up at the top: keys %+v", got)
+		}
+		// Inner at its end: End then Down moves the outer scroller.
+		r.route(key("end"))
+		r.Build(view)
+		for r.Build(view) {
+			time.Sleep(16 * time.Millisecond)
+		}
+		if r.state.scroll[inner].H != 300 || r.state.scroll[outer].H != 0 {
+			t.Fatalf("end: inner %v outer %v", r.state.scroll[inner].H, r.state.scroll[outer].H)
+		}
+		r.route(key("down"))
+		for r.Build(view) {
+			time.Sleep(16 * time.Millisecond)
+		}
+		if r.state.scroll[outer].H != ScrollLineStep {
+			t.Fatalf("outer %v after down at inner end", r.state.scroll[outer].H)
+		}
+	})
+}
+
+func TestScrollKeyPageCappedList(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newVirtual(10_000_000, 20)
+		var top int
+		view := func(f *Frame) {
+			rows := f.Root().VirtualList(h.count, h.rh, nil, Key("vl"), Inline(h.listHeight))
+			for i := rows.First(); i < rows.Last(); i++ {
+				rows.Row(i).Text("row")
+			}
+			top = rows.TopRow()
+		}
+		h.r.Build(view)
+		h.r.route(key("tab"))
+		h.r.route(key("page_down"))
+		for h.r.Build(view) {
+			time.Sleep(16 * time.Millisecond)
+		}
+		h.r.Redraw()
+		h.r.Build(view)
+		if want := int(0.9 * 200 / 20); top < want-1 || top > want+1 {
+			t.Fatalf("page_down top row %d, want about %d", top, want)
+		}
+	})
+}
+
+func TestScrollKeysSliderShortcut(t *testing.T) {
+	r := newRuntime()
+	v := 0.5
+	var got []KeyPress
+	view := keysView(func(f *Frame) { f.Root().Slider("Volume", &v, 0, 1, 0.1) }, &got)
+	r.Build(view)
+	r.route(key("tab"))
+	r.Build(view)
+	s := key("s")
+	s.Ctrl, s.Key.Ctrl = true, true
+	r.route(s)
+	r.Build(view)
+	if len(got) != 1 || got[0].Name != "s" || !got[0].Ctrl {
+		t.Fatalf("keys %+v", got)
+	}
+}
+
+func TestKeyPressModifiers(t *testing.T) {
+	h := newScrollHarness()
+	rd := &Renderer{rt: h.r}
+	var got []KeyPress
+	view := keysView(h.view, &got)
+	h.r.route(platformInput{Kind: "motion", X: 10, Y: 10})
+	if rd.Input(&Input{Kind: InputKey, Keysym: 0xffe9, Pressed: true}) { // Alt_L
+		t.Fatal("a pure modifier key asked for a redraw")
+	}
+	rd.Input(&Input{Kind: InputKey, Keysym: 0xff54, Pressed: true, Modifiers: ModAlt})   // Alt+Down
+	rd.Input(&Input{Kind: InputKey, Keysym: 0xffc2, Pressed: true, Modifiers: ModSuper}) // Super+F5
+	h.r.Build(view)
+	if len(got) != 2 || got[0].Name != "down" || !got[0].Alt || got[1].Name != "f5" || !got[1].Super || h.y() != 0 {
+		t.Fatalf("keys %+v scroll %v", got, h.y())
+	}
+}
+
+func TestKeysGatedByDialog(t *testing.T) {
+	r := newRuntime()
+	open := true
+	var got []KeyPress
+	view := keysView(func(f *Frame) {
+		f.Root().Text("app")
+		if d, ok := f.Dialog(&open); ok {
+			d.Button("OK")
+		}
+	}, &got)
+	r.Build(view)
+	r.Redraw()
+	r.Build(view)
+	j := key("j")
+	j.Key.Text = "j"
+	r.route(j)
+	r.Build(view)
+	if len(got) != 0 {
+		t.Fatalf("keys reached the app under a dialog: %+v", got)
+	}
+}
+
+func TestScrollMotionEventTimeBehindStep(t *testing.T) {
+	var m scrollMotion
+	m.Step(ms(100), 1000)
+	m.ScrollBy(100, ms(90)) // event stamped before the last step
+	if !m.last.Equal(ms(100)) {
+		t.Fatalf("clock rewound to %v", m.last)
+	}
+}
+
+func TestScrollFrameSnapshotRace(t *testing.T) {
+	h := newVirtual(10000, 20)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range 200 {
+			h.r.route(platformInput{Kind: "axis", X: 10, Y: 10, DY: float64(i % 7)})
+		}
+	}()
+	for range 50 {
+		h.build()
+	}
+	<-done
 }
