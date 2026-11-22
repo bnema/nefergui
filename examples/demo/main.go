@@ -248,20 +248,13 @@ func (d *demo) Pointer(ev *neferclient.PointerEvent) {
 			in.Modifiers = d.heldKeys.mods()
 		}
 	case neferclient.PointerAxis:
-		// neferclient v0.5 reports no axis source: a wheel carries value120,
-		// anything else is treated as a touchpad finger.
-		in.Kind, in.DX, in.DY, in.Source = nefergui.InputPointerAxis, ev.DX, ev.DY, nefergui.AxisSourceFinger
-		if ev.Value120 != 0 {
-			in.Source = nefergui.AxisSourceWheel
-			if ev.Axis == neferclient.AxisHorizontal {
-				in.Value120X = ev.Value120
-			} else {
-				in.Value120Y = ev.Value120
-			}
-		}
-	case neferclient.PointerAxisStop:
-		in.Kind, in.Source = nefergui.InputPointerAxis, nefergui.AxisSourceFinger
-		in.StopX, in.StopY = ev.Axis == neferclient.AxisHorizontal, ev.Axis == neferclient.AxisVertical
+		// One event per wl_pointer frame; a stop-only frame (zero deltas)
+		// is forwarded too: it ends a touchpad scroll into a fling.
+		in.Kind, in.DX, in.DY = nefergui.InputPointerAxis, ev.DX, ev.DY
+		in.Source = axisSource(ev.Source)
+		in.Value120X, in.Value120Y = ev.Value120X, ev.Value120Y
+		in.StopX, in.StopY = ev.StopX, ev.StopY
+		in.Time = time.Duration(ev.Time) * time.Millisecond
 	default:
 		return
 	}
@@ -468,4 +461,19 @@ func (k modKeys) mods() nefergui.Modifiers {
 		m |= nefergui.ModCtrl
 	}
 	return m
+}
+
+// axisSource converts a neferclient axis source.
+func axisSource(s neferclient.AxisSource) nefergui.AxisSource {
+	switch s {
+	case neferclient.AxisSourceWheel:
+		return nefergui.AxisSourceWheel
+	case neferclient.AxisSourceFinger:
+		return nefergui.AxisSourceFinger
+	case neferclient.AxisSourceContinuous:
+		return nefergui.AxisSourceContinuous
+	case neferclient.AxisSourceWheelTilt:
+		return nefergui.AxisSourceWheelTilt
+	}
+	return nefergui.AxisSourceUnknown
 }

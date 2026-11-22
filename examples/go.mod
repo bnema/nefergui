@@ -6,7 +6,7 @@ go 1.27
 replace bnema.dev/nefergui => ../
 
 require (
-	bnema.dev/neferclient v0.5.1
+	bnema.dev/neferclient v0.6.0
 	bnema.dev/nefergui v0.0.0-00010101000000-000000000000
 )
 
