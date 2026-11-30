@@ -66,8 +66,9 @@ type runtime struct {
 	keys, keyBuf          []KeyPress             // unconsumed keys pending, and the storage the frame reports
 	frameScroll           map[string]layout.Size // the frame's copy of state.scroll
 	clipboard             edit.Clipboard
-	pasteCtx              context.Context
-	pasteCancel           context.CancelFunc
+	pasteCtx              context.Context    // root of every paste; cancelled on Close
+	pasteRootCancel       context.CancelFunc // cancels pasteCtx
+	pasteCancel           context.CancelFunc // cancels the in-flight paste only
 	pasteID               uint64
 	ime                   edit.IME
 	redraw                bool
