@@ -160,6 +160,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	previous := r.committed
 	state := r.state
 	r.state.pressed = nil // the press edge belongs to this frame
+	r.state.listPressed, r.state.listSecondary, r.state.listDragEnd = nil, nil, nil
 	// The view reads scroll offsets while input writes r.state.scroll: give
 	// it a copy, reusing one map across frames.
 	if r.frameScroll == nil {
@@ -318,8 +319,16 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	}
 	if r.state.capture != nil && resultByID(r.output.Tree, idKey(r.state.capture)) == nil {
 		r.state.capture = nil
-		r.state.down = false
 		r.state.dragged = false // the dragged node is gone; nothing to deliver to
+		// A row scrolled out of a list keeps the button held for Rows.Press.
+		if r.state.pressList == nil || resultByID(r.output.Tree, idKey(r.state.pressList)) == nil {
+			r.state.down = false
+		}
+		r.redraw = true
+	}
+	if r.state.pressList != nil && resultByID(r.output.Tree, idKey(r.state.pressList)) == nil {
+		r.state.pressList, r.state.listDragged = nil, false // the list is gone
+		r.state.down = r.state.down && r.state.capture != nil
 		r.redraw = true
 	}
 	if r.state.space != nil && (resultByID(r.output.Tree, idKey(r.state.space)) == nil || !focusable(r.lookup(idKey(r.state.space)))) {

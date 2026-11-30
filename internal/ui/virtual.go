@@ -313,6 +313,38 @@ func (r Rows) Visible() int {
 	return max(1, min(r.count, int(math.Floor(r.viewport/r.rowHeight+1e-6))))
 }
 
+// Press is the gesture that started on a row of the list: a press whose
+// interactive target is a row or a Pressable inside one; buttons and other
+// controls inside rows keep their own events. It is readable before any Row
+// call and keeps working after the pressed row leaves [First, Last), so a
+// drag that scrolls the list still ends with DragEnded (release, focus loss
+// or input reset). Pressed, Held, Dragging, DragEnded, Clicks, Modifiers,
+// SecondaryPressed, Pointer and Origin are meaningful; Activated,
+// DoubleActivated and Hovered are always false.
+func (r Rows) Press() PressEvent {
+	if !r.box.valid() {
+		return PressEvent{}
+	}
+	st := &r.box.frame.state
+	id := r.box.element.identity
+	ev := PressEvent{x: st.x, y: st.y, mods: st.pressMods}
+	ev.held = id.same(st.pressList) && st.down && st.button == pointerPrimary
+	ev.dragging = ev.held && st.listDragged
+	ev.secondary = id.same(st.listSecondary)
+	if id.same(st.listPressed) {
+		ev.pressed, ev.clicks = true, st.clicks
+		ev.x, ev.y = st.listOriginX, st.listOriginY
+	}
+	if id.same(st.listDragEnd) {
+		ev.dragEnded = true
+		ev.x, ev.y = st.listEndX, st.listEndY
+	}
+	if ev.held || ev.dragEnded {
+		ev.originX, ev.originY = st.listOriginX, st.listOriginY
+	}
+	return ev
+}
+
 // Changed reports that the selection changed this frame.
 func (r Rows) Changed() bool { return r.changed }
 

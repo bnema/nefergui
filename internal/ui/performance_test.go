@@ -856,3 +856,24 @@ func TestAllocPressSequence(t *testing.T) {
 		t.Fatal("presses not reported")
 	}
 }
+
+// TestAllocRowsPressSequence guards that Rows.Press tracking adds no
+// allocation to a click on a list row: compared with a plain redraw of the
+// same view, the only extra one is the row pressable's "activate" event, as
+// in TestAllocPressSequence.
+func TestAllocRowsPressSequence(t *testing.T) {
+	h := newRowsPress()
+	h.route(platformInput{Kind: "motion", X: 100, Y: 50})
+	step := func() {
+		h.route(platformInput{Kind: "press", X: 100, Y: 50, Ctrl: true})
+		h.route(platformInput{Kind: "release", X: 100, Y: 50})
+		h.r.Build(h.view)
+	}
+	for range 10 {
+		step()
+	}
+	base := testing.AllocsPerRun(100, h.frame)
+	if n := testing.AllocsPerRun(100, step); n > base+1 {
+		t.Fatalf("list press allocations: %.0f, redraw %.0f", n, base)
+	}
+}

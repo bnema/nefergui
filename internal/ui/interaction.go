@@ -41,35 +41,40 @@ const pointerPrimary uint32 = 0x110   // Linux BTN_LEFT
 const pointerSecondary uint32 = 0x111 // Linux BTN_RIGHT
 
 type interactionState struct {
-	hover, capture, focus, space *identity
-	pressHover                   *identity // pressable owning the hovered element
-	button                       uint32
-	down, visible, inside        bool
-	x, y                         float64
-	lastTextPress                time.Time
-	lastTextX, lastTextY         float64
-	lastTextTarget               *identity
-	lastPress                    time.Time // last primary press on a pressable
-	lastPressX, lastPressY       float64
-	lastPressTarget              *identity
-	pressX, pressY               float64   // primary press point on a pressable
-	dragged                      bool      // the captured pressable passed the drag threshold
-	pressSeq                     uint64    // counts primary presses on pressables
-	pressShift, pressCtrl        bool      // modifiers held at the last press
-	pressMods                    Modifiers // held modifiers at the last press (no lock bits)
-	clickAt                      time.Time // last press of the Clicks sequence
-	clickX, clickY               float64
-	clickTarget                  *identity
-	clicks                       int         // Clicks of the last press, 1 to 3
-	pressed                      *identity   // pressable pressed since the last frame; no event, so no allocation
-	hoverSince                   time.Time   // when hover last changed
-	tipHidden                    *identity   // tooltip owner hidden by a press, until hover leaves it
-	tipOwner                     *identity   // tooltip owner of the hovered element; hoverSince restarts when it changes
-	menuPending                  menuPending // last highlight queued in the top menu, until it commits
-	scroll                       map[string]layout.Size
-	motion                       map[string]*scrollAxes // scroll animation by scroller ID
-	barHover                     scrollbarBar           // scrollbar zone under the pointer
-	barDrag                      scrollbarDrag          // thumb drag in progress
+	hover, capture, focus, space            *identity
+	pressHover                              *identity // pressable owning the hovered element
+	button                                  uint32
+	down, visible, inside                   bool
+	x, y                                    float64
+	lastTextPress                           time.Time
+	lastTextX, lastTextY                    float64
+	lastTextTarget                          *identity
+	lastPress                               time.Time // last primary press on a pressable
+	lastPressX, lastPressY                  float64
+	lastPressTarget                         *identity
+	pressX, pressY                          float64   // primary press point on a pressable
+	dragged                                 bool      // the captured pressable passed the drag threshold
+	pressSeq                                uint64    // counts primary presses on pressables
+	pressShift, pressCtrl                   bool      // modifiers held at the last press
+	pressMods                               Modifiers // held modifiers at the last press (no lock bits)
+	clickAt                                 time.Time // last press of the Clicks sequence
+	clickX, clickY                          float64
+	clickTarget                             *identity
+	clicks                                  int       // Clicks of the last press, 1 to 3
+	pressed                                 *identity // pressable pressed since the last frame; no event, so no allocation
+	pressList                               *identity // index container (virtual list, table body) owning the primary press, until release
+	listDragged                             bool      // the press on pressList passed the drag threshold
+	listOriginX, listOriginY                float64
+	listPressed, listSecondary, listDragEnd *identity   // index container edges, cleared once a frame takes them
+	listEndX, listEndY                      float64     // pointer at listDragEnd
+	hoverSince                              time.Time   // when hover last changed
+	tipHidden                               *identity   // tooltip owner hidden by a press, until hover leaves it
+	tipOwner                                *identity   // tooltip owner of the hovered element; hoverSince restarts when it changes
+	menuPending                             menuPending // last highlight queued in the top menu, until it commits
+	scroll                                  map[string]layout.Size
+	motion                                  map[string]*scrollAxes // scroll animation by scroller ID
+	barHover                                scrollbarBar           // scrollbar zone under the pointer
+	barDrag                                 scrollbarDrag          // thumb drag in progress
 }
 
 func (s interactionState) flags(e *element) css.StateFlags {
@@ -488,6 +493,10 @@ func (r *runtime) apply(in platformInput) {
 			}
 			s.dragged = false
 		}
+		if s.pressList != nil {
+			r.endListPress()
+			changed = true
+		}
 		if s.inside || s.hover != nil || s.pressHover != nil || s.down || s.capture != nil || s.space != nil {
 			s.inside = false
 			s.hover = nil
@@ -572,6 +581,15 @@ func (r *runtime) apply(in platformInput) {
 		hit := target // wheel scrolling bubbles from the deepest element
 		target = interactive(target)
 		if s.down && s.button == pointerPrimary && in.Kind == "motion" {
+			if s.pressList != nil {
+				if !s.listDragged && math.Hypot(in.X-s.listOriginX, in.Y-s.listOriginY) > 4 {
+					s.listDragged = true
+					s.clickTarget = nil
+				}
+				if s.listDragged {
+					changed = true // Rows.Press reports the pointer
+				}
+			}
 			captured := r.lookup(idKey(s.capture))
 			if captured != nil && pressLike(captured.typ) && !captured.disabled {
 				if !s.dragged && math.Hypot(in.X-s.pressX, in.Y-s.pressY) > 4 {
@@ -627,11 +645,18 @@ func (r *runtime) apply(in platformInput) {
 					}
 					s.clickAt, s.clickX, s.clickY, s.clickTarget = at, in.X, in.Y, target.identity
 					s.pressed = target.identity // the press edge, cleared once a frame takes it
+					if l := rowList(target); l != nil {
+						s.pressList, s.listPressed, s.listDragged = l.identity, l.identity, false
+						s.listOriginX, s.listOriginY = in.X, in.Y
+					}
 					s.pressX, s.pressY, s.dragged = in.X, in.Y, false
 					s.pressSeq++
 				} else {
 					s.lastPress, s.lastPressTarget = time.Time{}, nil
 					s.clickTarget = nil
+					if l := rowList(target); l != nil && in.Button == pointerSecondary {
+						s.listSecondary = l.identity
+					}
 					if pressable && in.Button == pointerSecondary {
 						r.pending = append(r.pending, inputEvent{Target: target.identity, Kind: "secondary", X: in.X, Y: in.Y})
 					}
@@ -712,6 +737,7 @@ func (r *runtime) apply(in platformInput) {
 						}
 					}
 				}
+				r.endListPress()
 				s.down = false
 				s.capture = nil
 				s.dragged = false
@@ -958,4 +984,40 @@ func (r *runtime) setTextEngine(engine *text.Engine) {
 func (r *runtime) composing(id *identity) bool {
 	editor := r.edits[idKey(id)]
 	return editor != nil && editor.IMEActive() && editor.Preedit != ""
+}
+
+// rowList is the index container (virtual list or table body) whose row owns
+// a press target: a row itself or a Pressable inside one, without leaving
+// the layer. Other interactive controls in rows keep their own events.
+func rowList(target *element) *element {
+	if target == nil || (target.typ != "vlrow" && target.typ != "tablerow" && target.typ != "pressable") {
+		return nil
+	}
+	row := false
+	for p := target; p != nil && !p.layer; p = p.parent {
+		switch p.typ {
+		case "vlrow", "tablerow":
+			row = true
+		case "virtuallist", "tablebody":
+			if row {
+				return p
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
+// endListPress ends the primary press on an index container, with a
+// DragEnded edge when it dragged. The row may no longer be built. Call it
+// with r.mu held.
+func (r *runtime) endListPress() {
+	s := &r.state
+	if s.pressList == nil {
+		return
+	}
+	if s.listDragged {
+		s.listDragEnd, s.listEndX, s.listEndY = s.pressList, s.x, s.y
+	}
+	s.pressList, s.listDragged = nil, false
 }
