@@ -83,6 +83,8 @@ func applyOption(e *element, o any) {
 		e.disabled = o.disabled
 	case FocusableOption:
 		e.focusable = o.focusable
+	case NoKeyScrollOption:
+		e.noKeyScroll = true
 	case headingLevel:
 		e.level = int(o)
 	case editOnly:
@@ -149,6 +151,17 @@ func (FocusableOption) press(*element) {}
 
 // Focusable makes a pressable container reachable by keyboard traversal.
 func Focusable(v bool) FocusableOption { return FocusableOption{v} }
+
+// NoKeyScrollOption is the concrete type of NoKeyScroll. Exported only so the
+// root facade can return it.
+type NoKeyScrollOption struct{}
+
+func (NoKeyScrollOption) container(*element) {}
+
+// NoKeyScroll stops navigation keys from scrolling the container: with the
+// focus inside it, or the pointer over it, they reach Frame.Keys unconsumed
+// and no outer scroller takes them. Wheel and scrollbar scrolling still work.
+func NoKeyScroll() NoKeyScrollOption { return NoKeyScrollOption{} }
 
 // MenuOption accepts common CSS options, Disabled and Open for menu triggers.
 type MenuOption interface{ menu(*element) }

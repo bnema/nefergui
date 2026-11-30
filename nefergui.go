@@ -172,11 +172,12 @@ type (
 // These are the concrete internal option types, aliased so the constructors
 // below can return them without a second implementation.
 type (
-	commonOption    = ui.CommonOption
-	disabledOption  = ui.DisabledOption
-	focusableOption = ui.FocusableOption
-	openOption      = ui.OpenOption
-	tooltipOption   = ui.TooltipOption
+	commonOption      = ui.CommonOption
+	disabledOption    = ui.DisabledOption
+	focusableOption   = ui.FocusableOption
+	noKeyScrollOption = ui.NoKeyScrollOption
+	openOption        = ui.OpenOption
+	tooltipOption     = ui.TooltipOption
 )
 
 // Key identifies an element among its siblings across frames.
@@ -204,6 +205,13 @@ func Disabled(v bool) disabledOption { return ui.Disabled(v) }
 // Focusable makes a Pressable reachable by Tab; Enter and Space then
 // activate it. Pressables are not focusable by default.
 func Focusable(v bool) focusableOption { return ui.Focusable(v) }
+
+// NoKeyScroll stops navigation keys (arrows, Page Up/Down, Home, End,
+// Space) from scrolling the container, for example a VirtualList that moves
+// its own cursor: with the focus inside it or the pointer over it they reach
+// Frame.Keys unconsumed, and no outer scroller takes them. Wheel and
+// scrollbar scrolling still work.
+func NoKeyScroll() noKeyScrollOption { return ui.NoKeyScroll() }
 
 // Open hands a menu's open state to the application: the menu reads *p every
 // frame and writes it back when it opens or closes itself. Use it with MenuButton, Select

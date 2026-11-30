@@ -455,3 +455,107 @@ func TestScrollKeyFittingWrapperKeepsPointerFallback(t *testing.T) {
 		}
 	})
 }
+
+func TestNoKeyScrollLeavesKeysToTheApp(t *testing.T) {
+	names := []string{"down", "page_down", "end", "space", "home"}
+	for _, noKeys := range []bool{true, false} {
+		for _, via := range []string{"focus", "pointer"} {
+			synctest.Test(t, func(t *testing.T) {
+				h := newVirtual(1000, 20)
+				h.noKeys = noKeys
+				h.build()
+				if via == "focus" {
+					h.r.route(key("tab"))
+					h.r.Build(h.view)
+				} else {
+					h.r.route(platformInput{Kind: "motion", X: 10, Y: 10})
+				}
+				h.keys = nil
+				for _, n := range names[:4] {
+					h.r.route(key(n))
+					h.r.Build(h.view)
+				}
+				settleVirtual(t, h)
+				if noKeys {
+					if vlScroll(h) != 0 || len(h.keys) != 4 {
+						t.Fatalf("%s: scroll %v keys %+v", via, vlScroll(h), h.keys)
+					}
+					for i, k := range h.keys {
+						if k.Name != names[i] {
+							t.Fatalf("%s: keys %+v", via, h.keys)
+						}
+					}
+					h.r.route(key("home"))
+					h.r.Build(h.view)
+					if len(h.keys) != 5 {
+						t.Fatalf("%s: home consumed: %+v", via, h.keys)
+					}
+					return
+				}
+				// Without the option the list scrolls; only space, at the
+				// bottom edge after end, is left unconsumed.
+				if vlScroll(h) == 0 || len(h.keys) != 1 || h.keys[0].Name != "space" {
+					t.Fatalf("%s default: scroll %v keys %+v", via, vlScroll(h), h.keys)
+				}
+			})
+		}
+	}
+}
+
+func TestNoKeyScrollKeepsWheel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newVirtual(1000, 20)
+		h.noKeys = true
+		h.build()
+		h.r.route(platformInput{Kind: "motion", X: 10, Y: 10})
+		h.r.route(platformInput{Kind: "axis", X: 10, Y: 10, DY: 40})
+		settleVirtual(t, h)
+		if vlScroll(h) == 0 {
+			t.Fatal("wheel did not scroll")
+		}
+	})
+}
+
+func TestRowsVisible(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		count  int
+		rh     float64
+		height string
+		want   int
+	}{
+		{"exact", 1000, 20, "height:200px", 10},
+		{"partial row", 1000, 30, "height:200px", 6},
+		{"taller row", 1000, 300, "height:200px", 1},
+		{"few rows", 3, 20, "height:200px", 3},
+		{"empty", 0, 20, "height:200px", 0},
+	} {
+		h := newVirtual(tc.count, tc.rh)
+		h.listHeight = tc.height
+		h.build()
+		h.build()
+		if h.visible != tc.want {
+			t.Errorf("%s: visible %d, want %d", tc.name, h.visible, tc.want)
+		}
+	}
+	// The value ignores the scroll position, even mid-row.
+	synctest.Test(t, func(t *testing.T) {
+		h := newVirtual(1000, 30)
+		h.r.route(platformInput{Kind: "motion", X: 10, Y: 10})
+		h.r.route(platformInput{Kind: "axis", X: 10, Y: 10, DY: 45})
+		settleVirtual(t, h)
+		if vlScroll(h) == 0 || h.visible != 6 {
+			t.Fatalf("scrolled %v: visible %d", vlScroll(h), h.visible)
+		}
+	})
+	// First frame, before layout: the viewport is the window height.
+	r := newRuntime()
+	r.width, r.height = 400, 600
+	got := 0
+	r.Build(func(f *Frame) {
+		got = f.Root().VirtualList(1000, 20, nil, Inline("height:200px")).Visible()
+	})
+	if got != 30 {
+		t.Fatalf("first frame visible %d, want 30", got)
+	}
+}

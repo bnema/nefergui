@@ -19,6 +19,7 @@ func TestApplyOptionConstructors(t *testing.T) {
 		{"Tooltip", Tooltip("t"), func(e *element) bool { return e.tooltip == "t" }},
 		{"Disabled", Disabled(true), func(e *element) bool { return e.disabled }},
 		{"Focusable", Focusable(true), func(e *element) bool { return e.focusable }},
+		{"NoKeyScroll", NoKeyScroll(), func(e *element) bool { return e.noKeyScroll }},
 		{"Level", Level(4), func(e *element) bool { return e.level == 4 }},
 		{"Placeholder", Placeholder("p"), func(e *element) bool { return e.placeholder == "p" }},
 		{"Password", Password(true), func(e *element) bool { return e.password }},
