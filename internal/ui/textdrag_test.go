@@ -8,11 +8,11 @@ import (
 // textLines is a TextSource over plain strings; a "-" row has no text.
 type textLines []string
 
-func (l textLines) RowText(row int) (string, bool) {
+func (l textLines) RowText(row int) string {
 	if row < 0 || row >= len(l) || l[row] == "-" {
-		return "", false
+		return ""
 	}
-	return l[row], true
+	return l[row]
 }
 
 var dragText TextSource = textLines{"hello brave world", "-", "foo-bar baz", "αβγ δε"}
@@ -43,8 +43,8 @@ func runDrag(t *testing.T, d *TextDrag, steps []dragStep) {
 			d.Release()
 		}
 		start, end := d.Range()
-		if start != s.start || end != s.end || d.Active != s.active {
-			t.Fatalf("step %d %s %v: range %v-%v active %v, want %v-%v %v", i, s.op, s.p, start, end, d.Active, s.start, s.end, s.active)
+		if start != s.start || end != s.end || d.Active() != s.active {
+			t.Fatalf("step %d %s %v: range %v-%v active %v, want %v-%v %v", i, s.op, s.p, start, end, d.Active(), s.start, s.end, s.active)
 		}
 	}
 }
@@ -136,12 +136,42 @@ func TestAllocTextDragMove(t *testing.T) {
 	for _, unit := range []int{1, 2, 3} {
 		d := &TextDrag{}
 		d.Press(dragText, pos(0, 1), unit)
-		d.Move(dragText, pos(0, 7)) // warm the word span
+		// Within one word, and repeatedly at the line end where TextAt
+		// clamps past the text: one lookup each, then none.
+		d.Move(dragText, pos(0, 7))
 		if n := testing.AllocsPerRun(100, func() {
 			d.Move(dragText, pos(0, 8))
 			d.Move(dragText, pos(0, 9))
 		}); n != 0 {
-			t.Fatalf("clicks %d: Move allocations %v", unit, n)
+			t.Fatalf("clicks %d: Move in a word: %v allocations", unit, n)
 		}
+		d.Move(dragText, pos(0, 17))
+		if n := testing.AllocsPerRun(100, func() { d.Move(dragText, pos(0, 17)) }); n != 0 {
+			t.Fatalf("clicks %d: Move at the line end: %v allocations", unit, n)
+		}
+	}
+}
+
+func TestTextDragClearAndEmpty(t *testing.T) {
+	var d TextDrag
+	if !d.Empty() {
+		t.Fatal("zero value has a selection")
+	}
+	d.Press(dragText, pos(0, 2), 1)
+	if !d.Empty() || d.Unit() != TextChar || d.Anchor() != pos(0, 2) || d.Head() != pos(0, 2) {
+		t.Fatal("a caret click is not empty")
+	}
+	d.Cells = true
+	d.Press(dragText, pos(0, 2), 1)
+	if d.Empty() {
+		t.Fatal("a cell click selects one character")
+	}
+	d.Press(dragText, pos(0, 2), 3)
+	if d.Unit() != TextRow {
+		t.Fatalf("unit %v", d.Unit())
+	}
+	d.Clear()
+	if !d.Empty() || d.Active() {
+		t.Fatal("Clear kept the selection")
 	}
 }

@@ -297,5 +297,5 @@ type (
 const (
 	TextChar = ui.TextChar
 	TextWord = ui.TextWord
-	TextLine = ui.TextLine
+	TextRow  = ui.TextRow
 )

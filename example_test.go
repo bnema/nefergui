@@ -148,11 +148,11 @@ func Example_selectableText() {
 // textLines gives TextDrag the text of each row.
 type textLines []string
 
-func (l textLines) RowText(row int) (string, bool) {
+func (l textLines) RowText(row int) string {
 	if row < 0 || row >= len(l) {
-		return "", false
+		return ""
 	}
-	return l[row], true
+	return l[row]
 }
 
 // ExampleTextDrag runs a double click on "brave" dragged to the next row:
@@ -164,6 +164,6 @@ func ExampleTextDrag() {
 	d.Move(src, nefergui.TextPos{Row: 1, Offset: 2})
 	d.Release()
 	start, end := d.Range()
-	fmt.Println(start, end, d.Unit == nefergui.TextWord)
+	fmt.Println(start, end, d.Unit() == nefergui.TextWord)
 	// Output: {0 6} {1 4} true
 }
