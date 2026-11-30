@@ -17,8 +17,10 @@ func (r *runtime) startPaste(clipboard edit.AsyncClipboard, target *identity) er
 	}
 	ctx, cancel := context.WithCancel(parent)
 	r.pasteCancel = cancel
+	r.mu.Lock()
 	r.pasteID++
 	id := r.pasteID
+	r.mu.Unlock()
 	err := clipboard.ReadTextAsync(ctx, edit.MaxClipboardBytes, func(data []byte, err error) {
 		r.mu.Lock()
 		current := r.pasteID == id && ctx.Err() == nil
@@ -33,8 +35,8 @@ func (r *runtime) startPaste(clipboard edit.AsyncClipboard, target *identity) er
 	return err
 }
 
-// cancelPastes cancels the in-flight paste and the root context, so later
-// pastes are born cancelled.
+// cancelPastes cancels the in-flight paste and the root, so no paste can start
+// after Close.
 func (r *runtime) cancelPastes() {
 	if r.pasteCancel != nil {
 		r.pasteCancel()
