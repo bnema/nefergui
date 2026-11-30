@@ -45,6 +45,7 @@ type TextDrag struct {
 	active, has        bool    // a drag is in progress; a selection exists
 	anchorLo, anchorHi TextPos // the anchor's span, hi in the mode's form
 	headLo, headHi     TextPos // the head's span, hi in the mode's form
+	cacheText          string  // the text of that lookup; a changed row misses
 	cacheRow           int     // the last word span looked up, to skip the segmenter
 	cacheOff           int     // the offset it was looked up at
 	cacheStart         int
@@ -150,7 +151,7 @@ func (d *TextDrag) span(src TextSource, p TextPos) (lo, hi TextPos) {
 }
 
 func (d *TextDrag) word(text string, row, off int) (int, int) {
-	if d.cached && d.cacheRow == row && (off == d.cacheOff || (off >= d.cacheStart && off < d.cacheEnd)) {
+	if d.cached && d.cacheRow == row && text == d.cacheText && (off == d.cacheOff || (off >= d.cacheStart && off < d.cacheEnd)) {
 		return d.cacheStart, d.cacheEnd
 	}
 	var start, end int
@@ -160,6 +161,9 @@ func (d *TextDrag) word(text string, row, off int) (int, int) {
 		st := edit.State{Value: text}
 		start, end = st.WordAt(off)
 	}
-	d.cacheRow, d.cacheOff, d.cacheStart, d.cacheEnd, d.cached = row, off, start, end, true
+	// A custom Word may return anything: keep the span inside the text.
+	start = min(max(0, start), len(text))
+	end = min(max(start, end), len(text))
+	d.cacheText, d.cacheRow, d.cacheOff, d.cacheStart, d.cacheEnd, d.cached = text, row, off, start, end, true
 	return start, end
 }

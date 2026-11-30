@@ -175,3 +175,34 @@ func TestTextDragClearAndEmpty(t *testing.T) {
 		t.Fatal("Clear kept the selection")
 	}
 }
+
+// changingText is a TextSource whose row 0 can be replaced, like a live reload.
+type changingText struct{ row string }
+
+func (c *changingText) RowText(int) string { return c.row }
+
+func TestTextDragRowTextShrinks(t *testing.T) {
+	src := &changingText{row: "helloworld1 x"}
+	d := TextDrag{Cells: true}
+	d.Press(src, pos(0, 2), 2)
+	src.row = "abc"
+	d.Move(src, pos(0, 2)) // must look the word up again, not reuse [0, 11)
+	if start, end := d.Range(); start != pos(0, 0) || end != pos(0, 2) {
+		t.Fatalf("range %v-%v", start, end)
+	}
+}
+
+func TestTextDragClampsCustomWord(t *testing.T) {
+	for _, word := range []func(string, int) (int, int){
+		func(s string, _ int) (int, int) { return -5, len(s) + 10 },
+		func(string, int) (int, int) { return 4, 1 },
+	} {
+		d := TextDrag{Cells: true, Word: word}
+		d.Press(dragText, pos(0, 2), 2)
+		d.Move(dragText, pos(0, 3))
+		start, end := d.Range()
+		if start.Offset < 0 || end.Offset > len("hello brave world") || end.Before(start) {
+			t.Fatalf("range %v-%v", start, end)
+		}
+	}
+}
