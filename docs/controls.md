@@ -229,6 +229,36 @@ for i := rows.First(); i < rows.Last(); i++ {
 - With a nil selection the arrow, Page and Home/End keys scroll the list instead of moving a lead.
 - `rows.ScrollBy(dy)` animates by `dy` pixels of rows and `rows.ScrollTo(i)` animates until row `i` is at the top, clamped to the scroll range. `rows.TopRow()` is the top row at the end of the current motion, so `rows.ScrollTo(rows.TopRow() + n)` chains across repeated calls. All three use row space, also for capped lists.
 
+## Selectable text
+
+Mouse text selection over list rows is built from small parts; the selection itself stays in the app model, and the app paints it (for example as span classes).
+
+- `TextOffset(base)` marks a `Text` or `Spans` as selectable: its byte 0 is byte `base` of its logical line, so a line split into coloured pieces stays one line. Unmarked texts (a gutter) are ignored.
+- `node.TextAt(x, y)` and `rows.TextAt(x, y)` map a pointer point to a `TextHit`: `Row` (−1 outside list rows), `Cell` (byte of the character under the point), `Caret` (nearest boundary) and `Inside` (false when clamped). They read the last presented layout and the previous frame's texts, so re-splitting the current frame does not move hits. Between pieces a hit snaps to the nearer edge, over the gutter it gives 0, past the end the line length; `Rows.TextAt` clamps y to the visible rows, and a row without marked text gives `Cell` 0.
+- `rows.Press()` is the gesture started on a row: `Pressed`, `Clicks` (1–3, each press within 500 ms and 4 px), `Modifiers`, `Held`, `Dragging`, `DragEnded`, `SecondaryPressed`, `Pointer`, `Origin`. It keeps working after the pressed row scrolls out, and a drag always ends with `DragEnded` (release, focus loss, input reset). Buttons inside rows keep their own events. A `PressEvent` from `Pressable` reports `Pressed`, `Clicks` and `Modifiers` too.
+- `rows.DragScroll(y)` scrolls the list while y is past its top or bottom edge, faster the farther past (capped), timed by the frame clock. Call it every frame while dragging.
+- `TextDrag` is the selection state: `Press(src, pos, clicks)` selects by character, word or row; `Move` snaps to that unit and, when it crosses the start, keeps the whole first word or row; `Extend` starts from an app anchor (Shift+click); `Release` keeps the selection; `Range` returns it in order. `src` is a `TextSource` giving each row's text. `Cells: true` makes both ends characters included in the selection (block cursor); otherwise ends are carets. `Word` replaces the default Unicode words.
+
+Hits split a ligature's width evenly among its characters and keep combining marks with their base, so a caret inside a ligature is an approximation.
+
+```go
+press := rows.Press()
+switch {
+case press.Pressed():
+	if h, ok := rows.TextAt(press.Pointer()); ok {
+		m.drag.Press(m, nf.TextPos{Row: h.Row, Offset: h.Caret}, press.Clicks())
+	}
+case press.Dragging():
+	x, y := press.Pointer()
+	rows.DragScroll(y)
+	if h, ok := rows.TextAt(x, y); ok {
+		m.drag.Move(m, nf.TextPos{Row: h.Row, Offset: h.Caret})
+	}
+case press.DragEnded():
+	m.drag.Release()
+}
+```
+
 ## Scrolling and keyboard
 
 Wheel notches animate by `viewport^(2/3)` pixels (at least 40). A touchpad finger moves content 1:1 and flings on lift; other continuous sources move 1:1. A press inside a scroller stops its motion. Offsets are snapped to device pixels.
