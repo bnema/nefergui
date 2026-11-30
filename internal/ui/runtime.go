@@ -161,7 +161,8 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	previous := r.committed
 	state := r.state
 	r.state.pressed = nil // the press edge belongs to this frame
-	r.state.listPressed, r.state.listSecondary, r.state.listDragEnd = nil, nil, nil
+	r.state.released = nil
+	r.state.listPressed, r.state.listSecondary, r.state.listDragEnd, r.state.listReleased = nil, nil, nil, nil
 	// The view reads scroll offsets while input writes r.state.scroll: give
 	// it a copy, reusing one map across frames.
 	if r.frameScroll == nil {

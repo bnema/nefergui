@@ -319,31 +319,39 @@ func (r Rows) Visible() int {
 // Press is the gesture that started on a row of the list: a press whose
 // interactive target is a row or a Pressable inside one; buttons and other
 // controls inside rows keep their own events. It is readable before any Row
-// call and keeps working after the pressed row leaves [First, Last), so a
-// drag that scrolls the list still ends with DragEnded (release, focus loss
-// or input reset). Pressed, Held, Dragging, DragEnded, Clicks, Modifiers,
-// SecondaryPressed, Pointer and Origin are meaningful; Activated,
-// DoubleActivated and Hovered are always false.
+// call and keeps working after the pressed row leaves [First, Last), so every
+// press still ends with Released, and a drag with DragEnded too (release,
+// focus loss or input reset). Pressed, Held, Dragging, DragEnded, Released,
+// Clicks, Modifiers, SecondaryPressed, Pointer and Origin are meaningful;
+// Activated, DoubleActivated and Hovered are always false. Pointer is the
+// press point on Pressed and SecondaryPressed. Table rows do not report here.
 func (r Rows) Press() PressEvent {
 	if !r.box.valid() {
 		return PressEvent{}
 	}
 	st := &r.box.frame.state
 	id := r.box.element.identity
-	ev := PressEvent{x: st.x, y: st.y, mods: st.pressMods}
+	ev := PressEvent{x: st.x, y: st.y}
 	ev.held = id.same(st.pressList) && st.down && st.button == pointerPrimary
 	ev.dragging = ev.held && st.listDragged
-	ev.secondary = id.same(st.listSecondary)
+	if id.same(st.listSecondary) {
+		ev.secondary = true
+		ev.x, ev.y = st.listSecondaryX, st.listSecondaryY
+	}
 	if id.same(st.listPressed) {
-		ev.pressed, ev.clicks = true, st.clicks
+		ev.pressed, ev.clicks = true, st.clicks.clicks()
 		ev.x, ev.y = st.listOriginX, st.listOriginY
 	}
-	if id.same(st.listDragEnd) {
-		ev.dragEnded = true
+	if id.same(st.listReleased) {
+		ev.released = true
+		ev.dragEnded = id.same(st.listDragEnd)
 		ev.x, ev.y = st.listEndX, st.listEndY
 	}
-	if ev.held || ev.dragEnded {
+	if ev.held || ev.released {
 		ev.originX, ev.originY = st.listOriginX, st.listOriginY
+	}
+	if ev.pressed || ev.held || ev.released || ev.secondary {
+		ev.mods = st.pressMods
 	}
 	return ev
 }

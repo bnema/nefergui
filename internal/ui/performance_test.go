@@ -842,7 +842,7 @@ func TestAllocPressSequence(t *testing.T) {
 	at := time.Unix(100, 0)
 	step := func() {
 		at = at.Add(600 * time.Millisecond)
-		r.route(platformInput{Kind: "press", Button: pointerPrimary, X: b.X + 5, Y: b.Y + 5, Ctrl: true, Alt: true, Time: at})
+		r.route(platformInput{Kind: "press", Button: pointerPrimary, X: b.X + 5, Y: b.Y + 5, Mods: ModCtrl | ModAlt, Time: at})
 		r.route(platformInput{Kind: "release", Button: pointerPrimary, X: b.X + 5, Y: b.Y + 5, Time: at})
 		r.Build(view)
 	}
@@ -865,7 +865,7 @@ func TestAllocRowsPressSequence(t *testing.T) {
 	h := newRowsPress()
 	h.route(platformInput{Kind: "motion", X: 100, Y: 50})
 	step := func() {
-		h.route(platformInput{Kind: "press", X: 100, Y: 50, Ctrl: true})
+		h.route(platformInput{Kind: "press", X: 100, Y: 50, Mods: ModCtrl})
 		h.route(platformInput{Kind: "release", X: 100, Y: 50})
 		h.r.Build(h.view)
 	}

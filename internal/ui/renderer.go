@@ -250,7 +250,7 @@ func (r *Renderer) Input(ev *Input) bool {
 	case InputPointerMotion:
 		r.rt.route(platformInput{Kind: "motion", X: ev.X, Y: ev.Y})
 	case InputPointerPress:
-		r.rt.route(platformInput{Kind: "press", X: ev.X, Y: ev.Y, Button: ev.Button, Shift: ev.Modifiers&ModShift != 0, Ctrl: ev.Modifiers&ModCtrl != 0, Alt: ev.Modifiers&ModAlt != 0, Super: ev.Modifiers&ModSuper != 0})
+		r.rt.route(platformInput{Kind: "press", X: ev.X, Y: ev.Y, Button: ev.Button, Mods: ev.Modifiers & heldMods})
 	case InputPointerRelease:
 		r.rt.route(platformInput{Kind: "release", X: ev.X, Y: ev.Y, Button: ev.Button})
 	case InputPointerAxis:

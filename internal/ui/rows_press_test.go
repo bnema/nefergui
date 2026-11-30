@@ -14,6 +14,8 @@ type rowsPressHarness struct {
 	rowPress map[int]PressEvent
 	button   bool
 	at       time.Time
+	gap      time.Duration // between presses; 1 s unless set
+	plain    bool          // rows hold text only, no Pressable
 }
 
 func newRowsPress() *rowsPressHarness {
@@ -31,6 +33,10 @@ func (h *rowsPressHarness) view(f *Frame) {
 	clear(h.rowPress)
 	h.button = false
 	for i := rows.First(); i < rows.Last(); i++ {
+		if h.plain {
+			rows.Row(i).Text("row")
+			continue
+		}
 		p, ev := rows.Row(i).Pressable(Inline("height:20px;width:300px"))
 		h.rowPress[i] = ev
 		if i == 0 {
@@ -50,7 +56,13 @@ func (h *rowsPressHarness) route(in platformInput) {
 		if in.Button == 0 {
 			in.Button = pointerPrimary
 		}
-		h.at = h.at.Add(time.Second)
+		gap := h.gap
+		if gap == 0 {
+			gap = time.Second
+		}
+		if in.Kind == "press" {
+			h.at = h.at.Add(gap)
+		}
 		in.Time = h.at
 	}
 	h.r.route(in)
@@ -63,7 +75,7 @@ func (h *rowsPressHarness) scroll() float64 {
 func TestRowsPressEdgeAndRowPressable(t *testing.T) {
 	h := newRowsPress()
 	h.route(platformInput{Kind: "motion", X: 100, Y: 50})
-	h.route(platformInput{Kind: "press", X: 100, Y: 50, Shift: true})
+	h.route(platformInput{Kind: "press", X: 100, Y: 50, Mods: ModShift})
 	h.frame()
 	if !h.press.Pressed() || h.press.Clicks() != 1 || !h.press.Held() || h.press.Modifiers() != ModShift {
 		t.Fatalf("press: %+v", h.press)
@@ -100,7 +112,8 @@ func TestRowsPressDragOutlivesTheRow(t *testing.T) {
 	if x, y := h.press.Origin(); x != 100 || y != 30 {
 		t.Fatalf("origin %v,%v", x, y)
 	}
-	// Scroll far: the pressed row is no longer built.
+	// Scroll far: the pressed row is no longer built. The wheel motion
+	// runs on the wall clock; 200 frames are enough for it to pass row 1.
 	h.route(platformInput{Kind: "axis", X: 100, Y: 90, DY: 5000})
 	for range 200 {
 		h.frame()
@@ -115,7 +128,7 @@ func TestRowsPressDragOutlivesTheRow(t *testing.T) {
 	}
 	h.route(platformInput{Kind: "release", X: 100, Y: 120})
 	h.frame()
-	if !h.press.DragEnded() || h.press.Held() {
+	if !h.press.DragEnded() || !h.press.Released() || h.press.Held() {
 		t.Fatalf("release: %+v", h.press)
 	}
 	if x, y := h.press.Pointer(); x != 100 || y != 120 {
@@ -170,5 +183,98 @@ func TestRowsPressIgnoresButtonsAndReportsSecondary(t *testing.T) {
 	h.frame()
 	if h.press.SecondaryPressed() {
 		t.Fatal("secondary edge repeated")
+	}
+}
+
+func TestRowsPressClickReleases(t *testing.T) {
+	for _, plain := range []bool{false, true} {
+		h := newRowsPress()
+		h.plain = plain
+		h.frame()
+		h.route(platformInput{Kind: "motion", X: 100, Y: 50})
+		h.route(platformInput{Kind: "press", X: 100, Y: 50, Mods: ModCtrl})
+		h.frame()
+		if !h.press.Pressed() || !h.press.Held() || h.press.Modifiers() != ModCtrl {
+			t.Fatalf("plain %v press: %+v", plain, h.press)
+		}
+		h.route(platformInput{Kind: "release", X: 100, Y: 50})
+		h.frame()
+		if !h.press.Released() || h.press.DragEnded() || h.press.Held() || h.press.Modifiers() != ModCtrl {
+			t.Fatalf("plain %v release: %+v", plain, h.press)
+		}
+		if x, y := h.press.Origin(); x != 100 || y != 50 {
+			t.Fatalf("plain %v origin %v,%v", plain, x, y)
+		}
+		h.frame()
+		if h.press.Released() || h.press.Modifiers() != 0 {
+			t.Fatalf("plain %v release repeated: %+v", plain, h.press)
+		}
+	}
+}
+
+func TestRowsPressClickCounts(t *testing.T) {
+	h := newRowsPress()
+	h.plain, h.gap = true, 100*time.Millisecond
+	h.frame()
+	h.route(platformInput{Kind: "motion", X: 100, Y: 50})
+	var clicks []int
+	for range 4 {
+		h.route(platformInput{Kind: "press", X: 100, Y: 50})
+		h.frame()
+		clicks = append(clicks, h.press.Clicks())
+		h.route(platformInput{Kind: "release", X: 100, Y: 50})
+		h.frame()
+	}
+	if clicks[0] != 1 || clicks[1] != 2 || clicks[2] != 3 || clicks[3] != 1 {
+		t.Fatalf("clicks %v", clicks)
+	}
+}
+
+func TestRowsPressInputReset(t *testing.T) {
+	h := newRowsPress()
+	h.route(platformInput{Kind: "motion", X: 100, Y: 30})
+	h.route(platformInput{Kind: "press", X: 100, Y: 30})
+	h.frame()
+	// What Renderer.Input does for InputReset.
+	h.route(platformInput{Kind: "leave"})
+	h.route(platformInput{Kind: "focus-out"})
+	h.frame()
+	if !h.press.Released() || h.press.DragEnded() || h.press.Held() {
+		t.Fatalf("reset: %+v", h.press)
+	}
+}
+
+func TestRowsPressSecondaryPoint(t *testing.T) {
+	h := newRowsPress()
+	h.route(platformInput{Kind: "motion", X: 100, Y: 50})
+	h.route(platformInput{Kind: "press", X: 100, Y: 50, Button: pointerSecondary, Mods: ModShift})
+	h.route(platformInput{Kind: "motion", X: 150, Y: 70})
+	h.frame()
+	if x, y := h.press.Pointer(); !h.press.SecondaryPressed() || x != 100 || y != 50 || h.press.Modifiers() != ModShift {
+		t.Fatalf("secondary at %v,%v: %+v", x, y, h.press)
+	}
+}
+
+func TestTableRowsHaveNoPress(t *testing.T) {
+	r := newRuntime()
+	r.width, r.height = 400, 600
+	var press PressEvent
+	columns := []TableColumn{{Title: "a"}}
+	view := func(f *Frame) {
+		tb := f.Root().Table(columns, nil, 100, 20, nil, Inline("height:200px"))
+		press = tb.rows.Press() // not public; guards that table bodies stay out
+		for i := tb.First(); i < tb.Last(); i++ {
+			tb.Row(i).Cell().Text("x")
+		}
+	}
+	r.Build(view)
+	r.Redraw()
+	r.Build(view)
+	r.route(platformInput{Kind: "motion", X: 20, Y: 60})
+	r.route(platformInput{Kind: "press", X: 20, Y: 60, Button: pointerPrimary})
+	r.Redraw()
+	r.Build(view)
+	if press.Pressed() || press.Held() {
+		t.Fatalf("table row press reported: %+v", press)
 	}
 }

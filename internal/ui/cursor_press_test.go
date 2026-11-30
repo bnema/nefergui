@@ -36,7 +36,7 @@ func TestCursorPressModifiersReachState(t *testing.T) {
 	for _, mods := range []Modifiers{0, ModShift, ModCtrl, ModShift | ModCtrl} {
 		r.Input(&Input{Kind: InputPointerPress, X: 5, Y: 5, Button: 0x110, Pressed: true, Modifiers: mods})
 		r.rt.mu.Lock()
-		shift, ctrl := r.rt.state.pressShift, r.rt.state.pressCtrl
+		shift, ctrl := r.rt.state.pressMods&ModShift != 0, r.rt.state.pressMods&ModCtrl != 0
 		r.rt.mu.Unlock()
 		if shift != (mods&ModShift != 0) || ctrl != (mods&ModCtrl != 0) {
 			t.Fatalf("mods %#x: press shift=%v ctrl=%v", uint8(mods), shift, ctrl)

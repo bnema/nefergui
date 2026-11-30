@@ -576,14 +576,30 @@ func TestPressableClicksSequence(t *testing.T) {
 	})
 	t.Run("modifiers", func(t *testing.T) {
 		h := newPressSeq()
-		if m := h.press(t, 0, 0, platformInput{Shift: true}).Modifiers(); m != ModShift {
+		if m := h.press(t, 0, 0, platformInput{Mods: ModShift}).Modifiers(); m != ModShift {
 			t.Fatalf("shift: %v", m)
 		}
-		if m := h.press(t, 0, time.Second, platformInput{Ctrl: true, Alt: true, Super: true}).Modifiers(); m != ModCtrl|ModAlt|ModSuper {
+		if m := h.press(t, 0, time.Second, platformInput{Mods: ModCtrl | ModAlt | ModSuper | ModCapsLock}).Modifiers(); m != ModCtrl|ModAlt|ModSuper {
 			t.Fatalf("ctrl+alt+super: %v", m)
 		}
 		if m := h.press(t, 0, 2*time.Second, platformInput{}).Modifiers(); m != 0 {
 			t.Fatalf("none: %v", m)
 		}
 	})
+}
+
+func TestPressableReleasedAndModifiersScope(t *testing.T) {
+	h := newPressSeq()
+	h.r.route(platformInput{Kind: "press", Button: pointerPrimary, X: h.x, Y: h.y, Mods: ModShift, Time: h.t0})
+	h.r.Build(h.view)
+	h.r.route(platformInput{Kind: "release", Button: pointerPrimary, X: h.x, Y: h.y, Time: h.t0})
+	h.r.Build(h.view)
+	if !h.ev.Released() || !h.ev.Activated() || h.ev.Modifiers() != ModShift {
+		t.Fatalf("release: %+v", h.ev)
+	}
+	h.r.Redraw()
+	h.r.Build(h.view)
+	if h.ev.Released() || h.ev.Modifiers() != 0 {
+		t.Fatalf("idle frame: %+v", h.ev)
+	}
 }
