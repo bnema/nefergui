@@ -140,12 +140,15 @@ type rowsTextHarness struct {
 	x, y     float64
 	hit      TextHit
 	ok       bool
-	scrollTo int // row to scroll to on the next frame; 0 for none
+	scrollTo int  // row to scroll to on the next frame; 0 for none
+	noQuery  bool // skip TextAt this frame
 }
 
 func (h *rowsTextHarness) view(f *Frame) {
 	rows := f.Root().VirtualList(100, 20, nil, Key("vl"), Inline("height:100px"))
-	h.hit, h.ok = rows.TextAt(h.x, h.y)
+	if !h.noQuery {
+		h.hit, h.ok = rows.TextAt(h.x, h.y)
+	}
 	if h.scrollTo > 0 {
 		rows.ScrollTo(h.scrollTo)
 		h.scrollTo = 0
@@ -309,4 +312,68 @@ func TestSelectionLoopEndToEnd(t *testing.T) {
 			t.Fatalf("after release: active %v range %v-%v", s.drag.Active(), start, end)
 		}
 	})
+}
+
+// TestTextAtAfterAFrameWithoutQueries guards the view index: the two layout
+// arenas reuse root addresses every other frame, so an index kept from an
+// older frame would map IDs to stale results.
+func TestTextAtAfterAFrameWithoutQueries(t *testing.T) {
+	r := textHitRuntime(t)
+	swap, query := false, true
+	var x, y float64
+	var hit TextHit
+	view := func(f *Frame) {
+		row := f.Root().Row(Key("line"))
+		if query {
+			hit, _ = row.TextAt(x, y)
+		}
+		// Keyed boxes keep their IDs; swapping moves "b" to the left.
+		if swap {
+			row.Box(Key("b")).Text("bbbb", TextOffset(100))
+			row.Box(Key("a")).Text("aaaa", TextOffset(0))
+		} else {
+			row.Box(Key("a")).Text("aaaa", TextOffset(0))
+			row.Box(Key("b")).Text("bbbb", TextOffset(100))
+		}
+	}
+	build := func() { r.Redraw(); r.Build(view) }
+	for range 6 {
+		build()
+	}
+	left := r.output.Tree.Children[0].Children[0]
+	x, y = left.Content.X+2, left.Content.Y+left.Content.H/2
+	build() // queries: the index now maps this layout
+	if hit.Cell != 0 {
+		t.Fatalf("before swap: %+v", hit)
+	}
+	swap, query = true, false
+	build() // "b" moves left; no query, so the index is not refreshed here
+	query = true
+	build() // reads the swapped layout, laid out in the arena the index saw
+	if hit.Cell != 100 {
+		t.Fatalf("after swap: %+v, want Cell 100", hit)
+	}
+}
+
+func TestRowsTextAtAfterAScrollWithoutQueries(t *testing.T) {
+	h := &rowsTextHarness{r: textHitRuntime(t)}
+	for range 6 {
+		h.at(0, 0)
+	}
+	list := h.r.output.Tree.Children[0]
+	x, y := list.Content.X+45, list.Content.Y+5
+	if hit, _ := h.at(x, y); hit.Row != 0 {
+		t.Fatalf("before scroll: %+v", hit)
+	}
+	// One frame without queries lays the list out scrolled by 3 rows.
+	h.r.mu.Lock()
+	h.r.setScroll(idKey(h.r.committed.children[0].identity), layout.Size{H: 60})
+	h.r.mu.Unlock()
+	h.noQuery = true
+	h.r.Redraw()
+	h.r.Build(h.view)
+	h.noQuery = false
+	if hit, _ := h.at(x, y); hit.Row != 3 {
+		t.Fatalf("after scroll: %+v, want row 3", hit)
+	}
 }

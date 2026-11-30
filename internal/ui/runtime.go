@@ -190,7 +190,8 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	r.frame = Frame{virtuals: virtuals, splits: splits, scrollReqs: scrollReqs, keys: keys, arena: arena, layers: arena.layers[:0], width: width, height: height, menus: r.menus[:0], generation: gen, now: now, active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
 	f := &r.frame
 	r.frameIndex.reset()
-	locked := false // r.mu is held by a commit step below
+	r.viewIndex.reset() // the layout arenas alternate: a root address may repeat with other contents
+	locked := false     // r.mu is held by a commit step below
 	defer func() {
 		f.active = false
 		if !r.measuring {
@@ -320,16 +321,17 @@ func (r *runtime) Build(view func(*Frame)) bool {
 			editor.Focus(r.ime, focused.password, focused.typ == "textarea")
 		}
 	}
+	listAlive := r.state.pressList != nil && r.outputIndex.find(r.output.Tree, idKey(r.state.pressList)) != nil
 	if r.state.capture != nil && resultByID(r.output.Tree, idKey(r.state.capture)) == nil {
 		r.state.capture = nil
 		r.state.dragged = false // the dragged node is gone; nothing to deliver to
 		// A row scrolled out of a list keeps the button held for Rows.Press.
-		if r.state.pressList == nil || resultByID(r.output.Tree, idKey(r.state.pressList)) == nil {
+		if !listAlive {
 			r.state.down = false
 		}
 		r.redraw = true
 	}
-	if r.state.pressList != nil && resultByID(r.output.Tree, idKey(r.state.pressList)) == nil {
+	if r.state.pressList != nil && !listAlive {
 		r.state.pressList, r.state.listDragged = nil, false // the list is gone
 		r.state.down = r.state.down && r.state.capture != nil
 		r.redraw = true

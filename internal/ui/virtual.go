@@ -340,7 +340,7 @@ func (r Rows) Press() PressEvent {
 	}
 	if id.same(st.listPressed) {
 		ev.pressed, ev.clicks = true, st.clicks.clicks()
-		ev.x, ev.y = st.listOriginX, st.listOriginY
+		ev.x, ev.y = st.pressX, st.pressY
 	}
 	if id.same(st.listReleased) {
 		ev.released = true
@@ -348,7 +348,7 @@ func (r Rows) Press() PressEvent {
 		ev.x, ev.y = st.listEndX, st.listEndY
 	}
 	if ev.held || ev.released {
-		ev.originX, ev.originY = st.listOriginX, st.listOriginY
+		ev.originX, ev.originY = st.pressX, st.pressY
 	}
 	if ev.pressed || ev.held || ev.released || ev.secondary {
 		ev.mods = st.pressMods

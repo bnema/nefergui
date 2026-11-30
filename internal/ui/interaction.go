@@ -46,17 +46,16 @@ type interactionState struct {
 	button                                                uint32
 	down, visible, inside                                 bool
 	x, y                                                  float64
-	textClicks                                            clickRun  // primary presses on an input or textarea
-	clicks                                                clickRun  // primary presses on a pressable: Clicks and DoubleActivated
-	pressX, pressY                                        float64   // primary press point on a pressable
-	dragged                                               bool      // the captured pressable passed the drag threshold
-	pressSeq                                              uint64    // counts primary presses on pressables
-	pressMods                                             Modifiers // held modifiers at the last press (no lock bits)
-	pressed                                               *identity // pressable pressed since the last frame; no event, so no allocation
-	released                                              *identity // pressable whose primary press ended since the last frame
-	pressList                                             *identity // virtual list owning the primary press on one of its rows, until release
-	listDragged                                           bool      // the press on pressList passed the drag threshold
-	listOriginX, listOriginY                              float64
+	textClicks                                            clickRun    // primary presses on an input or textarea
+	clicks                                                clickRun    // primary presses on a pressable: Clicks and DoubleActivated
+	pressX, pressY                                        float64     // primary press point on a pressable
+	dragged                                               bool        // the captured pressable passed the drag threshold
+	pressSeq                                              uint64      // counts primary presses on pressables
+	pressMods                                             Modifiers   // held modifiers at the last press (no lock bits)
+	pressed                                               *identity   // pressable pressed since the last frame; no event, so no allocation
+	released                                              *identity   // pressable whose primary press ended since the last frame
+	pressList                                             *identity   // virtual list owning the primary press on one of its rows, until release
+	listDragged                                           bool        // the press on pressList passed the drag threshold
 	listPressed, listSecondary, listDragEnd, listReleased *identity   // virtual list edges, cleared once a frame takes them
 	listEndX, listEndY                                    float64     // pointer at listDragEnd and listReleased
 	listSecondaryX, listSecondaryY                        float64     // secondary press point
@@ -70,7 +69,7 @@ type interactionState struct {
 	barDrag                                               scrollbarDrag          // thumb drag in progress
 }
 
-func (s interactionState) flags(e *element) css.StateFlags {
+func (s *interactionState) flags(e *element) css.StateFlags {
 	var flags css.StateFlags
 	if e.typ == "menuitem" {
 		// Pointer and keyboard share one highlight, painted after the view.
@@ -207,6 +206,8 @@ func (r *runtime) cursor() css.Keyword {
 	id := r.state.hover
 	if r.state.down && r.state.capture != nil {
 		id = r.state.capture // a capturing control keeps its cursor over bars
+	} else if r.state.down && r.state.pressList != nil {
+		id = r.state.pressList // a list drag whose row scrolled out
 	} else if r.state.inside && r.state.barHover.id != "" {
 		return css.KeywordDefault
 	}
@@ -575,7 +576,7 @@ func (r *runtime) apply(in platformInput) {
 		target = interactive(target)
 		if s.down && s.button == pointerPrimary && in.Kind == "motion" {
 			if s.pressList != nil {
-				if !s.listDragged && math.Hypot(in.X-s.listOriginX, in.Y-s.listOriginY) > 4 {
+				if !s.listDragged && math.Hypot(in.X-s.pressX, in.Y-s.pressY) > 4 {
 					s.listDragged = true
 					s.clicks.reset() // a drag is not part of a click run
 				}
@@ -629,8 +630,7 @@ func (r *runtime) apply(in platformInput) {
 					}
 					s.pressed = target.identity // the press edge, cleared once a frame takes it
 					if l := rowList(target); l != nil {
-						s.pressList, s.listPressed, s.listDragged = l.identity, l.identity, false
-						s.listOriginX, s.listOriginY = in.X, in.Y
+						s.pressList, s.listPressed, s.listDragged = l.identity, l.identity, false // its origin is pressX, pressY
 					}
 					s.pressX, s.pressY, s.dragged = in.X, in.Y, false
 					s.pressSeq++

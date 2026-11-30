@@ -278,3 +278,28 @@ func TestTableRowsHaveNoPress(t *testing.T) {
 		t.Fatalf("table row press reported: %+v", press)
 	}
 }
+
+// TestRowsPressKeepsPointerOverScrollbar guards a list drag whose row
+// scrolled out: the scrollbar must not take the pointer from it.
+func TestRowsPressKeepsPointerOverScrollbar(t *testing.T) {
+	h := newRowsPress()
+	h.route(platformInput{Kind: "motion", X: 100, Y: 30})
+	h.route(platformInput{Kind: "press", X: 100, Y: 30})
+	h.route(platformInput{Kind: "motion", X: 100, Y: 90})
+	h.frame()
+	// The wheel motion runs on the wall clock; 200 frames pass row 1.
+	h.route(platformInput{Kind: "axis", X: 100, Y: 90, DY: 5000})
+	for range 200 {
+		h.frame()
+	}
+	if _, built := h.rowPress[1]; built || h.r.state.capture != nil {
+		t.Fatal("pressed row still captured")
+	}
+	list := h.r.output.Tree.Children[0]
+	barX := list.Border.X + list.Border.W - 3
+	h.route(platformInput{Kind: "motion", X: barX, Y: 90})
+	h.frame()
+	if x, _ := h.press.Pointer(); !h.press.Dragging() || x != barX || h.r.state.barHover.id != "" {
+		t.Fatalf("bar took the drag: %+v bar %q", h.press, h.r.state.barHover.id)
+	}
+}
