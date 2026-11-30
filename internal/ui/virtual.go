@@ -3,6 +3,9 @@ package ui
 import (
 	"fmt"
 	"math"
+	"time"
+
+	"bnema.dev/nefergui/internal/layout"
 )
 
 // virtualRange returns the half-open range of rows to build for a viewport
@@ -380,6 +383,70 @@ func (r Rows) ScrollBy(dy float64) {
 	s := r.box.frame.scrollDest(idKey(r.box.element.identity))
 	o := virtualOffset(r.count, r.rowHeight, r.viewport, s) + dy
 	r.request(virtualScroll(r.count, r.rowHeight, r.viewport, o))
+}
+
+// DragScroll speeds, tunable: the list scrolls dragScrollGain px/s per
+// pixel the pointer is past the viewport edge, up to dragScrollMax px/s
+// (reached 100 px past). A frame gap longer than dragScrollMaxStep counts
+// as that step, so a stall does not jump.
+const (
+	dragScrollGain    = 30.0
+	dragScrollMax     = 3000.0
+	dragScrollMaxStep = 50 * time.Millisecond
+	dragScrollFrame   = 16 * time.Millisecond
+)
+
+// DragScroll scrolls the list while y (logical surface coordinates) is
+// above or below its last presented viewport: speed grows with the distance
+// past the edge, capped, and is timed by the frame clock, not by frame count.
+// It asks for frames while it scrolls and reports whether it scrolled. Call
+// it every frame while Press().Dragging(). It does nothing for y inside the
+// viewport, at the list's end in that direction, or for a list that fits.
+func (r Rows) DragScroll(y float64) bool {
+	if !r.box.valid() || r.count == 0 || math.IsNaN(y) || math.IsInf(y, 0) {
+		return false
+	}
+	f, e := r.box.frame, r.box.element
+	q := f.textQuery()
+	var view *layout.Result
+	if e.prev != nil {
+		view = q.result(e.prev)
+	}
+	if view == nil {
+		return false
+	}
+	past := 0.0
+	if top := view.Content.Y; y < top {
+		past = y - top
+	} else if bottom := top + view.Content.H; y > bottom {
+		past = y - bottom
+	}
+	total := float64(r.count) * r.rowHeight
+	if past == 0 || total <= r.viewport {
+		return false
+	}
+	id := idKey(e.identity)
+	s := f.scrollDest(id)
+	o := virtualOffset(r.count, r.rowHeight, r.viewport, s)
+	if p := e.prev; !p.dragScrollAt.IsZero() && math.Abs(p.dragScrollPos-o) < 1 {
+		o = p.dragScrollPos // keep the sub-pixel part the snapped scroll dropped
+	}
+	limit := total - r.viewport
+	if (past < 0 && o <= 0) || (past > 0 && o >= limit) {
+		return false // at the end that way: no frames needed
+	}
+	e.dragScrollAt, e.dragScrollPos = f.now, o
+	f.wakeAt(f.now.Add(dragScrollFrame))
+	prev := e.prev.dragScrollAt
+	if prev.IsZero() || !f.now.After(prev) {
+		return false // the first call starts the clock
+	}
+	dt := min(f.now.Sub(prev), dragScrollMaxStep).Seconds()
+	speed := math.Copysign(math.Min(dragScrollMax, dragScrollGain*math.Abs(past)), past)
+	next := math.Max(0, math.Min(limit, o+speed*dt))
+	e.dragScrollPos = next
+	f.scrollReqs = append(f.scrollReqs, scrollRequest{id: id, target: virtualScroll(r.count, r.rowHeight, r.viewport, next), jump: true})
+	return next != o
 }
 
 func (r Rows) request(s float64) {

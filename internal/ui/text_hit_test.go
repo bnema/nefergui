@@ -136,10 +136,10 @@ func TestNodeTextAtWithoutMarks(t *testing.T) {
 // rowsTextHarness is a VirtualList of 20 px rows: a gutter, then the
 // row's text marked at base 0, except every fifth row, which has no mark.
 type rowsTextHarness struct {
-	r       *runtime
-	x, y    float64
-	hit     TextHit
-	ok      bool
+	r        *runtime
+	x, y     float64
+	hit      TextHit
+	ok       bool
 	scrollTo int // row to scroll to on the next frame; 0 for none
 }
 

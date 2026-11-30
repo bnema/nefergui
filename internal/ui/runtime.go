@@ -383,6 +383,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 			delete(r.state.motion, key)
 		}
 	}
+	r.applyScrollJumps(f.scrollReqs)
 	r.transitions = 0
 	follow := r.redraw
 	locked = false

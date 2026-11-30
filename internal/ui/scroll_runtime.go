@@ -335,6 +335,7 @@ func (r *runtime) keyScrollOn(e *element, n *layout.Result, name string, shift b
 type scrollRequest struct {
 	id     string
 	target float64 // layout scroll on Y
+	jump   bool    // set the offset now, without animation (DragScroll)
 }
 
 // scrollDest returns the Y layout scroll scroller id will rest at: a request
@@ -361,6 +362,9 @@ func (f *Frame) scrollDest(id string) float64 {
 func (r *runtime) applyScrollRequests(reqs []scrollRequest, now time.Time) bool {
 	moving := false
 	for _, q := range reqs {
+		if q.jump {
+			continue // applyScrollJumps, after the offsets sync with layout
+		}
 		a := r.scrollAxesFor(q.id)
 		if !a.y.Active() && r.snapScroll(a.y.Pos()) == r.snapScroll(q.target) {
 			continue // already there: no motion, no wake
@@ -380,4 +384,20 @@ func (r *runtime) applyScrollRequests(reqs []scrollRequest, now time.Time) bool 
 		}
 	}
 	return moving
+}
+
+// applyScrollJumps sets the offsets DragScroll asked for, without motion.
+// Call it with r.mu held, after the committed offsets sync with the layout,
+// which would otherwise put them back.
+func (r *runtime) applyScrollJumps(reqs []scrollRequest) {
+	for _, q := range reqs {
+		if !q.jump {
+			continue
+		}
+		t := math.Max(0, q.target)
+		if n := r.outputIndex.find(r.output.Tree, q.id); n != nil {
+			t = math.Min(t, scrollMax(n).H)
+		}
+		r.setScroll(q.id, layout.Size{W: r.state.scroll[q.id].W, H: r.snapScroll(t)})
+	}
 }

@@ -87,12 +87,14 @@ type element struct {
 	usedKeys      map[string]bool // debug builds only
 	events        []inputEvent
 	disabled      bool
-	requestFocus  bool // RequestFocus option, read once after commit
-	focusable     bool // Focusable option, pressable only; sortable columnheader
-	textBase      int  // TextOffset: byte offset of the text in its logical line
-	hasTextBase   bool // TextOffset was given: TextAt sees this text
-	noKeyScroll   bool // NoKeyScroll option: navigation keys never scroll this element
-	layer         bool // a Frame.Layer; never set by Element("layer")
+	requestFocus  bool      // RequestFocus option, read once after commit
+	focusable     bool      // Focusable option, pressable only; sortable columnheader
+	dragScrollAt  time.Time // DragScroll: frame clock of the last call, carried through prev
+	dragScrollPos float64   // DragScroll: unsnapped row-space offset it last requested
+	textBase      int       // TextOffset: byte offset of the text in its logical line
+	hasTextBase   bool      // TextOffset was given: TextAt sees this text
+	noKeyScroll   bool      // NoKeyScroll option: navigation keys never scroll this element
+	layer         bool      // a Frame.Layer; never set by Element("layer")
 	layerKind     layerKind
 	opener        *element // owner of an internal layer
 	menuLevel     int      // menu layer nesting depth, 0 for a root menu
