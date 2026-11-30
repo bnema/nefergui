@@ -32,3 +32,14 @@ func (r *runtime) startPaste(clipboard edit.AsyncClipboard, target *identity) er
 	}
 	return err
 }
+
+// cancelPastes cancels the in-flight paste and the root context, so later
+// pastes are born cancelled.
+func (r *runtime) cancelPastes() {
+	if r.pasteCancel != nil {
+		r.pasteCancel()
+	}
+	if r.pasteRootCancel != nil {
+		r.pasteRootCancel()
+	}
+}

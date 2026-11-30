@@ -181,7 +181,7 @@ func newRenderer(cfg RendererConfig, t target, fonts text.FontSource) (*Renderer
 	}
 	rt.setTextEngine(text.NewEngine(catalog))
 	ctx, cancel := context.WithCancel(context.Background())
-	rt.pasteCtx, rt.pasteCancel = ctx, cancel
+	rt.pasteCtx, rt.pasteRootCancel = ctx, cancel
 	if cfg.Clipboard != nil {
 		rt.clipboard = asyncClipboard{cfg.Clipboard}
 	}
@@ -484,9 +484,7 @@ func (r *Renderer) Close() error {
 	clear(r.rt.held)
 	r.rt.held = r.rt.held[:0]
 	r.rt.mu.Unlock()
-	if r.rt.pasteCancel != nil {
-		r.rt.pasteCancel()
-	}
+	r.rt.cancelPastes()
 	return r.target.Close()
 }
 
