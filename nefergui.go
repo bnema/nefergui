@@ -283,3 +283,19 @@ const (
 	ModCapsLock = ui.ModCapsLock
 	ModNumLock  = ui.ModNumLock
 )
+
+// Mouse text selection over rows: TextDrag holds the press, drag and release
+// state, by character, word or row, over a TextSource.
+type (
+	TextPos    = ui.TextPos
+	TextUnit   = ui.TextUnit
+	TextSource = ui.TextSource
+	TextDrag   = ui.TextDrag
+)
+
+// Selection units of TextDrag: characters, words and whole rows.
+const (
+	TextChar = ui.TextChar
+	TextWord = ui.TextWord
+	TextLine = ui.TextLine
+)
