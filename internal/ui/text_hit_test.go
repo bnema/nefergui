@@ -377,3 +377,32 @@ func TestRowsTextAtAfterAScrollWithoutQueries(t *testing.T) {
 		t.Fatalf("after scroll: %+v, want row 3", hit)
 	}
 }
+
+func TestTextAtInHorizontallyScrolledContent(t *testing.T) {
+	r := textHitRuntime(t)
+	var x, y float64
+	var hit TextHit
+	view := func(f *Frame) {
+		s := f.Root().Scroll(Key("s"), Inline("width:100px;height:40px;overflow-x:auto"))
+		hit, _ = s.TextAt(x, y)
+		s.Row(Inline("width:600px")).Text("abcdefghijklmnopqrstuvwxyz0123456789", TextOffset(0))
+	}
+	r.Build(view)
+	r.Redraw()
+	r.Build(view)
+	r.mu.Lock()
+	r.setScroll(idKey(r.committed.children[0].identity), layout.Size{W: 50})
+	r.mu.Unlock()
+	r.Redraw()
+	r.Build(view)
+	piece := r.output.Tree.Children[0].Children[0].Children[0]
+	if piece.Border.X >= r.output.Tree.Children[0].Content.X {
+		t.Fatalf("not scrolled: text at %v", piece.Border.X)
+	}
+	x, y = glyphPoint(piece, 10, 0.2) // "k", now near the left of the viewport
+	r.Redraw()
+	r.Build(view)
+	if hit.Cell != 10 || hit.Caret != 10 || !hit.Inside {
+		t.Fatalf("hit %+v, want cell 10", hit)
+	}
+}

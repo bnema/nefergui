@@ -54,6 +54,14 @@ func HitText(r *Result, s string, align css.Keyword, x, y float64) (cell, caret 
 			k = end
 		}
 		b := cur.byteAt(k)
+		// A wrapped line's runs may end after its line break: the edge is
+		// before it.
+		if k == end && end > start && b > 0 && s[b-1] == '\n' {
+			b--
+			if b > 0 && s[b-1] == '\r' {
+				b--
+			}
+		}
 		return b, b, false
 	}
 	if x < origin {
@@ -89,7 +97,10 @@ func HitText(r *Result, s string, align css.Keyword, x, y float64) (cell, caret 
 			}
 			bases := cur.countBases(c, next)
 			part := (high - low) / float64(bases)
-			pos := math.Max(0, x-low) / part
+			pos := 0.0 // a zero-width cluster: its start
+			if part > 0 {
+				pos = math.Max(0, x-low) / part
+			}
 			under := min(bases-1, int(pos))
 			near := min(bases, int(math.Floor(pos+0.5)))
 			if runRTL {
@@ -136,12 +147,17 @@ func (c *runeCursor) byteAt(k int) int {
 	return c.byte
 }
 
-// attached reports a rune that joins the preceding base: a nonspacing or
-// enclosing mark, ZWJ, a variation selector, or the rune after a ZWJ.
+// attached reports a rune that joins the preceding base: a combining mark
+// (Mn, Mc, Me), ZWJ, a variation selector, an emoji skin tone modifier, or
+// the rune after a ZWJ. With walk's regional indicator pairing it
+// approximates grapheme clusters without allocating; the text segmenter
+// needs a rune slice, so it is not used here.
 func attached(r, prev rune) bool {
-	return unicode.In(r, unicode.Mn, unicode.Me) || r == 0x200D || prev == 0x200D ||
-		(r >= 0xFE00 && r <= 0xFE0F) || (r >= 0xE0100 && r <= 0xE01EF)
+	return unicode.In(r, unicode.Mn, unicode.Mc, unicode.Me) || r == 0x200D || prev == 0x200D ||
+		(r >= 0xFE00 && r <= 0xFE0F) || (r >= 0xE0100 && r <= 0xE01EF) || (r >= 0x1F3FB && r <= 0x1F3FF)
 }
+
+func regionalIndicator(r rune) bool { return r >= 0x1F1E6 && r <= 0x1F1FF }
 
 // countBases counts the base runes in [from, to), at least 1.
 func (c *runeCursor) countBases(from, to int) int {
@@ -172,10 +188,16 @@ func (c *runeCursor) walk(from, to int, f func(int) bool) {
 	if b > 0 {
 		prev, _ = utf8.DecodeLastRuneInString(c.s[:b])
 	}
+	ri := 0 // regional indicators in a row: every second joins the first (a flag)
 	for i := from; i < to && b < len(c.s); i++ {
 		r, n := utf8.DecodeRuneInString(c.s[b:])
 		b += n
-		if i == from || !attached(r, prev) {
+		if regionalIndicator(r) {
+			ri++
+		} else {
+			ri = 0
+		}
+		if i == from || !(attached(r, prev) || (ri > 0 && ri%2 == 0)) {
 			if f(i) {
 				return
 			}

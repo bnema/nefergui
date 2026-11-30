@@ -146,3 +146,42 @@ func TestAllocHitText(t *testing.T) {
 		t.Fatalf("HitText allocations: %v", n)
 	}
 }
+
+func TestHitTextZeroWidthCluster(t *testing.T) {
+	s := "a\u200bb" // a, zero-width space, b
+	run := text.Run{Start: 0, End: 3, Advance: 20, Glyphs: []text.Glyph{
+		{X: 0, Advance: 8, Cluster: 0},
+		{X: 10, Advance: 0, Cluster: 1}, // after a 2 px gap
+		{X: 10, Advance: 10, Cluster: 2},
+	}}
+	r := hitResult(oneLine(run)) // the line starts at x = 10
+	// x = 19 is in the gap: the zero-width cluster is the first that ends
+	// past x, and must give its start, not a NaN index.
+	checkHits(t, r, s, css.KeywordStart, []textHit{{19, 25, 1, 1, true}, {22, 25, 4, 4, true}})
+}
+
+func TestHitTextWrappedLineEndsBeforeItsBreak(t *testing.T) {
+	s := "ab\ncd"
+	first := monoRun("ab", 0, 0, 10)
+	first.End = 3 // the run takes the line break
+	r := hitResult(oneLine(first), oneLine(monoRun("cd", 3, 0, 10)))
+	checkHits(t, r, s, css.KeywordStart, []textHit{
+		{100, 25, 2, 2, false}, // right of line 1: before "\n"
+		{100, 45, 5, 5, false},
+	})
+}
+
+func TestHitTextGraphemeApproximation(t *testing.T) {
+	// A flag (two regional indicators) and a thumbs-up with a skin tone,
+	// each shaped as one 20 px glyph: one base each.
+	s := "\U0001F1EB\U0001F1F7\U0001F44D\U0001F3FD"
+	run := text.Run{Start: 0, End: 4, Advance: 40, Glyphs: []text.Glyph{
+		{X: 0, Advance: 20, Cluster: 0},
+		{X: 20, Advance: 20, Cluster: 2},
+	}}
+	r := hitResult(oneLine(run))
+	checkHits(t, r, s, css.KeywordStart, []textHit{
+		{28, 25, 0, 8, true},  // right half of the flag: after both indicators
+		{48, 25, 8, 16, true}, // right half of the thumb: after its modifier
+	})
+}
