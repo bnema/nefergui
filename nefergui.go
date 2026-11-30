@@ -128,7 +128,8 @@ type TreeEvent = ui.TreeEvent
 type BranchEvent = ui.BranchEvent
 
 // Rows is the frame-scoped row range of a VirtualList: First, Last, Row,
-// Changed, Activated and Press, the gesture started on its rows. Do not retain it between frames.
+// Changed, Activated, Press (the gesture started on its rows), TextAt and
+// DragScroll. Do not retain it between frames.
 // Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Rows.
 type Rows = ui.Rows
 
@@ -221,9 +222,9 @@ func NoKeyScroll(v bool) noKeyScrollOption { return ui.NoKeyScroll(v) }
 // of its logical line. Node.TextAt and Rows.TextAt see only marked texts.
 func TextOffset(base int) textOffsetOption { return ui.TextOffset(base) }
 
-// TextHit is the result of Node.TextAt and Rows.TextAt: the row, the byte
-// under the point (Cell), the nearest boundary (Caret), and whether the
-// point was over a glyph (Inside).
+// TextHit is the result of Node.TextAt and Rows.TextAt: the row (-1
+// outside virtual list rows), the byte under the point (Cell), the nearest
+// boundary (Caret), and whether the point was over a glyph (Inside).
 type TextHit = ui.TextHit
 
 // Open hands a menu's open state to the application: the menu reads *p every
@@ -286,6 +287,8 @@ const (
 
 // Mouse text selection over rows: TextDrag holds the press, drag and release
 // state, by character, word or row, over a TextSource.
+// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.TextDrag
+// (and ui.TextPos).
 type (
 	TextPos    = ui.TextPos
 	TextUnit   = ui.TextUnit

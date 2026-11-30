@@ -9,7 +9,7 @@ import (
 
 // TextHit locates the pointer in texts marked with TextOffset.
 type TextHit struct {
-	Row    int  // VirtualList row index; -1 outside index rows
+	Row    int  // VirtualList row index; -1 outside virtual list rows
 	Cell   int  // byte offset in the logical line of the character under the point (floor)
 	Caret  int  // byte offset in the logical line of the nearest boundary (round)
 	Inside bool // the point was over a marked glyph box; false when clamped
@@ -22,7 +22,7 @@ type TextHit struct {
 // line is the one across those texts whose band holds y, clamped above the
 // first and below the last. Over a text, the hit is in that text; in a gap
 // between texts it snaps to the nearer edge; left of all texts it is the
-// start of the leftmost (0 behind a gutter); right of all, the end of the
+// start of the leftmost marked text; right of all, the end of the
 // rightmost. It reports false when n has no marked text laid out.
 func (n Node) TextAt(x, y float64) (TextHit, bool) {
 	if !n.valid() || n.element.prev == nil {
@@ -95,7 +95,7 @@ func (q textQuery) result(e *element) *layout.Result {
 // rows calls f with each laid-out row of the index container e.
 func (q textQuery) rows(e *element, f func(*element, *layout.Result)) {
 	for _, c := range e.children {
-		if c.typ == "vlrow" || c.typ == "tablerow" {
+		if c.typ == "vlrow" {
 			if n := q.result(c); n != nil {
 				f(c, n)
 			}
@@ -178,7 +178,7 @@ func (q textQuery) hit(scope *element, x, y float64) (TextHit, bool) {
 	cell, caret, inside := layout.HitText(pieceResult, piece.text, textAlign(piece), x, mid)
 	h := TextHit{Row: -1, Cell: piece.textBase + cell, Caret: piece.textBase + caret, Inside: inside}
 	for p := piece; p != nil; p = p.parent {
-		if p.typ == "vlrow" || p.typ == "tablerow" {
+		if p.typ == "vlrow" {
 			h.Row = p.index
 			break
 		}

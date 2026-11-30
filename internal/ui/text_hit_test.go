@@ -169,33 +169,33 @@ func (h *rowsTextHarness) at(x, y float64) (TextHit, bool) {
 }
 
 func TestRowsTextAt(t *testing.T) {
-	h := &rowsTextHarness{r: textHitRuntime(t)}
-	if _, ok := h.at(50, 10); ok {
-		t.Fatal("hit on a new list")
-	}
-	h.r.Redraw()
-	h.r.Build(h.view)
-	list := h.r.output.Tree.Children[0]
-	top := list.Content.Y
-	x := list.Content.X + 45 // over the text, past the 30 px gutter and the gap
-	for _, tc := range []struct {
-		name string
-		y    float64
-		row  int
-	}{{"first row", top + 5, 0}, {"third row", top + 45, 2}, {"above", top - 50, 0}, {"below", top + 500, 4}} {
-		hit, ok := h.at(x, tc.y)
-		if !ok || hit.Row != tc.row {
-			t.Errorf("%s: %+v %v, want row %d", tc.name, hit, ok, tc.row)
-		}
-	}
-	if hit, ok := h.at(x, top+85); !ok || hit != (TextHit{Row: 4}) {
-		t.Errorf("unmarked row: %+v %v", hit, ok)
-	}
-	if hit, ok := h.at(list.Content.X+2, top+5); !ok || hit != (TextHit{Row: 0}) {
-		t.Errorf("gutter: %+v %v", hit, ok)
-	}
-	// Scroll by 3 rows: the rows under the viewport follow.
 	synctest.Test(t, func(t *testing.T) {
+		h := &rowsTextHarness{r: textHitRuntime(t)}
+		if _, ok := h.at(50, 10); ok {
+			t.Fatal("hit on a new list")
+		}
+		h.r.Redraw()
+		h.r.Build(h.view)
+		list := h.r.output.Tree.Children[0]
+		top := list.Content.Y
+		x := list.Content.X + 45 // over the text, past the 30 px gutter and the gap
+		for _, tc := range []struct {
+			name string
+			y    float64
+			row  int
+		}{{"first row", top + 5, 0}, {"third row", top + 45, 2}, {"above", top - 50, 0}, {"below", top + 500, 4}} {
+			hit, ok := h.at(x, tc.y)
+			if !ok || hit.Row != tc.row {
+				t.Errorf("%s: %+v %v, want row %d", tc.name, hit, ok, tc.row)
+			}
+		}
+		if hit, ok := h.at(x, top+85); !ok || hit != (TextHit{Row: 4}) {
+			t.Errorf("unmarked row: %+v %v", hit, ok)
+		}
+		if hit, ok := h.at(list.Content.X+2, top+5); !ok || hit != (TextHit{Row: 0}) {
+			t.Errorf("gutter: %+v %v", hit, ok)
+		}
+		// Scroll by 3 rows: the rows under the viewport follow.
 		h.scrollTo = 3
 		h.r.Redraw()
 		h.r.Build(h.view)
@@ -206,17 +206,17 @@ func TestRowsTextAt(t *testing.T) {
 		if s := h.r.state.scroll[idKey(h.r.committed.children[0].identity)].H; s != 60 {
 			t.Fatalf("scroll %v", s)
 		}
-	})
-	for _, tc := range []struct {
-		name string
-		y    float64
-		row  int
-	}{{"top after scroll", top + 5, 3}, {"above after scroll", top - 50, 3}, {"below after scroll", top + 500, 7}} {
-		hit, ok := h.at(x, tc.y)
-		if !ok || hit.Row != tc.row {
-			t.Errorf("%s: %+v %v, want row %d", tc.name, hit, ok, tc.row)
+		for _, tc := range []struct {
+			name string
+			y    float64
+			row  int
+		}{{"top after scroll", top + 5, 3}, {"above after scroll", top - 50, 3}, {"below after scroll", top + 500, 7}} {
+			hit, ok := h.at(x, tc.y)
+			if !ok || hit.Row != tc.row {
+				t.Errorf("%s: %+v %v, want row %d", tc.name, hit, ok, tc.row)
+			}
 		}
-	}
+	})
 }
 
 func TestAllocTextAt(t *testing.T) {
@@ -236,4 +236,77 @@ func TestAllocTextAt(t *testing.T) {
 	if rowsAllocs != 0 || nodeAllocs != 0 {
 		t.Fatalf("TextAt allocations: rows %v, node %v", rowsAllocs, nodeAllocs)
 	}
+}
+
+// selectionLoop is the documented selection loop on a 100-row VirtualList
+// of marked texts behind a gutter.
+type selectionLoop struct {
+	r     *runtime
+	lines textLines
+	drag  TextDrag
+}
+
+func (s *selectionLoop) view(f *Frame) {
+	rows := f.Root().VirtualList(len(s.lines), 20, nil, Key("vl"), Inline("height:100px"))
+	press := rows.Press()
+	switch {
+	case press.Pressed():
+		if h, ok := rows.TextAt(press.Pointer()); ok {
+			s.drag.Press(s.lines, TextPos{h.Row, h.Caret}, press.Clicks())
+		}
+	case press.Dragging():
+		x, y := press.Pointer()
+		rows.DragScroll(y)
+		if h, ok := rows.TextAt(x, y); ok {
+			s.drag.Move(s.lines, TextPos{h.Row, h.Caret})
+		}
+	}
+	if press.Released() {
+		s.drag.Release()
+	}
+	for i := rows.First(); i < rows.Last(); i++ {
+		row := rows.Row(i).Row(Inline("height:20px"))
+		row.Text("00", Inline("width:30px"))
+		row.Text(s.lines[i], TextOffset(0))
+	}
+}
+
+func TestSelectionLoopEndToEnd(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &selectionLoop{r: textHitRuntime(t)}
+		for range 100 {
+			s.lines = append(s.lines, "line text")
+		}
+		frame := func() {
+			time.Sleep(16 * time.Millisecond)
+			s.r.Redraw()
+			s.r.Build(s.view)
+		}
+		frame()
+		frame()
+		list := s.r.output.Tree.Children[0]
+		x, top := list.Content.X+32, list.Content.Y+10 // left edge of row 0's text
+		s.r.route(platformInput{Kind: "motion", X: x, Y: top})
+		s.r.route(platformInput{Kind: "press", Button: pointerPrimary, X: x, Y: top})
+		frame()
+		if !s.drag.Active() || s.drag.Anchor() != (TextPos{0, 0}) {
+			t.Fatalf("press: active %v anchor %v", s.drag.Active(), s.drag.Anchor())
+		}
+		// Drag below the list: it scrolls, and the head follows the rows.
+		below := list.Content.Y + list.Content.H + 60
+		s.r.route(platformInput{Kind: "motion", X: x + 200, Y: below})
+		for range 30 {
+			frame()
+		}
+		head := s.drag.Head()
+		if head.Row < 10 || head.Offset != len("line text") {
+			t.Fatalf("head after drag-scroll: %v", head)
+		}
+		s.r.route(platformInput{Kind: "release", Button: pointerPrimary, X: x + 200, Y: below})
+		frame()
+		start, end := s.drag.Range()
+		if s.drag.Active() || start != (TextPos{0, 0}) || end != head {
+			t.Fatalf("after release: active %v range %v-%v", s.drag.Active(), start, end)
+		}
+	})
 }

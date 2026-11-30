@@ -48,7 +48,7 @@ func (h *dragScrollHarness) run(d time.Duration) {
 	}
 }
 
-// moved is how far the list scrolls in 500 ms with the pointer at y.
+// movedIn500ms is how far the list scrolls in 500 ms with the pointer at y.
 func movedIn500ms(y float64) float64 {
 	h := newDragScroll(10000)
 	h.y = y

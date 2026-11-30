@@ -122,18 +122,25 @@ func Example_selectableText() {
 	view := func(f *nefergui.Frame, m *model, src nefergui.TextSource) {
 		rows := f.Root().VirtualList(len(m.lines), 20, nil, nefergui.NoKeyScroll(true))
 		press := rows.Press() // readable before the rows are built
+		at := func(h nefergui.TextHit) nefergui.TextPos {
+			if m.drag.Cells { // block cursor: both ends are characters
+				return nefergui.TextPos{Row: h.Row, Offset: h.Cell}
+			}
+			return nefergui.TextPos{Row: h.Row, Offset: h.Caret}
+		}
 		switch {
 		case press.Pressed():
 			if h, ok := rows.TextAt(press.Pointer()); ok {
-				m.drag.Press(src, nefergui.TextPos{Row: h.Row, Offset: h.Caret}, press.Clicks())
+				m.drag.Press(src, at(h), press.Clicks())
 			}
 		case press.Dragging():
 			x, y := press.Pointer()
 			rows.DragScroll(y)
 			if h, ok := rows.TextAt(x, y); ok {
-				m.drag.Move(src, nefergui.TextPos{Row: h.Row, Offset: h.Caret})
+				m.drag.Move(src, at(h))
 			}
-		case press.DragEnded():
+		}
+		if press.Released() { // a click or the end of a drag
 			m.drag.Release()
 		}
 		for i := rows.First(); i < rows.Last(); i++ {
