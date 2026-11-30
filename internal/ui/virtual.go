@@ -302,11 +302,12 @@ func (r Rows) Last() int { return r.last }
 // Visible is the number of whole rows the viewport holds: the viewport
 // height divided by the row height, rounded down, so a partial row does not
 // count. It does not depend on the scroll position and excludes the overscan
-// rows between First and Last. It is at least 1 when the list has rows and
-// at most the row count; 0 for an empty or invalid list. Before the first
-// layout the viewport is the window height.
+// rows between First and Last. It is at least 1 when the list has rows, even
+// for a zero-height viewport, and at most the row count; 0 for an empty or
+// invalid list. The viewport is measured from the last layout (the window
+// height before the first one): read it every frame, do not cache it.
 func (r Rows) Visible() int {
-	if r.count == 0 || !(r.rowHeight > 0) || !(r.viewport > 0) {
+	if r.count == 0 || !(r.rowHeight > 0) || !(r.viewport >= 0) {
 		return 0
 	}
 	return max(1, min(r.count, int(math.Floor(r.viewport/r.rowHeight+1e-6))))
@@ -446,7 +447,7 @@ func (box Node) indexRows(count int, rowHeight float64, sel *IndexSelection) Row
 			}
 		case in.Kind == "select-key" && sel != nil:
 			lead, hasLead := sel.Lead()
-			page := max(1, int(viewport/rowHeight))
+			page := max(1, rows.Visible())
 			op, target, ok := selectIndexKey(count, lead, hasLead, sel.Multiple, in.Text, in.Shift, in.Ctrl, page)
 			if !ok {
 				continue

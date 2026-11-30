@@ -34,7 +34,7 @@ func newVirtual(count int, rh float64) *virtualHarness {
 func (h *virtualHarness) view(f *Frame) {
 	opts := []ContainerOption{Key("vl"), Inline(h.listHeight)}
 	if h.noKeys {
-		opts = append(opts, NoKeyScroll())
+		opts = append(opts, NoKeyScroll(true))
 	}
 	rows := f.Root().VirtualList(h.count, h.rh, h.sel, opts...)
 	h.first, h.last, h.built, h.visible = rows.First(), rows.Last(), 0, rows.Visible()

@@ -206,12 +206,15 @@ func Disabled(v bool) disabledOption { return ui.Disabled(v) }
 // activate it. Pressables are not focusable by default.
 func Focusable(v bool) focusableOption { return ui.Focusable(v) }
 
-// NoKeyScroll stops navigation keys (arrows, Page Up/Down, Home, End,
-// Space) from scrolling the container, for example a VirtualList that moves
-// its own cursor: with the focus inside it or the pointer over it they reach
+// NoKeyScroll(true) stops navigation keys (arrows, Page Up/Down, Home, End,
+// Space) from scrolling a scroll container (Scroll, VirtualList, Table,
+// overflow auto or scroll), for example a VirtualList that moves its own
+// cursor: with the focus inside it or the pointer over it they reach
 // Frame.Keys unconsumed, and no outer scroller takes them. Wheel and
-// scrollbar scrolling still work.
-func NoKeyScroll() noKeyScrollOption { return ui.NoKeyScroll() }
+// scrollbar scrolling still work. Keys are only left over for a list with a
+// nil selection (a selection consumes up/down/page/home/end), and Space on a
+// focused activatable element still activates it.
+func NoKeyScroll(v bool) noKeyScrollOption { return ui.NoKeyScroll(v) }
 
 // Open hands a menu's open state to the application: the menu reads *p every
 // frame and writes it back when it opens or closes itself. Use it with MenuButton, Select

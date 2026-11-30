@@ -217,7 +217,9 @@ func (r *runtime) unconsumedKey(k keyEvent) bool {
 // that way. Only when the focus has no overflowing scroller around it does it try the
 // scrollers under the pointer instead. Repeats chain from the destination.
 // A scroller with NoKeyScroll ends the search, focus or pointer, without
-// moving: the key stays unconsumed and no outer scroller takes it.
+// moving: the key stays unconsumed and no outer scroller takes it. Keys
+// consumed before scrollKey (selection keys of a list with a selection,
+// Space on an activatable focus) are not affected.
 // Call it with r.mu held.
 func (r *runtime) scrollKey(name string, in platformInput) bool {
 	if in.Ctrl || in.Key.Alt || in.Key.Super {

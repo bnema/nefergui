@@ -149,6 +149,7 @@ func (n Node) Table(columns []TableColumn, sort *TableSort, count int, rowHeight
 		}
 	}
 	body := box.child("tablebody", "rowgroup", nil)
+	body.element.noKeyScroll = box.element.noKeyScroll // the body is the scroller
 	if count < 0 || !(rowHeight > 0) || math.IsInf(rowHeight, 0) {
 		t.rows = Rows{content: body, rowType: "tablerow"}
 		return t
