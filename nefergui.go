@@ -176,6 +176,7 @@ type (
 	disabledOption    = ui.DisabledOption
 	focusableOption   = ui.FocusableOption
 	noKeyScrollOption = ui.NoKeyScrollOption
+	textOffsetOption  = ui.TextOffsetOption
 	openOption        = ui.OpenOption
 	tooltipOption     = ui.TooltipOption
 )
@@ -215,6 +216,15 @@ func Focusable(v bool) focusableOption { return ui.Focusable(v) }
 // nil selection (a selection consumes up/down/page/home/end), and Space on a
 // focused activatable element still activates it.
 func NoKeyScroll(v bool) noKeyScrollOption { return ui.NoKeyScroll(v) }
+
+// TextOffset marks a Text or Spans as selectable: its byte 0 is byte base
+// of its logical line. Node.TextAt and Rows.TextAt see only marked texts.
+func TextOffset(base int) textOffsetOption { return ui.TextOffset(base) }
+
+// TextHit is the result of Node.TextAt and Rows.TextAt: the row, the byte
+// under the point (Cell), the nearest boundary (Caret), and whether the
+// point was over a glyph (Inside).
+type TextHit = ui.TextHit
 
 // Open hands a menu's open state to the application: the menu reads *p every
 // frame and writes it back when it opens or closes itself. Use it with MenuButton, Select

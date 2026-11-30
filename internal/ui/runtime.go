@@ -40,6 +40,7 @@ type runtime struct {
 	deferred             []deferredPaint      // paintIndicators: runs of paintCmds
 	paintIndex           map[string]paintSpan // paintIndicators: own commands by ID
 	outputIndex          resultIndex          // results of r.output.Tree; guarded by mu
+	viewIndex            resultIndex          // results of the frame's committed layout; view goroutine only
 	frameIndex           resultIndex          // results of the building frame's layout; build goroutine only
 	paintResults         resultIndex          // paintIndicators: results of the new output
 	wake                 chan struct{}
