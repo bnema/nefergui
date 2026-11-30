@@ -89,6 +89,7 @@ type element struct {
 	disabled      bool
 	requestFocus  bool // RequestFocus option, read once after commit
 	focusable     bool // Focusable option, pressable only; sortable columnheader
+	noKeyScroll   bool // NoKeyScroll option: navigation keys never scroll this element
 	layer         bool // a Frame.Layer; never set by Element("layer")
 	layerKind     layerKind
 	opener        *element // owner of an internal layer

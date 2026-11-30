@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"testing"
 
 	"bnema.dev/nefergui/internal/css"
@@ -454,4 +455,171 @@ func TestScrollKeyFittingWrapperKeepsPointerFallback(t *testing.T) {
 			t.Fatalf("list offset %v, want %v", r.state.scroll[list].H, ScrollLineStep)
 		}
 	})
+}
+
+// noKeyHarness builds a view with any scroller layout and records Frame.Keys.
+type noKeyHarness struct {
+	r    *runtime
+	keys []KeyPress
+	body func(f *Frame)
+}
+
+func (h *noKeyHarness) view(f *Frame) {
+	h.body(f)
+	h.keys = append(h.keys, f.Keys()...)
+}
+
+func (h *noKeyHarness) settle(t *testing.T) {
+	t.Helper()
+	for range 400 {
+		time.Sleep(16 * time.Millisecond)
+		if !h.r.Build(h.view) {
+			return
+		}
+	}
+	t.Fatal("never settled")
+}
+
+// scrolled reports any scroller away from its origin.
+func (h *noKeyHarness) scrolled() bool {
+	for _, s := range h.r.state.scroll {
+		if s.H != 0 || s.W != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func TestNoKeyScrollLeavesKeysToTheApp(t *testing.T) {
+	columns := []TableColumn{{Title: "a"}}
+	layouts := map[string]func(on bool) func(f *Frame){
+		"virtual list": func(on bool) func(f *Frame) {
+			return func(f *Frame) {
+				f.Root().VirtualList(1000, 20, nil, Inline("height:200px"), NoKeyScroll(on))
+			}
+		},
+		"table": func(on bool) func(f *Frame) {
+			return func(f *Frame) {
+				f.Root().Table(columns, nil, 1000, 20, nil, Inline("height:200px"), NoKeyScroll(on))
+			}
+		},
+		"list in an outer scroll": func(on bool) func(f *Frame) {
+			return func(f *Frame) {
+				outer := f.Root().Scroll(Key("outer"), Inline("height:400px"))
+				outer.VirtualList(1000, 20, nil, Inline("height:200px"), NoKeyScroll(on))
+				outer.Box(Inline("height:4000px"))
+			}
+		},
+	}
+	names := []string{"down", "page_down", "end", "space", "home"}
+	for layout, build := range layouts {
+		for _, on := range []bool{true, false} {
+			for _, via := range []string{"focus", "pointer"} {
+				t.Run(fmt.Sprintf("%s/on=%v/%s", layout, on, via), func(t *testing.T) {
+					synctest.Test(t, func(t *testing.T) {
+						h := &noKeyHarness{r: newRuntime(), body: build(on)}
+						h.r.width, h.r.height = 400, 600
+						h.r.Build(h.view)
+						h.r.Redraw()
+						h.r.Build(h.view)
+						if via == "focus" {
+							h.r.route(key("tab"))
+							h.r.Build(h.view)
+							if h.r.lookup(idKey(h.r.state.focus)) == nil {
+								t.Fatal("nothing focused")
+							}
+						} else {
+							h.r.route(platformInput{Kind: "motion", X: 10, Y: 60}) // below a table header
+						}
+						h.keys = nil
+						sent := names
+						if !on {
+							sent = names[:4] // home would undo the scroll
+						}
+						for _, n := range sent {
+							h.r.route(key(n))
+							h.r.Build(h.view)
+						}
+						h.settle(t)
+						if !on {
+							if !h.scrolled() || len(h.keys) == len(sent) {
+								t.Fatalf("default: scrolled %v keys %+v", h.scrolled(), h.keys)
+							}
+							return
+						}
+						if h.scrolled() || len(h.keys) != len(names) {
+							t.Fatalf("scrolled %v keys %+v", h.scrolled(), h.keys)
+						}
+						for i, k := range h.keys {
+							if k.Name != names[i] {
+								t.Fatalf("keys %+v", h.keys)
+							}
+						}
+					})
+				})
+			}
+		}
+	}
+}
+
+func TestNoKeyScrollKeepsWheel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newVirtual(1000, 20)
+		h.noKeys = true
+		h.build()
+		h.r.route(platformInput{Kind: "motion", X: 10, Y: 10})
+		h.r.route(platformInput{Kind: "axis", X: 10, Y: 10, DY: 40})
+		settleVirtual(t, h)
+		if vlScroll(h) == 0 {
+			t.Fatal("wheel did not scroll")
+		}
+	})
+}
+
+func TestRowsVisible(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		count  int
+		rh     float64
+		height string
+		want   int
+	}{
+		{"exact", 1000, 20, "height:200px", 10},
+		{"partial row", 1000, 30, "height:200px", 6},
+		{"taller row", 1000, 300, "height:200px", 1},
+		{"few rows", 3, 20, "height:200px", 3},
+		{"empty", 0, 20, "height:200px", 0},
+		{"zero height", 1000, 20, "height:0px", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newVirtual(tc.count, tc.rh)
+			h.listHeight = tc.height
+			h.build()
+			h.build()
+			if h.visible != tc.want {
+				t.Errorf("visible %d, want %d", h.visible, tc.want)
+			}
+		})
+	}
+	t.Run("mid-row scroll", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			h := newVirtual(1000, 30)
+			h.r.route(platformInput{Kind: "motion", X: 10, Y: 10})
+			h.r.route(platformInput{Kind: "axis", X: 10, Y: 10, DY: 45})
+			settleVirtual(t, h)
+			if vlScroll(h) == 0 || h.visible != 6 {
+				t.Fatalf("scrolled %v: visible %d", vlScroll(h), h.visible)
+			}
+		})
+	})
+	// First frame, before layout: the viewport is the window height.
+	r := newRuntime()
+	r.width, r.height = 400, 600
+	got := 0
+	r.Build(func(f *Frame) {
+		got = f.Root().VirtualList(1000, 20, nil, Inline("height:200px")).Visible()
+	})
+	if got != 30 {
+		t.Fatalf("first frame visible %d, want 30", got)
+	}
 }

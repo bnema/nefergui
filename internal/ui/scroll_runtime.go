@@ -216,6 +216,10 @@ func (r *runtime) unconsumedKey(k keyEvent) bool {
 // nearest first, without leaving a layer, and uses the first that can move
 // that way. Only when the focus has no overflowing scroller around it does it try the
 // scrollers under the pointer instead. Repeats chain from the destination.
+// A scroller with NoKeyScroll ends the search, focus or pointer, without
+// moving: the key stays unconsumed and no outer scroller takes it. Keys
+// consumed before scrollKey (selection keys of a list with a selection,
+// Space on an activatable focus) are not affected.
 // Call it with r.mu held.
 func (r *runtime) scrollKey(name string, in platformInput) bool {
 	if in.Ctrl || in.Key.Alt || in.Key.Super {
@@ -242,6 +246,9 @@ func (r *runtime) scrollKey(name string, in platformInput) bool {
 	try := func(e *element) (moved, found bool) {
 		for ; e != nil; e = e.parent {
 			if n := r.outputIndex.find(r.output.Tree, idKey(e.identity)); scrollable(e, n) {
+				if e.noKeyScroll {
+					return false, true // the app owns these keys
+				}
 				// Only a scroller with a range counts: an overflow:auto
 				// wrapper that fits keeps the pointer fallback.
 				if m := scrollMax(n); m.W > 0.5 || m.H > 0.5 {
