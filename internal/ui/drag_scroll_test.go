@@ -141,8 +141,11 @@ func TestAllocDragScroll(t *testing.T) {
 		h.r.Build(func(f *Frame) {
 			rows := f.Root().VirtualList(h.count, 20, nil, Key("vl"), Inline("height:200px"))
 			n := len(f.scrollReqs)
+			id := idKey(rows.box.element.identity)
+			saved := h.r.dragScrolls[id] // the previous frame's call
 			allocs = testing.AllocsPerRun(50, func() {
 				f.scrollReqs = f.scrollReqs[:n]
+				h.r.dragScrolls[id] = saved // every call is the frame's first
 				scrolled = rows.DragScroll(h.y)
 			})
 		})

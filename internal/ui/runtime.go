@@ -33,16 +33,17 @@ type runtime struct {
 	buildMu              sync.Mutex
 	mu                   sync.Mutex
 	pending              []inputEvent
-	held                 []platformInput      // input waiting for the next build (see route)
-	transitions          uint8                // transitionDown/Up applied since the last build
-	layerScratch         []*element           // visibleLayers storage, guarded by mu
-	paintCmds            []layout.Command     // paintIndicators: deferred commands
-	deferred             []deferredPaint      // paintIndicators: runs of paintCmds
-	paintIndex           map[string]paintSpan // paintIndicators: own commands by ID
-	outputIndex          resultIndex          // results of r.output.Tree; guarded by mu
-	viewIndex            resultIndex          // results of the frame's committed layout; view goroutine only
-	frameIndex           resultIndex          // results of the building frame's layout; build goroutine only
-	paintResults         resultIndex          // paintIndicators: results of the new output
+	held                 []platformInput            // input waiting for the next build (see route)
+	transitions          uint8                      // transitionDown/Up applied since the last build
+	layerScratch         []*element                 // visibleLayers storage, guarded by mu
+	paintCmds            []layout.Command           // paintIndicators: deferred commands
+	deferred             []deferredPaint            // paintIndicators: runs of paintCmds
+	paintIndex           map[string]paintSpan       // paintIndicators: own commands by ID
+	outputIndex          resultIndex                // results of r.output.Tree; guarded by mu
+	viewIndex            resultIndex                // results of the frame's committed layout; view goroutine only
+	dragScrolls          map[string]dragScrollState // Rows.DragScroll state by list ID; view goroutine only
+	frameIndex           resultIndex                // results of the building frame's layout; build goroutine only
+	paintResults         resultIndex                // paintIndicators: results of the new output
 	wake                 chan struct{}
 	generation           uint64
 	committed            *element

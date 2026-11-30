@@ -433,28 +433,49 @@ func (r Rows) DragScroll(y float64) bool {
 	if past == 0 || total <= r.viewport {
 		return false
 	}
+	rt := f.owner
+	if rt == nil {
+		return false
+	}
 	id := idKey(e.identity)
 	s := f.scrollDest(id)
 	o := virtualOffset(r.count, r.rowHeight, r.viewport, s)
-	if p := e.prev; !p.dragScrollAt.IsZero() && math.Abs(p.dragScrollPos-o) < 1 {
-		o = p.dragScrollPos // keep the sub-pixel part the snapped scroll dropped
+	last, ok := rt.dragScrolls[id]
+	ok = ok && last.gen+1 >= f.generation // called in the previous frame (or this one)
+	if ok && math.Abs(last.pos-o) < 1 {
+		o = last.pos // keep the sub-pixel part the snapped scroll dropped
 	}
 	limit := total - r.viewport
 	if (past < 0 && o <= 0) || (past > 0 && o >= limit) {
+		delete(rt.dragScrolls, id)
 		return false // at the end that way: no frames needed
 	}
-	e.dragScrollAt, e.dragScrollPos = f.now, o
 	f.wakeAt(f.now.Add(dragScrollFrame))
-	prev := e.prev.dragScrollAt
-	if prev.IsZero() || !f.now.After(prev) {
-		return false // the first call starts the clock
+	next := o
+	if ok && f.now.After(last.at) { // the first call only starts the clock
+		dt := min(f.now.Sub(last.at), dragScrollMaxStep).Seconds()
+		speed := math.Copysign(math.Min(dragScrollMax, dragScrollGain*math.Abs(past)), past)
+		next = math.Max(0, math.Min(limit, o+speed*dt))
+		f.scrollReqs = append(f.scrollReqs, scrollRequest{id: id, target: virtualScroll(r.count, r.rowHeight, r.viewport, next), jump: true})
 	}
-	dt := min(f.now.Sub(prev), dragScrollMaxStep).Seconds()
-	speed := math.Copysign(math.Min(dragScrollMax, dragScrollGain*math.Abs(past)), past)
-	next := math.Max(0, math.Min(limit, o+speed*dt))
-	e.dragScrollPos = next
-	f.scrollReqs = append(f.scrollReqs, scrollRequest{id: id, target: virtualScroll(r.count, r.rowHeight, r.viewport, next), jump: true})
+	if rt.dragScrolls == nil {
+		rt.dragScrolls = make(map[string]dragScrollState)
+	}
+	for k, d := range rt.dragScrolls {
+		if d.gen+1 < f.generation {
+			delete(rt.dragScrolls, k) // a list that stopped drag-scrolling
+		}
+	}
+	rt.dragScrolls[id] = dragScrollState{at: f.now, pos: next, gen: f.generation}
 	return next != o
+}
+
+// dragScrollState carries DragScroll's clock and sub-pixel offset of one
+// list from frame to frame.
+type dragScrollState struct {
+	at  time.Time
+	pos float64 // unsnapped row-space offset last requested
+	gen uint64  // frame generation of the call
 }
 
 func (r Rows) request(s float64) {
