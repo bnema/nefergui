@@ -1770,13 +1770,14 @@ func (c context) paint(n *Node, r *Result, out *[]Command) {
 			cmd.Text = n.Content
 			cmd.Color = color
 			first := len(runBacking)
-			for _, line := range r.Lines {
-				offset := AlignOffset(s.TextAlign, line.Direction, r.Content.W, line.Width)
+			for li := range r.Lines {
+				line := &r.Lines[li]
+				x0 := LineOrigin(r, s.TextAlign, line)
 				for _, run := range line.Runs {
 					if len(run.Glyphs) == 0 && ci > 0 {
 						continue // a glyph-less run goes with the style color only
 					}
-					rr := Run{Start: run.Start, End: run.End, X: run.X + r.Content.X + offset - r.ScrollX, Y: run.Y + r.Content.Y - r.ScrollY, Advance: run.Advance, Face: run.Face, Size: s.FontSize.Value}
+					rr := Run{Start: run.Start, End: run.End, X: run.X + x0, Y: run.Y + r.Content.Y - r.ScrollY, Advance: run.Advance, Face: run.Face, Size: s.FontSize.Value}
 					if rr.Size <= 0 {
 						rr.Size = 16 // matches the intrinsic text.Measure request fallback
 					}
@@ -1790,7 +1791,7 @@ func (c context) paint(n *Node, r *Result, out *[]Command) {
 							if colorOf != nil && int(colorOf[k-1]) != ci {
 								continue
 							}
-							backing = append(backing, Glyph{uint32(g.ID), g.X + r.Content.X + offset - r.ScrollX, g.Y + r.Content.Y - r.ScrollY, g.Advance, g.Cluster})
+							backing = append(backing, Glyph{uint32(g.ID), g.X + x0, g.Y + r.Content.Y - r.ScrollY, g.Advance, g.Cluster})
 						}
 						if len(backing) == g0 {
 							continue // no glyph of this run has this color
