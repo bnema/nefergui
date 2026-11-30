@@ -323,6 +323,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	}
 	listAlive := r.state.pressList != nil && r.outputIndex.find(r.output.Tree, idKey(r.state.pressList)) != nil
 	if r.state.capture != nil && resultByID(r.output.Tree, idKey(r.state.capture)) == nil {
+		if r.state.down && r.state.button == pointerPrimary {
+			r.state.released = r.state.capture // its press ends with it
+		}
 		r.state.capture = nil
 		r.state.dragged = false // the dragged node is gone; nothing to deliver to
 		// A row scrolled out of a list keeps the button held for Rows.Press.
@@ -332,7 +335,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		r.redraw = true
 	}
 	if r.state.pressList != nil && !listAlive {
-		r.state.pressList, r.state.listDragged = nil, false // the list is gone
+		r.endPress() // the list is gone or not laid out: Released, and DragEnded if it dragged
 		r.state.down = r.state.down && r.state.capture != nil
 		r.redraw = true
 	}

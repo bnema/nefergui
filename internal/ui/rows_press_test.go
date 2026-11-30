@@ -2,6 +2,8 @@ package ui
 
 import (
 	"testing"
+
+	"bnema.dev/nefergui/internal/css"
 	"time"
 )
 
@@ -16,6 +18,7 @@ type rowsPressHarness struct {
 	at       time.Time
 	gap      time.Duration // between presses; 1 s unless set
 	plain    bool          // rows hold text only, no Pressable
+	hidden   bool          // the list is display:none
 }
 
 func newRowsPress() *rowsPressHarness {
@@ -28,7 +31,11 @@ func newRowsPress() *rowsPressHarness {
 }
 
 func (h *rowsPressHarness) view(f *Frame) {
-	rows := f.Root().VirtualList(1000, 20, nil, Inline("height:200px"))
+	style := "height:200px"
+	if h.hidden {
+		style = "display:none"
+	}
+	rows := f.Root().VirtualList(1000, 20, nil, Inline(style))
 	h.press = rows.Press()
 	clear(h.rowPress)
 	h.button = false
@@ -37,7 +44,7 @@ func (h *rowsPressHarness) view(f *Frame) {
 			rows.Row(i).Text("row")
 			continue
 		}
-		p, ev := rows.Row(i).Pressable(Inline("height:20px;width:300px"))
+		p, ev := rows.Row(i).Pressable(Inline("height:20px;width:300px;cursor:pointer"))
 		h.rowPress[i] = ev
 		if i == 0 {
 			if p.Button("b", Inline("width:40px;height:20px")).Activated() {
@@ -301,5 +308,47 @@ func TestRowsPressKeepsPointerOverScrollbar(t *testing.T) {
 	h.frame()
 	if x, _ := h.press.Pointer(); !h.press.Dragging() || x != barX || h.r.state.barHover.id != "" {
 		t.Fatalf("bar took the drag: %+v bar %q", h.press, h.r.state.barHover.id)
+	}
+}
+
+func TestRowsPressEndsWhenTheListIsHidden(t *testing.T) {
+	for _, drag := range []bool{false, true} {
+		h := newRowsPress()
+		h.route(platformInput{Kind: "motion", X: 100, Y: 30})
+		h.route(platformInput{Kind: "press", X: 100, Y: 30})
+		if drag {
+			h.route(platformInput{Kind: "motion", X: 100, Y: 90})
+		}
+		h.frame()
+		h.hidden = true
+		h.frame() // laid out without the list
+		h.frame() // sees the ended press
+		if !h.press.Released() || h.press.DragEnded() != drag || h.press.Held() {
+			t.Fatalf("drag %v: %+v", drag, h.press)
+		}
+		h.frame()
+		if h.press.Released() {
+			t.Fatalf("drag %v: Released repeated", drag)
+		}
+	}
+}
+
+func TestRowsPressKeepsTheRowCursor(t *testing.T) {
+	h := newRowsPress()
+	h.route(platformInput{Kind: "motion", X: 100, Y: 30})
+	h.frame()
+	h.route(platformInput{Kind: "press", X: 100, Y: 30})
+	h.route(platformInput{Kind: "motion", X: 100, Y: 90})
+	h.frame()
+	// The wheel motion runs on the wall clock; 200 frames pass row 1.
+	h.route(platformInput{Kind: "axis", X: 100, Y: 90, DY: 5000})
+	for range 200 {
+		h.frame()
+	}
+	if h.r.state.capture != nil || !h.press.Held() {
+		t.Fatal("expected a held list press without capture")
+	}
+	if c := h.r.cursor(); c != css.KeywordPointer {
+		t.Fatalf("cursor %v, want the pressed row's pointer", c)
 	}
 }

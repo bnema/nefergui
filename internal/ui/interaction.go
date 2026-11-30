@@ -55,6 +55,7 @@ type interactionState struct {
 	pressed                                               *identity   // pressable pressed since the last frame; no event, so no allocation
 	released                                              *identity   // pressable whose primary press ended since the last frame
 	pressList                                             *identity   // virtual list owning the primary press on one of its rows, until release
+	pressCursor                                           css.Keyword // cursor of the pressed element, kept while a list drag outlives it
 	listDragged                                           bool        // the press on pressList passed the drag threshold
 	listPressed, listSecondary, listDragEnd, listReleased *identity   // virtual list edges, cleared once a frame takes them
 	listEndX, listEndY                                    float64     // pointer at listDragEnd and listReleased
@@ -207,7 +208,10 @@ func (r *runtime) cursor() css.Keyword {
 	if r.state.down && r.state.capture != nil {
 		id = r.state.capture // a capturing control keeps its cursor over bars
 	} else if r.state.down && r.state.pressList != nil {
-		id = r.state.pressList // a list drag whose row scrolled out
+		if !r.state.inside {
+			return css.KeywordDefault
+		}
+		return r.state.pressCursor // a list drag whose row scrolled out keeps the row's cursor
 	} else if r.state.inside && r.state.barHover.id != "" {
 		return css.KeywordDefault
 	}
@@ -649,6 +653,10 @@ func (r *runtime) apply(in platformInput) {
 				changed = true
 				if target != nil {
 					s.capture = target.identity
+				}
+				s.pressCursor = css.KeywordDefault
+				if target != nil && target.computed != nil {
+					s.pressCursor = target.computed.Style.Cursor
 				}
 				// A press inside a menu keeps focus on its trigger, so Down reopens it.
 				// A Number stepper press keeps focus in its field, and a table
