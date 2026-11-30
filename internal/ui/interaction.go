@@ -21,6 +21,7 @@ type platformInput struct {
 	Key                  keyEvent
 	Button               uint32 // evdev button code (BTN_LEFT is primary)
 	Shift, Ctrl          bool
+	Alt, Super           bool // pointer presses only
 	IME                  edit.IMEBatch
 	Time                 time.Time // optional event timestamp; zero uses receipt time
 	Source               AxisSource
@@ -51,10 +52,16 @@ type interactionState struct {
 	lastPress                    time.Time // last primary press on a pressable
 	lastPressX, lastPressY       float64
 	lastPressTarget              *identity
-	pressX, pressY               float64     // primary press point on a pressable
-	dragged                      bool        // the captured pressable passed the drag threshold
-	pressSeq                     uint64      // counts primary presses on pressables
-	pressShift, pressCtrl        bool        // modifiers held at the last press
+	pressX, pressY               float64   // primary press point on a pressable
+	dragged                      bool      // the captured pressable passed the drag threshold
+	pressSeq                     uint64    // counts primary presses on pressables
+	pressShift, pressCtrl        bool      // modifiers held at the last press
+	pressMods                    Modifiers // held modifiers at the last press (no lock bits)
+	clickAt                      time.Time // last press of the Clicks sequence
+	clickX, clickY               float64
+	clickTarget                  *identity
+	clicks                       int         // Clicks of the last press, 1 to 3
+	pressed                      *identity   // pressable pressed since the last frame; no event, so no allocation
 	hoverSince                   time.Time   // when hover last changed
 	tipHidden                    *identity   // tooltip owner hidden by a press, until hover leaves it
 	tipOwner                     *identity   // tooltip owner of the hovered element; hoverSince restarts when it changes
@@ -570,6 +577,7 @@ func (r *runtime) apply(in platformInput) {
 				if !s.dragged && math.Hypot(in.X-s.pressX, in.Y-s.pressY) > 4 {
 					s.dragged = true
 					s.lastPress, s.lastPressTarget = time.Time{}, nil // a drag is not half of a double press
+					s.clickTarget = nil
 				}
 				if s.dragged {
 					r.pending = append(r.pending, inputEvent{Target: captured.identity, Kind: "drag", X: in.X, Y: in.Y, Seq: s.pressSeq})
@@ -610,16 +618,35 @@ func (r *runtime) apply(in platformInput) {
 					} else {
 						s.lastPress, s.lastPressX, s.lastPressY, s.lastPressTarget = at, in.X, in.Y, target.identity
 					}
+					// Clicks counts 1, 2, 3 on its own clock: DoubleActivated
+					// above keeps restarting after the second press.
+					if s.clicks < 3 && target.identity.same(s.clickTarget) && at.Sub(s.clickAt) >= 0 && at.Sub(s.clickAt) <= 500*time.Millisecond && math.Hypot(in.X-s.clickX, in.Y-s.clickY) <= 4 {
+						s.clicks++
+					} else {
+						s.clicks = 1
+					}
+					s.clickAt, s.clickX, s.clickY, s.clickTarget = at, in.X, in.Y, target.identity
+					s.pressed = target.identity // the press edge, cleared once a frame takes it
 					s.pressX, s.pressY, s.dragged = in.X, in.Y, false
 					s.pressSeq++
 				} else {
 					s.lastPress, s.lastPressTarget = time.Time{}, nil
+					s.clickTarget = nil
 					if pressable && in.Button == pointerSecondary {
 						r.pending = append(r.pending, inputEvent{Target: target.identity, Kind: "secondary", X: in.X, Y: in.Y})
 					}
 				}
 				s.down = true
 				s.pressShift, s.pressCtrl = in.Shift, in.Ctrl
+				s.pressMods = 0
+				for _, m := range [...]struct {
+					on  bool
+					bit Modifiers
+				}{{in.Shift, ModShift}, {in.Ctrl, ModCtrl}, {in.Alt, ModAlt}, {in.Super, ModSuper}} {
+					if m.on {
+						s.pressMods |= m.bit
+					}
+				}
 				s.button = in.Button
 				changed = true
 				if target != nil {

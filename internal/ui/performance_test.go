@@ -822,3 +822,37 @@ func BenchmarkTreeKeyFrame(b *testing.B) {
 		b.Fatalf("selection %d", sel.Len())
 	}
 }
+
+// TestAllocPressSequence guards that the press edge, Clicks and Modifiers
+// add no allocation to a click: the only one left is the release's existing
+// "activate" event, as r.pending restarts from nil every frame. Presses are
+// 600 ms apart so no double-activate event is queued.
+func TestAllocPressSequence(t *testing.T) {
+	r := pressRuntime("")
+	clicks := 0
+	view := func(f *Frame) {
+		row, ev := f.Root().Pressable(Key("row"))
+		row.Text("label")
+		if ev.Pressed() && ev.Modifiers()&ModCtrl != 0 {
+			clicks += ev.Clicks()
+		}
+	}
+	r.Build(view)
+	b := r.output.Tree.Children[0].Border
+	at := time.Unix(100, 0)
+	step := func() {
+		at = at.Add(600 * time.Millisecond)
+		r.route(platformInput{Kind: "press", Button: pointerPrimary, X: b.X + 5, Y: b.Y + 5, Ctrl: true, Alt: true, Time: at})
+		r.route(platformInput{Kind: "release", Button: pointerPrimary, X: b.X + 5, Y: b.Y + 5, Time: at})
+		r.Build(view)
+	}
+	for range 10 {
+		step()
+	}
+	if n := testing.AllocsPerRun(100, step); n > 1 {
+		t.Fatalf("press sequence allocations: %.0f", n)
+	}
+	if clicks == 0 {
+		t.Fatal("presses not reported")
+	}
+}

@@ -4,7 +4,9 @@ package ui
 // for the current frame. A disabled pressable reports no events.
 type PressEvent struct {
 	activated, doubleActivated, secondary, hovered bool
-	held, dragging, dragEnded                      bool
+	held, dragging, dragEnded, pressed             bool
+	clicks                                         int
+	mods                                           Modifiers
 	x, y, originX, originY                         float64
 }
 
@@ -25,6 +27,21 @@ func (e PressEvent) Origin() (x, y float64) { return e.originX, e.originY }
 // DoubleActivated reports a second primary press on the pressable within
 // 500 ms and 4 logical pixels of the previous one.
 func (e PressEvent) DoubleActivated() bool { return e.doubleActivated }
+
+// Pressed reports a primary press on the pressable this frame; Pointer is
+// then the press point.
+func (e PressEvent) Pressed() bool { return e.pressed }
+
+// Clicks is the position of this frame's primary press in its sequence: 1,
+// 2 or 3, each press within 500 ms and 4 logical pixels of the previous one
+// on the same pressable; a fourth starts again at 1. A drag or another
+// target resets the sequence. 0 when Pressed is false. DoubleActivated is
+// separate: it restarts after each double press.
+func (e PressEvent) Clicks() int { return e.clicks }
+
+// Modifiers are the keys (Shift, Ctrl, Alt, Super; no lock bits) held at the
+// last pointer press anywhere, the one Pressed reports when it is true.
+func (e PressEvent) Modifiers() Modifiers { return e.mods }
 
 // SecondaryPressed reports a secondary (right) button press on the pressable.
 func (e PressEvent) SecondaryPressed() bool { return e.secondary }
@@ -61,6 +78,11 @@ func (n Node) Pressable(options ...PressOption) (Node, PressEvent) {
 	st := &child.frame.state
 	ev.held = child.element.identity.same(st.capture) && st.down && st.button == pointerPrimary
 	ev.dragging = ev.held && st.dragged
+	ev.mods = st.pressMods
+	if child.element.identity.same(st.pressed) {
+		ev.pressed, ev.clicks = true, st.clicks
+		ev.x, ev.y = st.pressX, st.pressY
+	}
 	for _, in := range child.element.events {
 		switch in.Kind {
 		case "drag":
