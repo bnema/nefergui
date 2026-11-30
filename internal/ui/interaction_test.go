@@ -565,3 +565,15 @@ func TestEditorIgnoresControlCharacters(t *testing.T) {
 		t.Fatalf("value %q, want %q", value, "abc")
 	}
 }
+
+// testMods builds the press modifiers of a test click.
+func testMods(shift, ctrl bool) Modifiers {
+	var m Modifiers
+	if shift {
+		m |= ModShift
+	}
+	if ctrl {
+		m |= ModCtrl
+	}
+	return m
+}

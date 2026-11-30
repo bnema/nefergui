@@ -22,11 +22,11 @@ const (
 )
 
 // pressOp maps the modifiers held at press time to a click operation.
-func pressOp(shift, ctrl bool) selectOp {
+func pressOp(mods Modifiers) selectOp {
 	switch {
-	case shift:
+	case mods&ModShift != 0:
 		return opRange
-	case ctrl:
+	case mods&ModCtrl != 0:
 		return opToggle
 	}
 	return opSet

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -480,5 +481,125 @@ func TestPressableHoverAfterLayoutMove(t *testing.T) {
 	r.Build(view) // the follow-up frame reports it
 	if !ev.Hovered() {
 		t.Fatal("moved pressable not hovered")
+	}
+}
+
+// pressSeqHarness records each frame's PressEvent of one pressable.
+type pressSeqHarness struct {
+	r  *runtime
+	ev PressEvent
+	t0 time.Time
+	x  float64
+	y  float64
+}
+
+func newPressSeq() *pressSeqHarness {
+	h := &pressSeqHarness{r: pressRuntime(""), t0: tick()}
+	h.r.Build(h.view)
+	b := h.r.output.Tree.Children[0].Border
+	h.x, h.y = b.X+10, b.Y+10
+	return h
+}
+
+func (h *pressSeqHarness) view(f *Frame) {
+	root := f.Root()
+	row, ev := root.Pressable(Key("row"))
+	row.Text("label")
+	h.ev = ev
+}
+
+// press presses at dx, dy from the base point and returns the press frame's
+// event; the release frame must not repeat the press edge.
+func (h *pressSeqHarness) press(t *testing.T, dx float64, at time.Duration, in platformInput) PressEvent {
+	t.Helper()
+	in.Kind, in.Button, in.X, in.Y, in.Time = "press", pointerPrimary, h.x+dx, h.y, h.t0.Add(at)
+	h.r.route(in)
+	h.r.Build(h.view)
+	ev := h.ev
+	h.r.route(platformInput{Kind: "release", Button: pointerPrimary, X: h.x + dx, Y: h.y, Time: h.t0.Add(at)})
+	h.r.Build(h.view)
+	if h.ev.Pressed() || h.ev.Clicks() != 0 {
+		t.Fatalf("press edge repeated on the release frame: %+v", h.ev)
+	}
+	return ev
+}
+
+func TestPressableClicksSequence(t *testing.T) {
+	t.Run("counts to three then restarts", func(t *testing.T) {
+		h := newPressSeq()
+		var clicks []int
+		var doubles []bool
+		for i := range 5 {
+			ev := h.press(t, 0, time.Duration(i)*200*time.Millisecond, platformInput{})
+			if !ev.Pressed() {
+				t.Fatalf("press %d: Pressed false", i)
+			}
+			if x, y := ev.Pointer(); x != h.x || y != h.y {
+				t.Fatalf("press %d: pointer %v,%v", i, x, y)
+			}
+			clicks = append(clicks, ev.Clicks())
+			doubles = append(doubles, ev.DoubleActivated())
+		}
+		if !slices.Equal(clicks, []int{1, 2, 3, 1, 2}) {
+			t.Fatalf("clicks %v", clicks)
+		}
+		// DoubleActivated keeps restarting after each double press.
+		if !slices.Equal(doubles, []bool{false, true, false, true, false}) {
+			t.Fatalf("doubles %v", doubles)
+		}
+	})
+	t.Run("far press resets", func(t *testing.T) {
+		h := newPressSeq()
+		h.press(t, 0, 0, platformInput{})
+		if c := h.press(t, 5, 100*time.Millisecond, platformInput{}).Clicks(); c != 1 {
+			t.Fatalf("5 px clicks %d", c)
+		}
+	})
+	t.Run("slow press resets", func(t *testing.T) {
+		h := newPressSeq()
+		h.press(t, 0, 0, platformInput{})
+		if c := h.press(t, 0, 600*time.Millisecond, platformInput{}).Clicks(); c != 1 {
+			t.Fatalf("600 ms clicks %d", c)
+		}
+	})
+	t.Run("drag resets", func(t *testing.T) {
+		h := newPressSeq()
+		h.r.route(platformInput{Kind: "press", Button: pointerPrimary, X: h.x, Y: h.y, Time: h.t0})
+		h.r.Build(h.view)
+		h.r.route(platformInput{Kind: "motion", X: h.x + 20, Y: h.y})
+		h.r.route(platformInput{Kind: "motion", X: h.x, Y: h.y})
+		h.r.route(platformInput{Kind: "release", Button: pointerPrimary, X: h.x, Y: h.y, Time: h.t0})
+		h.r.Build(h.view)
+		if c := h.press(t, 0, 100*time.Millisecond, platformInput{}).Clicks(); c != 1 {
+			t.Fatalf("after drag clicks %d", c)
+		}
+	})
+	t.Run("modifiers", func(t *testing.T) {
+		h := newPressSeq()
+		if m := h.press(t, 0, 0, platformInput{Mods: ModShift}).Modifiers(); m != ModShift {
+			t.Fatalf("shift: %v", m)
+		}
+		if m := h.press(t, 0, time.Second, platformInput{Mods: ModCtrl | ModAlt | ModSuper | ModCapsLock}).Modifiers(); m != ModCtrl|ModAlt|ModSuper {
+			t.Fatalf("ctrl+alt+super: %v", m)
+		}
+		if m := h.press(t, 0, 2*time.Second, platformInput{}).Modifiers(); m != 0 {
+			t.Fatalf("none: %v", m)
+		}
+	})
+}
+
+func TestPressableReleasedAndModifiersScope(t *testing.T) {
+	h := newPressSeq()
+	h.r.route(platformInput{Kind: "press", Button: pointerPrimary, X: h.x, Y: h.y, Mods: ModShift, Time: h.t0})
+	h.r.Build(h.view)
+	h.r.route(platformInput{Kind: "release", Button: pointerPrimary, X: h.x, Y: h.y, Time: h.t0})
+	h.r.Build(h.view)
+	if !h.ev.Released() || !h.ev.Activated() || h.ev.Modifiers() != ModShift {
+		t.Fatalf("release: %+v", h.ev)
+	}
+	h.r.Redraw()
+	h.r.Build(h.view)
+	if h.ev.Released() || h.ev.Modifiers() != 0 {
+		t.Fatalf("idle frame: %+v", h.ev)
 	}
 }

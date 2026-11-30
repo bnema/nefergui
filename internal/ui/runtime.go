@@ -33,15 +33,17 @@ type runtime struct {
 	buildMu              sync.Mutex
 	mu                   sync.Mutex
 	pending              []inputEvent
-	held                 []platformInput      // input waiting for the next build (see route)
-	transitions          uint8                // transitionDown/Up applied since the last build
-	layerScratch         []*element           // visibleLayers storage, guarded by mu
-	paintCmds            []layout.Command     // paintIndicators: deferred commands
-	deferred             []deferredPaint      // paintIndicators: runs of paintCmds
-	paintIndex           map[string]paintSpan // paintIndicators: own commands by ID
-	outputIndex          resultIndex          // results of r.output.Tree; guarded by mu
-	frameIndex           resultIndex          // results of the building frame's layout; build goroutine only
-	paintResults         resultIndex          // paintIndicators: results of the new output
+	held                 []platformInput            // input waiting for the next build (see route)
+	transitions          uint8                      // transitionDown/Up applied since the last build
+	layerScratch         []*element                 // visibleLayers storage, guarded by mu
+	paintCmds            []layout.Command           // paintIndicators: deferred commands
+	deferred             []deferredPaint            // paintIndicators: runs of paintCmds
+	paintIndex           map[string]paintSpan       // paintIndicators: own commands by ID
+	outputIndex          resultIndex                // results of r.output.Tree; guarded by mu
+	viewIndex            resultIndex                // results of the frame's committed layout; view goroutine only
+	dragScrolls          map[string]dragScrollState // Rows.DragScroll state by list ID; view goroutine only
+	frameIndex           resultIndex                // results of the building frame's layout; build goroutine only
+	paintResults         resultIndex                // paintIndicators: results of the new output
 	wake                 chan struct{}
 	generation           uint64
 	committed            *element
@@ -159,6 +161,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	gen := r.generation
 	previous := r.committed
 	state := r.state
+	r.state.pressed = nil // the press edge belongs to this frame
+	r.state.released = nil
+	r.state.listPressed, r.state.listSecondary, r.state.listDragEnd, r.state.listReleased = nil, nil, nil, nil
 	// The view reads scroll offsets while input writes r.state.scroll: give
 	// it a copy, reusing one map across frames.
 	if r.frameScroll == nil {
@@ -185,7 +190,8 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	r.frame = Frame{virtuals: virtuals, splits: splits, scrollReqs: scrollReqs, keys: keys, arena: arena, layers: arena.layers[:0], width: width, height: height, menus: r.menus[:0], generation: gen, now: now, active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
 	f := &r.frame
 	r.frameIndex.reset()
-	locked := false // r.mu is held by a commit step below
+	r.viewIndex.reset() // the layout arenas alternate: a root address may repeat with other contents
+	locked := false     // r.mu is held by a commit step below
 	defer func() {
 		f.active = false
 		if !r.measuring {
@@ -315,10 +321,22 @@ func (r *runtime) Build(view func(*Frame)) bool {
 			editor.Focus(r.ime, focused.password, focused.typ == "textarea")
 		}
 	}
+	listAlive := r.state.pressList != nil && r.outputIndex.find(r.output.Tree, idKey(r.state.pressList)) != nil
 	if r.state.capture != nil && resultByID(r.output.Tree, idKey(r.state.capture)) == nil {
+		if r.state.down && r.state.button == pointerPrimary {
+			r.state.released = r.state.capture // its press ends with it
+		}
 		r.state.capture = nil
-		r.state.down = false
 		r.state.dragged = false // the dragged node is gone; nothing to deliver to
+		// A row scrolled out of a list keeps the button held for Rows.Press.
+		if !listAlive {
+			r.state.down = false
+		}
+		r.redraw = true
+	}
+	if r.state.pressList != nil && !listAlive {
+		r.endPress() // the list is gone or not laid out: Released, and DragEnded if it dragged
+		r.state.down = r.state.down && r.state.capture != nil
 		r.redraw = true
 	}
 	if r.state.space != nil && (resultByID(r.output.Tree, idKey(r.state.space)) == nil || !focusable(r.lookup(idKey(r.state.space)))) {
@@ -372,6 +390,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 			delete(r.state.motion, key)
 		}
 	}
+	r.applyScrollJumps(f.scrollReqs)
 	r.transitions = 0
 	follow := r.redraw
 	locked = false

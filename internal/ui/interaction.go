@@ -21,6 +21,7 @@ type platformInput struct {
 	Key                  keyEvent
 	Button               uint32 // evdev button code (BTN_LEFT is primary)
 	Shift, Ctrl          bool
+	Mods                 Modifiers // pointer presses: held Shift, Ctrl, Alt, Super (no lock bits)
 	IME                  edit.IMEBatch
 	Time                 time.Time // optional event timestamp; zero uses receipt time
 	Source               AxisSource
@@ -40,32 +41,36 @@ const pointerPrimary uint32 = 0x110   // Linux BTN_LEFT
 const pointerSecondary uint32 = 0x111 // Linux BTN_RIGHT
 
 type interactionState struct {
-	hover, capture, focus, space *identity
-	pressHover                   *identity // pressable owning the hovered element
-	button                       uint32
-	down, visible, inside        bool
-	x, y                         float64
-	lastTextPress                time.Time
-	lastTextX, lastTextY         float64
-	lastTextTarget               *identity
-	lastPress                    time.Time // last primary press on a pressable
-	lastPressX, lastPressY       float64
-	lastPressTarget              *identity
-	pressX, pressY               float64     // primary press point on a pressable
-	dragged                      bool        // the captured pressable passed the drag threshold
-	pressSeq                     uint64      // counts primary presses on pressables
-	pressShift, pressCtrl        bool        // modifiers held at the last press
-	hoverSince                   time.Time   // when hover last changed
-	tipHidden                    *identity   // tooltip owner hidden by a press, until hover leaves it
-	tipOwner                     *identity   // tooltip owner of the hovered element; hoverSince restarts when it changes
-	menuPending                  menuPending // last highlight queued in the top menu, until it commits
-	scroll                       map[string]layout.Size
-	motion                       map[string]*scrollAxes // scroll animation by scroller ID
-	barHover                     scrollbarBar           // scrollbar zone under the pointer
-	barDrag                      scrollbarDrag          // thumb drag in progress
+	hover, capture, focus, space                          *identity
+	pressHover                                            *identity // pressable owning the hovered element
+	button                                                uint32
+	down, visible, inside                                 bool
+	x, y                                                  float64
+	textClicks                                            clickRun    // primary presses on an input or textarea
+	clicks                                                clickRun    // primary presses on a pressable: Clicks and DoubleActivated
+	pressX, pressY                                        float64     // primary press point on a pressable
+	dragged                                               bool        // the captured pressable passed the drag threshold
+	pressSeq                                              uint64      // counts primary presses on pressables
+	pressMods                                             Modifiers   // held modifiers at the last press (no lock bits)
+	pressed                                               *identity   // pressable pressed since the last frame; no event, so no allocation
+	released                                              *identity   // pressable whose primary press ended since the last frame
+	pressList                                             *identity   // virtual list owning the primary press on one of its rows, until release
+	pressCursor                                           css.Keyword // cursor of the pressed element, kept while a list drag outlives it
+	listDragged                                           bool        // the press on pressList passed the drag threshold
+	listPressed, listSecondary, listDragEnd, listReleased *identity   // virtual list edges, cleared once a frame takes them
+	listEndX, listEndY                                    float64     // pointer at listDragEnd and listReleased
+	listSecondaryX, listSecondaryY                        float64     // secondary press point
+	hoverSince                                            time.Time   // when hover last changed
+	tipHidden                                             *identity   // tooltip owner hidden by a press, until hover leaves it
+	tipOwner                                              *identity   // tooltip owner of the hovered element; hoverSince restarts when it changes
+	menuPending                                           menuPending // last highlight queued in the top menu, until it commits
+	scroll                                                map[string]layout.Size
+	motion                                                map[string]*scrollAxes // scroll animation by scroller ID
+	barHover                                              scrollbarBar           // scrollbar zone under the pointer
+	barDrag                                               scrollbarDrag          // thumb drag in progress
 }
 
-func (s interactionState) flags(e *element) css.StateFlags {
+func (s *interactionState) flags(e *element) css.StateFlags {
 	var flags css.StateFlags
 	if e.typ == "menuitem" {
 		// Pointer and keyboard share one highlight, painted after the view.
@@ -202,6 +207,11 @@ func (r *runtime) cursor() css.Keyword {
 	id := r.state.hover
 	if r.state.down && r.state.capture != nil {
 		id = r.state.capture // a capturing control keeps its cursor over bars
+	} else if r.state.down && r.state.pressList != nil {
+		if !r.state.inside {
+			return css.KeywordDefault
+		}
+		return r.state.pressCursor // a list drag whose row scrolled out keeps the row's cursor
 	} else if r.state.inside && r.state.barHover.id != "" {
 		return css.KeywordDefault
 	}
@@ -481,6 +491,10 @@ func (r *runtime) apply(in platformInput) {
 			}
 			s.dragged = false
 		}
+		if s.down && s.button == pointerPrimary {
+			r.endPress()
+			changed = true
+		}
 		if s.inside || s.hover != nil || s.pressHover != nil || s.down || s.capture != nil || s.space != nil {
 			s.inside = false
 			s.hover = nil
@@ -565,11 +579,20 @@ func (r *runtime) apply(in platformInput) {
 		hit := target // wheel scrolling bubbles from the deepest element
 		target = interactive(target)
 		if s.down && s.button == pointerPrimary && in.Kind == "motion" {
+			if s.pressList != nil {
+				if !s.listDragged && math.Hypot(in.X-s.pressX, in.Y-s.pressY) > 4 {
+					s.listDragged = true
+					s.clicks.reset() // a drag is not part of a click run
+				}
+				if s.listDragged {
+					changed = true // Rows.Press reports the pointer
+				}
+			}
 			captured := r.lookup(idKey(s.capture))
 			if captured != nil && pressLike(captured.typ) && !captured.disabled {
 				if !s.dragged && math.Hypot(in.X-s.pressX, in.Y-s.pressY) > 4 {
 					s.dragged = true
-					s.lastPress, s.lastPressTarget = time.Time{}, nil // a drag is not half of a double press
+					s.clicks.reset() // a drag is not part of a click run
 				}
 				if s.dragged {
 					r.pending = append(r.pending, inputEvent{Target: captured.identity, Kind: "drag", X: in.X, Y: in.Y, Seq: s.pressSeq})
@@ -594,36 +617,46 @@ func (r *runtime) apply(in platformInput) {
 			}
 			if !s.down {
 				if in.Button != pointerPrimary || target == nil || (target.typ != "input" && target.typ != "textarea") {
-					s.lastTextPress = time.Time{}
+					s.textClicks.reset()
 				}
 				if pressable := target != nil && pressLike(target.typ) && !target.disabled; pressable && in.Button == pointerPrimary {
 					at := in.Time
 					if at.IsZero() {
 						at = time.Now()
 					}
-					if target.identity.same(s.lastPressTarget) && !s.lastPress.IsZero() && at.Sub(s.lastPress) >= 0 && at.Sub(s.lastPress) <= 500*time.Millisecond && math.Hypot(in.X-s.lastPressX, in.Y-s.lastPressY) <= 4 {
+					// Every second press of a run double-activates; Clicks
+					// cycles 1, 2, 3.
+					if s.clicks.press(target.identity, at, in.X, in.Y)%2 == 0 {
 						r.pending = append(r.pending, inputEvent{Target: target.identity, Kind: "double-activate", X: in.X, Y: in.Y})
 						if c := selectContainer(target); c != nil {
 							r.pending = append(r.pending, inputEvent{Target: c.identity, Kind: "select", Op: opActivate, Text: target.value, Index: target.index})
 						}
-						s.lastPress, s.lastPressTarget = time.Time{}, nil // a third press starts a new sequence
-					} else {
-						s.lastPress, s.lastPressX, s.lastPressY, s.lastPressTarget = at, in.X, in.Y, target.identity
+					}
+					s.pressed = target.identity // the press edge, cleared once a frame takes it
+					if l := rowList(target); l != nil {
+						s.pressList, s.listPressed, s.listDragged = l.identity, l.identity, false // its origin is pressX, pressY
 					}
 					s.pressX, s.pressY, s.dragged = in.X, in.Y, false
 					s.pressSeq++
 				} else {
-					s.lastPress, s.lastPressTarget = time.Time{}, nil
+					s.clicks.reset()
+					if l := rowList(target); l != nil && in.Button == pointerSecondary {
+						s.listSecondary, s.listSecondaryX, s.listSecondaryY = l.identity, in.X, in.Y
+					}
 					if pressable && in.Button == pointerSecondary {
 						r.pending = append(r.pending, inputEvent{Target: target.identity, Kind: "secondary", X: in.X, Y: in.Y})
 					}
 				}
 				s.down = true
-				s.pressShift, s.pressCtrl = in.Shift, in.Ctrl
+				s.pressMods = in.Mods & heldMods
 				s.button = in.Button
 				changed = true
 				if target != nil {
 					s.capture = target.identity
+				}
+				s.pressCursor = css.KeywordDefault
+				if target != nil && target.computed != nil {
+					s.pressCursor = target.computed.Style.Cursor
 				}
 				// A press inside a menu keeps focus on its trigger, so Down reopens it.
 				// A Number stepper press keeps focus in its field, and a table
@@ -650,13 +683,11 @@ func (r *runtime) apply(in platformInput) {
 					if at.IsZero() {
 						at = time.Now()
 					}
-					double := target.identity.same(s.lastTextTarget) && !s.lastTextPress.IsZero() && at.Sub(s.lastTextPress) >= 0 && at.Sub(s.lastTextPress) <= 500*time.Millisecond && math.Hypot(in.X-s.lastTextX, in.Y-s.lastTextY) <= 4
 					kind := "edit-pointer"
-					if double {
+					if s.textClicks.press(target.identity, at, in.X, in.Y) > 1 {
 						kind = "edit-word"
 					}
-					r.pending = append(r.pending, inputEvent{Target: target.identity, Kind: kind, X: in.X, Y: in.Y, Shift: in.Shift})
-					s.lastTextPress, s.lastTextX, s.lastTextY, s.lastTextTarget = at, in.X, in.Y, target.identity
+					r.pending = append(r.pending, inputEvent{Target: target.identity, Kind: kind, X: in.X, Y: in.Y, Shift: in.Mods&ModShift != 0})
 					changed = true
 				}
 				if in.Button == pointerPrimary && focusable(target) && target.typ == "slider" {
@@ -678,12 +709,15 @@ func (r *runtime) apply(in platformInput) {
 					if captured := r.lookup(idKey(s.capture)); captured != nil && captured == target && resultByID(r.output.Tree, idKey(s.capture)) != nil && (focusable(captured) || (pressLike(captured.typ) && !captured.disabled)) {
 						if captured.typ == "button" || captured.typ == "checkbox" || captured.typ == "radio" || captured.typ == "switch" || captured.typ == "tab" || pressLike(captured.typ) {
 							if c := selectContainer(captured); c != nil {
-								r.pending = append(r.pending, inputEvent{Target: c.identity, Kind: "select", Op: pressOp(s.pressShift, s.pressCtrl), Text: captured.value, Index: captured.index})
+								r.pending = append(r.pending, inputEvent{Target: c.identity, Kind: "select", Op: pressOp(s.pressMods), Text: captured.value, Index: captured.index})
 							} else {
 								queue(captured, "activate")
 							}
 						}
 					}
+				}
+				if s.button == pointerPrimary {
+					r.endPress()
 				}
 				s.down = false
 				s.capture = nil
@@ -932,3 +966,79 @@ func (r *runtime) composing(id *identity) bool {
 	editor := r.edits[idKey(id)]
 	return editor != nil && editor.IMEActive() && editor.Preedit != ""
 }
+
+// rowList is the virtual list whose row owns a press target: a row itself
+// or a Pressable inside one, without leaving the layer. Other interactive
+// controls in rows keep their own events. Table rows are not included.
+func rowList(target *element) *element {
+	if target == nil || (target.typ != "vlrow" && target.typ != "pressable") {
+		return nil
+	}
+	row := false
+	for p := target; p != nil && !p.layer; p = p.parent {
+		switch p.typ {
+		case "vlrow":
+			row = true
+		case "virtuallist":
+			if row {
+				return p
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
+// endPress ends the primary press, on release, focus loss or input reset:
+// the captured pressable and the list owning the press get a Released edge,
+// and the list a DragEnded edge when it dragged. The row may no longer be
+// built. Call it with r.mu held.
+func (r *runtime) endPress() {
+	s := &r.state
+	if captured := r.lookup(idKey(s.capture)); captured != nil && pressLike(captured.typ) {
+		s.released = captured.identity
+	}
+	if s.pressList == nil {
+		return
+	}
+	s.listReleased, s.listEndX, s.listEndY = s.pressList, s.x, s.y
+	if s.listDragged {
+		s.listDragEnd = s.pressList
+	}
+	s.pressList, s.listDragged = nil, false
+}
+
+// heldMods are the modifier bits a press reports: no lock bits.
+const heldMods = ModShift | ModCtrl | ModAlt | ModSuper
+
+// Click runs: presses on the same target, each within clickInterval and
+// clickSlop logical pixels of the previous one.
+const (
+	clickInterval = 500 * time.Millisecond
+	clickSlop     = 4.0
+)
+
+// clickRun counts the presses of a click run.
+type clickRun struct {
+	at     time.Time
+	x, y   float64
+	target *identity
+	n      int // presses in the run, from 1
+}
+
+// press records a press and returns its position in the run, from 1.
+func (c *clickRun) press(target *identity, at time.Time, x, y float64) int {
+	if c.target != nil && target.same(c.target) && at.Sub(c.at) >= 0 && at.Sub(c.at) <= clickInterval && math.Hypot(x-c.x, y-c.y) <= clickSlop {
+		c.n++
+	} else {
+		c.n = 1
+	}
+	c.at, c.x, c.y, c.target = at, x, y, target
+	return c.n
+}
+
+// reset ends the run: the next press starts a new one.
+func (c *clickRun) reset() { c.target = nil }
+
+// clicks is the Clicks value of the run: 1, 2, 3, then 1 again.
+func (c *clickRun) clicks() int { return (c.n-1)%3 + 1 }

@@ -89,6 +89,8 @@ type element struct {
 	disabled      bool
 	requestFocus  bool // RequestFocus option, read once after commit
 	focusable     bool // Focusable option, pressable only; sortable columnheader
+	textBase      int  // TextOffset: byte offset of the text in its logical line
+	hasTextBase   bool // TextOffset was given: TextAt sees this text
 	noKeyScroll   bool // NoKeyScroll option: navigation keys never scroll this element
 	layer         bool // a Frame.Layer; never set by Element("layer")
 	layerKind     layerKind
@@ -238,6 +240,12 @@ func childBuild[O any](n Node, typ, role, key string, hasKey bool, class string,
 	applyOptions(e, options)
 	if e.requestFocus {
 		n.frame.hasFocusReq = true
+	}
+	if e.hasTextBase && typ != "text" {
+		if debugDiagnostics {
+			n.frame.diagnostics = append(n.frame.diagnostics, "TextOffset ignored on "+typ)
+		}
+		e.hasTextBase = false
 	}
 	if indexed && e.hasKey {
 		if debugDiagnostics {

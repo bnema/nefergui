@@ -111,7 +111,7 @@ func (h *treeHarness) press(e *element, shift, ctrl bool) {
 	}
 	h.r.route(platformInput{Kind: "motion", X: x, Y: y})
 	at := tick()
-	h.r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary, Shift: shift, Ctrl: ctrl, Time: at})
+	h.r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary, Mods: testMods(shift, ctrl), Time: at})
 	h.r.route(platformInput{Kind: "release", X: x, Y: y, Button: pointerPrimary, Time: at})
 	h.build()
 }

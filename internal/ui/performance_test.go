@@ -822,3 +822,58 @@ func BenchmarkTreeKeyFrame(b *testing.B) {
 		b.Fatalf("selection %d", sel.Len())
 	}
 }
+
+// TestAllocPressSequence guards that the press edge, Clicks and Modifiers
+// add no allocation to a click: the only one left is the release's existing
+// "activate" event, as r.pending restarts from nil every frame. Presses are
+// 600 ms apart so no double-activate event is queued.
+func TestAllocPressSequence(t *testing.T) {
+	r := pressRuntime("")
+	clicks := 0
+	view := func(f *Frame) {
+		row, ev := f.Root().Pressable(Key("row"))
+		row.Text("label")
+		if ev.Pressed() && ev.Modifiers()&ModCtrl != 0 {
+			clicks += ev.Clicks()
+		}
+	}
+	r.Build(view)
+	b := r.output.Tree.Children[0].Border
+	at := time.Unix(100, 0)
+	step := func() {
+		at = at.Add(600 * time.Millisecond)
+		r.route(platformInput{Kind: "press", Button: pointerPrimary, X: b.X + 5, Y: b.Y + 5, Mods: ModCtrl | ModAlt, Time: at})
+		r.route(platformInput{Kind: "release", Button: pointerPrimary, X: b.X + 5, Y: b.Y + 5, Time: at})
+		r.Build(view)
+	}
+	for range 10 {
+		step()
+	}
+	if n := testing.AllocsPerRun(100, step); n > 1 {
+		t.Fatalf("press sequence allocations: %.0f", n)
+	}
+	if clicks == 0 {
+		t.Fatal("presses not reported")
+	}
+}
+
+// TestAllocRowsPressSequence guards that Rows.Press tracking adds no
+// allocation to a click on a list row: compared with a plain redraw of the
+// same view, the only extra one is the row pressable's "activate" event, as
+// in TestAllocPressSequence.
+func TestAllocRowsPressSequence(t *testing.T) {
+	h := newRowsPress()
+	h.route(platformInput{Kind: "motion", X: 100, Y: 50})
+	step := func() {
+		h.route(platformInput{Kind: "press", X: 100, Y: 50, Mods: ModCtrl})
+		h.route(platformInput{Kind: "release", X: 100, Y: 50})
+		h.r.Build(h.view)
+	}
+	for range 10 {
+		step()
+	}
+	base := testing.AllocsPerRun(100, h.frame)
+	if n := testing.AllocsPerRun(100, step); n > base+1 {
+		t.Fatalf("list press allocations: %.0f, redraw %.0f", n, base)
+	}
+}

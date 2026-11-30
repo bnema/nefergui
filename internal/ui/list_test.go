@@ -65,7 +65,7 @@ func (h *listHarness) click(v string, shift, ctrl bool) {
 	x, y := b.X+b.W-4, b.Y+b.H/2 // the right edge, clear of a nested checkbox label
 	h.r.route(platformInput{Kind: "motion", X: x, Y: y})
 	at := tick()
-	h.r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary, Shift: shift, Ctrl: ctrl, Time: at})
+	h.r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary, Mods: testMods(shift, ctrl), Time: at})
 	h.r.route(platformInput{Kind: "release", X: x, Y: y, Button: pointerPrimary, Time: at})
 	h.build()
 }

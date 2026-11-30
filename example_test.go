@@ -109,3 +109,68 @@ func Example_dataDisplay() {
 	var _ nefergui.TreeEvent
 	var _ nefergui.BranchEvent
 }
+
+// Example_selectableText shows the mouse selection loop over a virtual list:
+// texts marked with TextOffset, Rows.Press for the gesture, Rows.TextAt for
+// the position, Rows.DragScroll near the edges and TextDrag for the state.
+// It needs a Renderer, so it is compiled but not run by go test.
+func Example_selectableText() {
+	type model struct {
+		lines []string
+		drag  nefergui.TextDrag
+	}
+	view := func(f *nefergui.Frame, m *model, src nefergui.TextSource) {
+		rows := f.Root().VirtualList(len(m.lines), 20, nil, nefergui.NoKeyScroll(true))
+		press := rows.Press() // readable before the rows are built
+		at := func(h nefergui.TextHit) nefergui.TextPos {
+			if m.drag.Cells { // block cursor: both ends are characters
+				return nefergui.TextPos{Row: h.Row, Offset: h.Cell}
+			}
+			return nefergui.TextPos{Row: h.Row, Offset: h.Caret}
+		}
+		switch {
+		case press.Pressed():
+			if h, ok := rows.TextAt(press.Pointer()); ok {
+				m.drag.Press(src, at(h), press.Clicks())
+			}
+		case press.Dragging():
+			x, y := press.Pointer()
+			rows.DragScroll(y)
+			if h, ok := rows.TextAt(x, y); ok {
+				m.drag.Move(src, at(h))
+			}
+		}
+		if press.Released() { // a click or the end of a drag
+			m.drag.Release()
+		}
+		for i := rows.First(); i < rows.Last(); i++ {
+			row := rows.Row(i).Row()
+			row.Text(fmt.Sprint(i+1), nefergui.Class("gutter")) // not selectable
+			row.Text(m.lines[i], nefergui.TextOffset(0))
+		}
+	}
+	_ = view
+}
+
+// textLines gives TextDrag the text of each row.
+type textLines []string
+
+func (l textLines) RowText(row int) string {
+	if row < 0 || row >= len(l) {
+		return ""
+	}
+	return l[row]
+}
+
+// ExampleTextDrag runs a double click on "brave" dragged to the next row:
+// the selection grows by whole words.
+func ExampleTextDrag() {
+	src := textLines{"hello brave world", "next line"}
+	var d nefergui.TextDrag
+	d.Press(src, nefergui.TextPos{Row: 0, Offset: 8}, 2)
+	d.Move(src, nefergui.TextPos{Row: 1, Offset: 2})
+	d.Release()
+	start, end := d.Range()
+	fmt.Println(start, end, d.Unit() == nefergui.TextWord)
+	// Output: {0 6} {1 4} true
+}

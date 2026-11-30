@@ -3,6 +3,9 @@ package ui
 import (
 	"fmt"
 	"math"
+	"time"
+
+	"bnema.dev/nefergui/internal/layout"
 )
 
 // virtualRange returns the half-open range of rows to build for a viewport
@@ -313,6 +316,46 @@ func (r Rows) Visible() int {
 	return max(1, min(r.count, int(math.Floor(r.viewport/r.rowHeight+1e-6))))
 }
 
+// Press is the gesture that started on a row of the list: a press whose
+// interactive target is a row or a Pressable inside one; buttons and other
+// controls inside rows keep their own events. It is readable before any Row
+// call and keeps working after the pressed row leaves [First, Last), so every
+// press still ends with Released, and a drag with DragEnded too (release,
+// focus loss or input reset). Pressed, Held, Dragging, DragEnded, Released,
+// Clicks, Modifiers, SecondaryPressed, Pointer and Origin are meaningful;
+// Activated, DoubleActivated and Hovered are always false. Pointer is the
+// press point on Pressed and SecondaryPressed. Table rows do not report here.
+func (r Rows) Press() PressEvent {
+	if !r.box.valid() {
+		return PressEvent{}
+	}
+	st := &r.box.frame.state
+	id := r.box.element.identity
+	ev := PressEvent{x: st.x, y: st.y}
+	ev.held = id.same(st.pressList) && st.down && st.button == pointerPrimary
+	ev.dragging = ev.held && st.listDragged
+	if id.same(st.listSecondary) {
+		ev.secondary = true
+		ev.x, ev.y = st.listSecondaryX, st.listSecondaryY
+	}
+	if id.same(st.listPressed) {
+		ev.pressed, ev.clicks = true, st.clicks.clicks()
+		ev.x, ev.y = st.pressX, st.pressY
+	}
+	if id.same(st.listReleased) {
+		ev.released = true
+		ev.dragEnded = id.same(st.listDragEnd)
+		ev.x, ev.y = st.listEndX, st.listEndY
+	}
+	if ev.held || ev.released {
+		ev.originX, ev.originY = st.pressX, st.pressY
+	}
+	if ev.pressed || ev.held || ev.released || ev.secondary {
+		ev.mods = st.pressMods
+	}
+	return ev
+}
+
 // Changed reports that the selection changed this frame.
 func (r Rows) Changed() bool { return r.changed }
 
@@ -348,6 +391,91 @@ func (r Rows) ScrollBy(dy float64) {
 	s := r.box.frame.scrollDest(idKey(r.box.element.identity))
 	o := virtualOffset(r.count, r.rowHeight, r.viewport, s) + dy
 	r.request(virtualScroll(r.count, r.rowHeight, r.viewport, o))
+}
+
+// DragScroll speeds, tunable: the list scrolls dragScrollGain px/s per
+// pixel the pointer is past the viewport edge, up to dragScrollMax px/s
+// (reached 100 px past). A frame gap longer than dragScrollMaxStep counts
+// as that step, so a stall does not jump.
+const (
+	dragScrollGain    = 30.0
+	dragScrollMax     = 3000.0
+	dragScrollMaxStep = 50 * time.Millisecond
+	dragScrollFrame   = 16 * time.Millisecond
+)
+
+// DragScroll scrolls the list while y (logical surface coordinates) is
+// above or below its last presented viewport: speed grows with the distance
+// past the edge, capped, and is timed by the frame clock, not by frame count.
+// It asks for frames while it scrolls and reports whether it scrolled. Call
+// it every frame while Press().Dragging(). It does nothing for y inside the
+// viewport, at the list's end in that direction, or for a list that fits.
+func (r Rows) DragScroll(y float64) bool {
+	if !r.box.valid() || r.count == 0 || math.IsNaN(y) || math.IsInf(y, 0) {
+		return false
+	}
+	f, e := r.box.frame, r.box.element
+	q := f.textQuery()
+	var view *layout.Result
+	if e.prev != nil {
+		view = q.result(e.prev)
+	}
+	if view == nil {
+		return false
+	}
+	past := 0.0
+	if top := view.Content.Y; y < top {
+		past = y - top
+	} else if bottom := top + view.Content.H; y > bottom {
+		past = y - bottom
+	}
+	total := float64(r.count) * r.rowHeight
+	if past == 0 || total <= r.viewport {
+		return false
+	}
+	rt := f.owner
+	if rt == nil {
+		return false
+	}
+	id := idKey(e.identity)
+	s := f.scrollDest(id)
+	o := virtualOffset(r.count, r.rowHeight, r.viewport, s)
+	last, ok := rt.dragScrolls[id]
+	ok = ok && last.gen+1 >= f.generation // called in the previous frame (or this one)
+	if ok && math.Abs(last.pos-o) < 1 {
+		o = last.pos // keep the sub-pixel part the snapped scroll dropped
+	}
+	limit := total - r.viewport
+	if (past < 0 && o <= 0) || (past > 0 && o >= limit) {
+		delete(rt.dragScrolls, id)
+		return false // at the end that way: no frames needed
+	}
+	f.wakeAt(f.now.Add(dragScrollFrame))
+	next := o
+	if ok && f.now.After(last.at) { // the first call only starts the clock
+		dt := min(f.now.Sub(last.at), dragScrollMaxStep).Seconds()
+		speed := math.Copysign(math.Min(dragScrollMax, dragScrollGain*math.Abs(past)), past)
+		next = math.Max(0, math.Min(limit, o+speed*dt))
+		f.scrollReqs = append(f.scrollReqs, scrollRequest{id: id, target: virtualScroll(r.count, r.rowHeight, r.viewport, next), jump: true})
+	}
+	if rt.dragScrolls == nil {
+		rt.dragScrolls = make(map[string]dragScrollState)
+	}
+	for k, d := range rt.dragScrolls {
+		if d.gen+1 < f.generation {
+			delete(rt.dragScrolls, k) // a list that stopped drag-scrolling
+		}
+	}
+	rt.dragScrolls[id] = dragScrollState{at: f.now, pos: next, gen: f.generation}
+	return next != o
+}
+
+// dragScrollState carries DragScroll's clock and sub-pixel offset of one
+// list from frame to frame.
+type dragScrollState struct {
+	at  time.Time
+	pos float64 // unsnapped row-space offset last requested
+	gen uint64  // frame generation of the call
 }
 
 func (r Rows) request(s float64) {

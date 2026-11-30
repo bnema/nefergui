@@ -83,6 +83,8 @@ func applyOption(e *element, o any) {
 		e.disabled = o.disabled
 	case FocusableOption:
 		e.focusable = o.focusable
+	case TextOffsetOption:
+		e.textBase, e.hasTextBase = o.base, true
 	case NoKeyScrollOption:
 		e.noKeyScroll = o.off
 	case headingLevel:
@@ -166,6 +168,17 @@ func (NoKeyScrollOption) container(*element) {}
 // up/down/page/home/end into selection moves, and Space on a focused
 // activatable element activates it.
 func NoKeyScroll(v bool) NoKeyScrollOption { return NoKeyScrollOption{v} }
+
+// TextOffsetOption is the concrete type of TextOffset. Exported only so the
+// root facade can return it.
+type TextOffsetOption struct{ base int }
+
+func (TextOffsetOption) container(*element) {}
+
+// TextOffset marks a Text or Spans as selectable: its byte 0 is byte base of
+// its logical line. TextAt sees only marked texts. Other nodes ignore it,
+// with a diagnostic in debug builds.
+func TextOffset(base int) TextOffsetOption { return TextOffsetOption{base} }
 
 // MenuOption accepts common CSS options, Disabled and Open for menu triggers.
 type MenuOption interface{ menu(*element) }

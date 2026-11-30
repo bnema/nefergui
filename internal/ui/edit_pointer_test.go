@@ -37,7 +37,7 @@ func TestPointerTextSelection(t *testing.T) {
 	y := n.Content.Y + 1
 	at := time.Unix(20, 0)
 	press := func(px float64, when time.Time, shift bool) {
-		r.route(platformInput{Kind: "press", Button: pointerPrimary, X: px, Y: y, Time: when, Shift: shift})
+		r.route(platformInput{Kind: "press", Button: pointerPrimary, X: px, Y: y, Time: when, Mods: testMods(shift, false)})
 		r.Build(view)
 	}
 	release := func() { r.route(platformInput{Kind: "release", Button: pointerPrimary, X: 0, Y: y}); r.Build(view) }

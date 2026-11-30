@@ -48,8 +48,8 @@ type ButtonEvent = ui.ButtonEvent
 type EditEvent = ui.EditEvent
 
 // PressEvent is an immutable snapshot of a Pressable container: Activated,
-// DoubleActivated, SecondaryPressed, Hovered, Held, Dragging, DragEnded,
-// Pointer and Origin.
+// DoubleActivated, Pressed, Clicks, Modifiers, SecondaryPressed, Hovered,
+// Held, Dragging, DragEnded, Pointer and Origin.
 // Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.PressEvent.
 type PressEvent = ui.PressEvent
 
@@ -128,7 +128,8 @@ type TreeEvent = ui.TreeEvent
 type BranchEvent = ui.BranchEvent
 
 // Rows is the frame-scoped row range of a VirtualList: First, Last, Row,
-// Changed and Activated. Do not retain it between frames.
+// Changed, Activated, Press (the gesture started on its rows), TextAt and
+// DragScroll. Do not retain it between frames.
 // Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Rows.
 type Rows = ui.Rows
 
@@ -176,6 +177,7 @@ type (
 	disabledOption    = ui.DisabledOption
 	focusableOption   = ui.FocusableOption
 	noKeyScrollOption = ui.NoKeyScrollOption
+	textOffsetOption  = ui.TextOffsetOption
 	openOption        = ui.OpenOption
 	tooltipOption     = ui.TooltipOption
 )
@@ -215,6 +217,15 @@ func Focusable(v bool) focusableOption { return ui.Focusable(v) }
 // nil selection (a selection consumes up/down/page/home/end), and Space on a
 // focused activatable element still activates it.
 func NoKeyScroll(v bool) noKeyScrollOption { return ui.NoKeyScroll(v) }
+
+// TextOffset marks a Text or Spans as selectable: its byte 0 is byte base
+// of its logical line. Node.TextAt and Rows.TextAt see only marked texts.
+func TextOffset(base int) textOffsetOption { return ui.TextOffset(base) }
+
+// TextHit is the result of Node.TextAt and Rows.TextAt: the row (-1
+// outside virtual list rows), the byte under the point (Cell), the nearest
+// boundary (Caret), and whether the point was over a glyph (Inside).
+type TextHit = ui.TextHit
 
 // Open hands a menu's open state to the application: the menu reads *p every
 // frame and writes it back when it opens or closes itself. Use it with MenuButton, Select
@@ -272,4 +283,22 @@ const (
 
 	ModCapsLock = ui.ModCapsLock
 	ModNumLock  = ui.ModNumLock
+)
+
+// Mouse text selection over rows: TextDrag holds the press, drag and release
+// state, by character, word or row, over a TextSource.
+// Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.TextDrag
+// (and ui.TextPos).
+type (
+	TextPos    = ui.TextPos
+	TextUnit   = ui.TextUnit
+	TextSource = ui.TextSource
+	TextDrag   = ui.TextDrag
+)
+
+// Selection units of TextDrag: characters, words and whole rows.
+const (
+	TextChar = ui.TextChar
+	TextWord = ui.TextWord
+	TextRow  = ui.TextRow
 )
