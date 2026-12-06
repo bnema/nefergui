@@ -764,14 +764,23 @@ func TestTrickleInputDuringBuild(t *testing.T) {
 				keys += len(f.Keys())
 			}
 			r.Build(view)
+			click := func() {
+				rd.Input(&Input{Kind: InputPointerPress, X: 5, Y: 5, Button: pointerPrimary})
+				rd.Input(&Input{Kind: InputPointerRelease, X: 5, Y: 5, Button: pointerPrimary})
+			}
+			if tc.failLayout {
+				click()
+				if r.transitions&transitionBarrier == 0 {
+					t.Fatal("setup did not install a barrier")
+				}
+			}
 			r.Redraw()
 			built := r.Build(func(f *Frame) {
 				if tc.focus {
 					rd.Focus("name")
 					rd.Input(&Input{Kind: InputKey, Keysym: 'x', Text: []byte("x"), Pressed: true})
-				} else {
-					rd.Input(&Input{Kind: InputPointerPress, X: 5, Y: 5, Button: pointerPrimary})
-					rd.Input(&Input{Kind: InputPointerRelease, X: 5, Y: 5, Button: pointerPrimary})
+				} else if !tc.failLayout {
+					click()
 					rd.Input(&Input{Kind: InputKey, Keysym: 'x', Pressed: true})
 				}
 				if tc.failLayout {
@@ -785,6 +794,23 @@ func TestTrickleInputDuringBuild(t *testing.T) {
 			})
 			if built == tc.failLayout || (r.layoutErr != nil) != tc.failLayout {
 				t.Fatalf("Build() = %v, layout error = %v", built, r.layoutErr)
+			}
+			if tc.failLayout {
+				r.Build(func(f *Frame) {
+					rd.Input(&Input{Kind: InputKey, Keysym: 'x', Pressed: true})
+					if len(r.held) != 1 || len(r.keys) != 0 {
+						t.Fatal("retry admitted a key before the failed build's barrier committed")
+					}
+					view(f)
+				})
+				if len(r.held) != 0 || len(r.keys) != 1 || keys != 0 {
+					t.Fatal("key did not replay at the retry commit")
+				}
+				r.Build(view)
+				if keys != 1 {
+					t.Fatalf("view saw %d keys, want 1", keys)
+				}
+				return
 			}
 			if tc.focus {
 				if !rd.FocusWithin("name") || len(r.held) != 0 {
@@ -827,7 +853,7 @@ func TestTrickleRewriteAdmissionAndReceipt(t *testing.T) {
 				calls := 0
 				rd, err := newRenderer(RendererConfig{Intercept: func(ev *Input) bool {
 					if tc.axis && ev.Kind == InputPointerAxis {
-						ev.Time += 2 * time.Second
+						ev.Time = 2*time.Second + 2*ev.Time
 					}
 					if tc.rewrite && (ev.Kind == InputPointerMotion || (ev.Kind == InputKey && ev.Keysym == 'p')) {
 						calls++
@@ -863,8 +889,8 @@ func TestTrickleRewriteAdmissionAndReceipt(t *testing.T) {
 					if !rd.clockAt.Equal(receipt) {
 						t.Errorf("axis clock anchor = %v, want receipt %v", rd.clockAt, receipt)
 					}
-					if got := r.state.motion[idKey(r.Target(0))].y.vel; got < 1900 || got > 2100 {
-						t.Fatalf("axis velocity = %g, want approximately 2000", got)
+					if got := r.state.motion[idKey(r.Target(0))].y.vel; got < 950 || got > 1050 {
+						t.Fatalf("axis velocity = %g, want approximately 1000", got)
 					}
 					return
 				}

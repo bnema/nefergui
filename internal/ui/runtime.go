@@ -143,13 +143,6 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		return false
 	}
 	defer r.buildMu.Unlock()
-	defer func() {
-		// A failed build never releases input waiting for its commit.
-		r.mu.Lock()
-		r.transitions |= r.buildingTransitions
-		r.buildingTransitions = 0
-		r.mu.Unlock()
-	}()
 	r.mu.Lock()
 	// Discard the wake token for the batch we are about to process. New input
 	// arriving during construction leaves its own wake token for the next build.
@@ -166,6 +159,17 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	events := r.pending
 	r.pending = nil
 	r.buildingTransitions, r.transitions = r.transitions, 0
+	restoreTransitions := r.buildingTransitions != 0
+	defer func() {
+		if !restoreTransitions {
+			return
+		}
+		// A failed build never releases input waiting for its commit.
+		r.mu.Lock()
+		r.transitions |= r.buildingTransitions
+		r.buildingTransitions = 0
+		r.mu.Unlock()
+	}()
 	keys := r.keys
 	clear(r.keyBuf) // drop the strings the previous frame reported
 	r.keys, r.keyBuf = r.keyBuf[:0], keys
@@ -426,6 +430,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	}
 	r.applyScrollJumps(f.scrollReqs)
 	r.buildingTransitions = 0
+	restoreTransitions = false
 	follow := r.redraw
 	locked = false
 	r.mu.Unlock()

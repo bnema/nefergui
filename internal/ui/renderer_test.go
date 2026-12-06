@@ -90,11 +90,12 @@ func TestRendererRenderBeforeResizeAndWhenUnchanged(t *testing.T) {
 
 func TestRendererHitWithin(t *testing.T) {
 	for _, tc := range []struct {
-		name, key  string
-		x, y       float64
-		layer      bool
-		unrendered bool
-		want       bool
+		name, key     string
+		x, y          float64
+		layer         bool
+		clip, capture bool
+		unrendered    bool
+		want          bool
 	}{
 		{name: "keyed element", key: "panel", x: 25, y: 25, want: true},
 		{name: "descendant", key: "panel", x: 5, y: 5, want: true},
@@ -104,6 +105,10 @@ func TestRendererHitWithin(t *testing.T) {
 		{name: "covered by layer", key: "panel", x: 25, y: 25, layer: true},
 		{name: "keyed layer", key: "overlay", x: 25, y: 25, layer: true, want: true},
 		{name: "before first render", key: "panel", x: 25, y: 25, unrendered: true},
+		{name: "capture does not extend region", key: "panel", x: 65, y: 5, capture: true},
+		{name: "other region under capture", key: "other", x: 65, y: 5, capture: true, want: true},
+		{name: "inside clipped descendant", key: "child", x: 5, y: 5, clip: true, want: true},
+		{name: "outside ancestor clip", key: "child", x: 25, y: 5, clip: true},
 		{name: "empty key", x: 5, y: 5},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -116,7 +121,14 @@ func TestRendererHitWithin(t *testing.T) {
 				view := func(f *Frame, _ *struct{}) {
 					stack := f.Root(Key("root")).Stack(Inline("width:100px;height:50px"))
 					panel := stack.Stack(Key("panel")).Rect(0, 0, 40, 40)
-					panel.Box().Rect(0, 0, 10, 10)
+					if tc.capture {
+						panel.Box().Rect(0, 0, 35, 25).Button("Grab", Key("grab"))
+						stack.Box(Key("other")).Rect(60, 0, 30, 30)
+					} else if tc.clip {
+						panel.Stack(Inline("overflow:hidden")).Rect(0, 0, 15, 15).Box(Key("child")).Rect(0, 0, 35, 10)
+					} else {
+						panel.Box().Rect(0, 0, 10, 10)
+					}
 					if tc.layer {
 						layer, _ := f.Layer(Key("overlay"))
 						layer.Box(Inline("background:blue")).Rect(0, 0, 40, 40)
@@ -124,6 +136,12 @@ func TestRendererHitWithin(t *testing.T) {
 				}
 				if ok, err := r.Render(&out, &struct{}{}, view); !ok || err != nil {
 					t.Fatalf("render: ok=%v err=%v", ok, err)
+				}
+			}
+			if tc.capture {
+				r.Input(&Input{Kind: InputPointerPress, X: 5, Y: 5, Button: pointerPrimary})
+				if !keyedWithin(r.rt.state.capture, "grab") {
+					t.Fatal("setup did not capture the button")
 				}
 			}
 			if got := r.HitWithin(tc.x, tc.y, tc.key); got != tc.want {
@@ -734,6 +752,7 @@ func TestRendererIntercept(t *testing.T) {
 		{name: "consume key", mode: "consume", key: keysymReturn, calls: 1},
 		{name: "rewrite button", mode: "rewrite", click: true, calls: 2, hits: 1},
 		{name: "modifier omitted", mode: "pass", key: 0xffe1},
+		{name: "invalidate only", mode: "invalidate", key: 'i', calls: 1},
 		{name: "nil hook", key: keysymReturn, hits: 1},
 		{name: "focus and hold next key", mode: "focus", key: 'f', calls: 2},
 	} {
@@ -750,6 +769,9 @@ func TestRendererIntercept(t *testing.T) {
 						return ev.Kind != InputPointerRelease
 					case "rewrite":
 						ev.Button = pointerPrimary
+					case "invalidate":
+						rd.Invalidate()
+						return true
 					case "focus":
 						if ev.Keysym != 'f' {
 							return false
@@ -795,7 +817,10 @@ func TestRendererIntercept(t *testing.T) {
 				}
 				rd.Input(&Input{Kind: InputPointerRelease, X: 5, Y: 5, Button: button})
 			} else {
-				rd.Input(&Input{Kind: InputKey, Keysym: tc.key, Pressed: true})
+				need := rd.Input(&Input{Kind: InputKey, Keysym: tc.key, Pressed: true})
+				if tc.mode == "invalidate" && (!need || len(r.keys) != 0 || len(r.held) != 0 || !r.Build(view) || !rd.FocusWithin("first")) {
+					t.Fatal("Invalidate alone must request a build without routing the key or changing focus")
+				}
 				if tc.mode == "consume" && (r.transitions != 0 || len(r.pending) != 0) {
 					t.Fatal("consumed key queued input or changed transition bits")
 				}

@@ -61,7 +61,8 @@ type RendererConfig struct {
 
 	// Intercept sees eligible events once, in order, on the owner goroutine
 	// without the runtime lock. Held events reach it on replay after a commit;
-	// focus-out drops held events unseen. Modifier-only keys skip the hook.
+	// focus-out drops held events unseen. Modifier-only keys and zero-delta
+	// axis events without stop flags skip the hook.
 	// Return true to consume the event without counting a transition, or
 	// edit it in place and return false. A rewrite is checked against the
 	// transition budget again; if it waits, it does not invoke the hook twice.
@@ -218,9 +219,10 @@ func (r *Renderer) Wake() <-chan struct{} { return r.rt.wake }
 
 // Deadline reports when the last frame wants another one without input, for
 // example to show a tooltip after a hover delay. Arm a timer for it and call
-// Render when it fires; a loop that ignores it shows delayed effects at the
-// next input. An elapsed deadline stays reported until Render builds a frame:
-// arm the timer only when the loop will call Render.
+// Render when it fires. Delayed visual effects can wait for the next input,
+// but held input needs another frame: render when Input returns true and honor
+// follow-up Wake or immediate Deadline signals. An elapsed deadline stays
+// reported until Render builds a frame.
 func (r *Renderer) Deadline() (time.Time, bool) {
 	r.rt.mu.Lock()
 	defer r.rt.mu.Unlock()
