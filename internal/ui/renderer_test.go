@@ -721,3 +721,96 @@ func TestRendererMeasureDoesNotAgeSharedCaches(t *testing.T) {
 		t.Fatal("Measure aged the shared style cache: the next Render recomputed the root style")
 	}
 }
+
+func TestRendererIntercept(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode string
+		key        uint32
+		click      bool
+		calls      int
+		hits       int
+	}{
+		{name: "consume press", mode: "consume", click: true, calls: 2},
+		{name: "consume key", mode: "consume", key: keysymReturn, calls: 1},
+		{name: "rewrite button", mode: "rewrite", click: true, calls: 2, hits: 1},
+		{name: "modifier omitted", mode: "pass", key: 0xffe1},
+		{name: "nil hook", key: keysymReturn, hits: 1},
+		{name: "focus and hold next key", mode: "focus", key: 'f', calls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tg := newMocktarget(t)
+			var rd *Renderer
+			calls := 0
+			cfg := RendererConfig{}
+			if tc.mode != "" {
+				cfg.Intercept = func(ev *Input) bool {
+					calls++
+					switch tc.mode {
+					case "consume":
+						return ev.Kind != InputPointerRelease
+					case "rewrite":
+						ev.Button = pointerPrimary
+					case "focus":
+						if !rd.FocusWithin("first") || !rd.HitWithin(5, 5, "first") {
+							t.Error("hook must see the committed layout and current focus")
+						}
+						rd.Invalidate()
+						rd.Focus("second")
+						return true
+					}
+					return false
+				}
+			}
+			var err error
+			rd, err = newRenderer(cfg, tg, text.DirectorySource("../../testdata/fonts"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := rd.rt
+			r.styles = pressRuntime("").styles
+			var hits, second int
+			view := func(f *Frame) {
+				root := f.Root()
+				if root.Button("First", Key("first")).Activated() {
+					hits++
+				}
+				if root.Button("Second", Key("second")).Activated() {
+					second++
+				}
+			}
+			r.Build(view)
+			r.route(key("Tab"))
+			settle(r, view)
+			if tc.click {
+				button := pointerPrimary
+				if tc.mode == "rewrite" {
+					button = pointerSecondary
+				}
+				rd.Input(&Input{Kind: InputPointerPress, X: 5, Y: 5, Button: button})
+				if tc.mode == "consume" && (r.state.down || r.transitions != 0) {
+					t.Fatal("consumed press changed pointer state or transition bits")
+				}
+				rd.Input(&Input{Kind: InputPointerRelease, X: 5, Y: 5, Button: button})
+			} else {
+				rd.Input(&Input{Kind: InputKey, Keysym: tc.key, Pressed: true})
+				if tc.mode == "consume" && (r.transitions != 0 || len(r.pending) != 0) {
+					t.Fatal("consumed key queued input or changed transition bits")
+				}
+			}
+			if tc.mode == "focus" {
+				rd.Input(&Input{Kind: InputKey, Keysym: keysymReturn, Pressed: true})
+				if !rd.FocusWithin("first") || len(r.held) != 1 || calls != 1 {
+					t.Fatal("key after Focus must wait without invoking the hook")
+				}
+				r.Build(view)
+				if !rd.FocusWithin("second") || second != 0 {
+					t.Fatal("focus must commit before the held activation reaches the view")
+				}
+			}
+			settle(r, view)
+			if calls != tc.calls || hits != tc.hits || (second == 1) != (tc.mode == "focus") {
+				t.Errorf("hook calls = %d, first activations = %d, second activations = %d", calls, hits, second)
+			}
+		})
+	}
+}

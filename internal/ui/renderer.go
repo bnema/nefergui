@@ -58,6 +58,14 @@ type RendererConfig struct {
 	Styles      string   // optional CSS file path
 	Clipboard   Clipboard
 	IME         IME
+
+	// Intercept runs on the owner goroutine before immediate input is applied,
+	// without the runtime lock. Return true to consume the event, or edit it
+	// in place before returning false. The callback may call Focus,
+	// FocusWithin, HitWithin, and Invalidate, but must not call Input or
+	// retain the event or its Text. Modifier-only keys and held events do
+	// not invoke the callback.
+	Intercept func(*Input) bool
 }
 
 // Input is one platform input event. Text is read only during the call.
@@ -115,15 +123,16 @@ type target interface {
 // know. It owns no Wayland object and starts no goroutine. All methods except
 // Wake run on one owner goroutine.
 type Renderer struct {
-	rt     *runtime
-	target target
-	tout   session.Output
-	sized  bool
-	unsent bool // a built frame still waits for a free buffer
-	w, h   float64
-	scale  float64
-	pw, ph int32
-	closed bool
+	rt        *runtime
+	target    target
+	intercept func(*Input) bool
+	tout      session.Output
+	sized     bool
+	unsent    bool // a built frame still waits for a free buffer
+	w, h      float64
+	scale     float64
+	pw, ph    int32
+	closed    bool
 
 	// Maps platform event timestamps to wall time.
 	clockTS  time.Duration
@@ -188,7 +197,7 @@ func newRenderer(cfg RendererConfig, t target, fonts text.FontSource) (*Renderer
 	if cfg.IME != nil {
 		rt.ime = cfg.IME
 	}
-	return &Renderer{rt: rt, target: t, scale: 1}, nil
+	return &Renderer{rt: rt, target: t, scale: 1, intercept: cfg.Intercept}, nil
 }
 
 // Wake returns a channel signaled when work arrives from another goroutine
@@ -311,44 +320,79 @@ func (r *Renderer) Input(ev *Input) bool {
 	if ev == nil || r.closed {
 		return false
 	}
+	in, ok := convertInput(ev)
+	if !ok {
+		return false
+	}
+	immediate := r.intercept != nil && !r.rt.inputWaits(in)
+	if immediate {
+		// Decide whether to hold before invoking the hook. An intercepted
+		// event goes straight to application, never back into the held queue
+		// (even if the callback calls Focus or rewrites the event).
+		if r.intercept(ev) {
+			return r.inputNeedsFrame()
+		}
+		in, ok = convertInput(ev)
+		if !ok {
+			return r.inputNeedsFrame()
+		}
+	}
+	switch in.Kind {
+	case "key":
+		in.Key.Text = string(ev.Text)
+	case "axis":
+		in.Time = r.eventTime(ev.Time, time.Now())
+	case "reset":
+		r.rt.route(platformInput{Kind: "leave"})
+		in.Kind = "focus-out"
+	}
+	if immediate {
+		r.rt.routeImmediate(in)
+	} else {
+		// With a hook configured, only events not yet intercepted can enter
+		// the held queue; replay is the future interception point for them.
+		r.rt.route(in)
+	}
+	return r.inputNeedsFrame()
+}
+
+func (r *Renderer) inputNeedsFrame() bool {
+	r.rt.mu.Lock()
+	defer r.rt.mu.Unlock()
+	return r.rt.redraw || len(r.rt.pending) > 0 || len(r.rt.held) > 0
+}
+
+func convertInput(ev *Input) (platformInput, bool) {
 	switch ev.Kind {
 	case InputReset:
-		r.rt.route(platformInput{Kind: "leave"})
-		r.rt.route(platformInput{Kind: "focus-out"})
+		return platformInput{Kind: "reset"}, true
 	case InputPointerMotion:
-		r.rt.route(platformInput{Kind: "motion", X: ev.X, Y: ev.Y})
+		return platformInput{Kind: "motion", X: ev.X, Y: ev.Y}, true
 	case InputPointerPress:
-		r.rt.route(platformInput{Kind: "press", X: ev.X, Y: ev.Y, Button: ev.Button, Mods: ev.Modifiers & heldMods})
+		return platformInput{Kind: "press", X: ev.X, Y: ev.Y, Button: ev.Button, Mods: ev.Modifiers & heldMods}, true
 	case InputPointerRelease:
-		r.rt.route(platformInput{Kind: "release", X: ev.X, Y: ev.Y, Button: ev.Button})
+		return platformInput{Kind: "release", X: ev.X, Y: ev.Y, Button: ev.Button}, true
 	case InputPointerAxis:
 		if ev.DX == 0 && ev.DY == 0 && ev.Value120X == 0 && ev.Value120Y == 0 && !ev.StopX && !ev.StopY {
-			return false
+			return platformInput{}, false
 		}
-		r.rt.route(platformInput{Kind: "axis", X: ev.X, Y: ev.Y, DX: ev.DX, DY: ev.DY, Source: ev.Source, Value120X: ev.Value120X, Value120Y: ev.Value120Y, StopX: ev.StopX, StopY: ev.StopY, Time: r.eventTime(ev.Time, time.Now())})
+		return platformInput{Kind: "axis", X: ev.X, Y: ev.Y, DX: ev.DX, DY: ev.DY, Source: ev.Source, Value120X: ev.Value120X, Value120Y: ev.Value120Y, StopX: ev.StopX, StopY: ev.StopY}, true
 	case InputPointerLeave:
-		r.rt.route(platformInput{Kind: "leave"})
+		return platformInput{Kind: "leave"}, true
 	case InputFocusIn:
-		r.rt.route(platformInput{Kind: "focus-in"})
+		return platformInput{Kind: "focus-in"}, true
 	case InputFocusOut:
-		r.rt.route(platformInput{Kind: "focus-out"})
+		return platformInput{Kind: "focus-out"}, true
 	case InputKey:
 		if modifierKeysym(ev.Keysym) {
-			return false // Modifiers carries modifier state; the key itself does nothing
+			return platformInput{}, false // Modifiers carries modifier state
 		}
 		shift, ctrl := ev.Modifiers&ModShift != 0, ev.Modifiers&ModCtrl != 0
 		key := keyEvent{Name: keysymName(ev.Keysym), Pressed: ev.Pressed, Repeat: ev.Repeat, Shift: shift, Ctrl: ctrl, Alt: ev.Modifiers&ModAlt != 0, Super: ev.Modifiers&ModSuper != 0}
-		if len(ev.Text) > 0 {
-			key.Text = string(ev.Text)
-		}
-		r.rt.route(platformInput{Kind: "key", Key: key, Shift: shift, Ctrl: ctrl})
+		return platformInput{Kind: "key", Key: key, Shift: shift, Ctrl: ctrl}, true
 	default:
-		return false
+		return platformInput{}, false
 	}
-	r.rt.mu.Lock()
-	need := r.rt.redraw || len(r.rt.pending) > 0 || len(r.rt.held) > 0
-	r.rt.mu.Unlock()
-	return need
 }
 
 // eventTime maps a platform timestamp to wall time. The anchor resets when

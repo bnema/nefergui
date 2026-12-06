@@ -378,6 +378,25 @@ func (r *runtime) route(in platformInput) {
 	r.apply(in)
 }
 
+// inputWaits classifies renderer input before its owner-goroutine callback.
+func (r *runtime) inputWaits(in platformInput) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return in.Kind != "focus-out" && in.Kind != "reset" && (len(r.held) > 0 || r.waits(r.transitional(in)))
+}
+
+// routeImmediate applies an event already admitted before interception.
+func (r *runtime) routeImmediate(in platformInput) {
+	r.mu.Lock()
+	if in.Kind == "focus-out" {
+		clear(r.held)
+		r.held = r.held[:0]
+	}
+	r.transitions |= r.transitional(in)
+	r.mu.Unlock()
+	r.apply(in)
+}
+
 const (
 	transitionDown uint8 = 1 << iota
 	transitionUp

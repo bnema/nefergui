@@ -892,3 +892,15 @@ func TestAllocRowsPressSequence(t *testing.T) {
 		t.Fatalf("list press allocations: %.0f, redraw %.0f", n, base)
 	}
 }
+
+func TestAllocRendererIntercept(t *testing.T) {
+	calls := 0
+	r := &Renderer{rt: newRuntime(), intercept: func(*Input) bool { calls++; return false }}
+	ev := Input{Kind: InputPointerMotion, X: 5, Y: 5}
+	if n := testing.AllocsPerRun(100, func() { r.Input(&ev) }); n != 0 {
+		t.Fatalf("immediate input with interception allocated %v per call", n)
+	}
+	if calls != 101 {
+		t.Fatalf("hook called %d times, want 101", calls)
+	}
+}

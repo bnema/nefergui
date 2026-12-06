@@ -30,7 +30,8 @@ import "bnema.dev/nefergui/internal/ui"
 type Renderer = ui.Renderer
 
 // RendererConfig configures NewRenderer. MainDevice and Formats come from the
-// compositor's linux-dmabuf feedback.
+// compositor's linux-dmabuf feedback. Intercept optionally filters or edits
+// input on the owner goroutine before it reaches widgets. It must not call Input.
 type RendererConfig = ui.RendererConfig
 
 // Format is a DRM format and modifier the compositor accepts.
