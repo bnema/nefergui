@@ -30,6 +30,11 @@ type FontSource interface {
 	Fonts() (map[string][]byte, error)
 }
 
+// MemorySource serves font files already in memory, keyed by name.
+type MemorySource map[string][]byte
+
+func (m MemorySource) Fonts() (map[string][]byte, error) { return m, nil }
+
 // DirectorySource reads font files recursively; paths are sorted before parsing.
 type DirectorySource string
 
