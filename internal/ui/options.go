@@ -149,9 +149,12 @@ type PressOption interface{ press(*element) }
 // root facade can return it.
 type FocusableOption struct{ focusable bool }
 
-func (FocusableOption) press(*element) {}
+func (FocusableOption) press(*element)     {}
+func (FocusableOption) container(*element) {}
 
-// Focusable makes a pressable container reachable by keyboard traversal.
+// Focusable makes a pressable container reachable by keyboard traversal. On
+// a SplitPane, Focusable(false) takes its splitter out of the focus: no Tab
+// stop, and a press does not move the focus. Other containers ignore it.
 func Focusable(v bool) FocusableOption { return FocusableOption{v} }
 
 // NoKeyScrollOption is the concrete type of NoKeyScroll. Exported only so the

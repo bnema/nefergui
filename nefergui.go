@@ -205,7 +205,10 @@ func RequestFocus(v bool) commonOption { return ui.RequestFocus(v) }
 func Disabled(v bool) disabledOption { return ui.Disabled(v) }
 
 // Focusable makes a Pressable reachable by Tab; Enter and Space then
-// activate it. Pressables are not focusable by default.
+// activate it. Pressables are not focusable by default. On a SplitPane,
+// Focusable(false) keeps the splitter draggable but takes it out of the
+// focus: it is no Tab stop and a press on it leaves the focus where it was.
+// Other containers ignore it.
 func Focusable(v bool) focusableOption { return ui.Focusable(v) }
 
 // NoKeyScroll(true) stops navigation keys (arrows, Page Up/Down, Home, End,

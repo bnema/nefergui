@@ -228,9 +228,9 @@ func focusable(e *element) bool {
 		return false
 	}
 	switch e.typ {
-	case "pressable", "columnheader":
+	case "pressable", "columnheader", "splitter":
 		return e.focusable
-	case "select", "menubutton", "splitter", "list", "virtuallist", "tree", "tablebody":
+	case "select", "menubutton", "list", "virtuallist", "tree", "tablebody":
 		return true
 	case "button", "checkbox", "input", "radio", "slider", "textarea", "switch", "tab":
 		return true
@@ -660,7 +660,8 @@ func (r *runtime) apply(in platformInput) {
 				}
 				// A press inside a menu keeps focus on its trigger, so Down reopens it.
 				// A Number stepper press keeps focus in its field, and a table
-				// column resizer press keeps the focus where it was.
+				// column resizer press, or one on a splitter out of the focus,
+				// keeps the focus where it was.
 				focusTarget := target
 				if c := selectContainer(target); c != nil {
 					focusTarget = c // a press on an item focuses its container
@@ -675,7 +676,7 @@ func (r *runtime) apply(in platformInput) {
 				if in.Button == pointerPrimary && !focusable(focusTarget) {
 					_, keep = r.inTrap(hit)
 				}
-				if in.Button == pointerPrimary && !keep && !inMenu(hit) && (target == nil || (target.typ != "stepper" && target.typ != "colresizer")) && r.setFocus(focusTarget, false) {
+				if in.Button == pointerPrimary && !keep && !inMenu(hit) && (target == nil || (target.typ != "stepper" && target.typ != "colresizer" && (target.typ != "splitter" || target.disabled || target.focusable))) && r.setFocus(focusTarget, false) {
 					changed = true
 				}
 				if in.Button == pointerPrimary && focusable(target) && (target.typ == "input" || target.typ == "textarea") {

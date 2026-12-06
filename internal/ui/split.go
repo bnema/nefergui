@@ -26,6 +26,7 @@ const splitStep = 10
 // (NaN, negative, max < min) mean 0 and no maximum. Dragging the splitter or
 // using Left/Up, Right/Down (Shift ×5), Home and End on the focused splitter
 // changes *size; ev reports a change. A nil size gives two inert halves.
+// Focusable(false) keeps the splitter draggable but out of the focus.
 func (n Node) SplitPane(o Orientation, size *float64, min, max float64, options ...ContainerOption) (first, second Node, ev ChangeEvent) {
 	class := "horizontal"
 	if o == Vertical {
@@ -42,6 +43,12 @@ func (n Node) SplitPane(o Orientation, size *float64, min, max float64, options 
 	}
 	first = childPreset(box, "splitfirst", "", "", false, even, []ContainerOption(nil))
 	splitter := childOf(box, "splitter", "separator", []PressOption{Disabled(size == nil)})
+	splitter.element.focusable = true
+	for _, o := range options {
+		if f, ok := o.(FocusableOption); ok {
+			splitter.element.focusable = f.focusable
+		}
+	}
 	second = childPreset(box, "splitsecond", "", "", false, even, []ContainerOption(nil))
 	if size == nil {
 		return first, second, ChangeEvent{}

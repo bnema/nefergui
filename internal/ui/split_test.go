@@ -307,3 +307,69 @@ func TestSplitGrowSettles(t *testing.T) {
 		t.Fatalf("grown width %g deadline %v", w, r.deadline)
 	}
 }
+
+// Focusable(false) takes the splitter out of the focus but keeps the drag.
+func TestSplitOutOfFocus(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		opts      []ContainerOption
+		tabStops  []string // keys of the Tab order
+		pressKeep bool     // a press on the splitter keeps the focus on "before"
+	}{
+		{"default: a Tab stop", nil, []string{"before", "splitter", "after"}, false},
+		{"Focusable(false): skipped", []ContainerOption{Focusable(false)}, []string{"before", "after"}, true},
+		{"Focusable(true): as default", []ContainerOption{Focusable(true)}, []string{"before", "splitter", "after"}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRuntime()
+			r.width, r.height = 640, 480
+			size := 120.0
+			var splitter *element
+			view := func(f *Frame) {
+				root := f.Root()
+				root.Button("before", Key("before"))
+				opts := append([]ContainerOption{Key("split"), Inline("width:400px;height:300px")}, tt.opts...)
+				first, _, _ := root.SplitPane(Horizontal, &size, 0, math.Inf(1), opts...)
+				splitter = first.element.parent.children[1]
+				root.Button("after", Key("after"))
+			}
+			build := func() { r.Redraw(); r.Build(view) }
+			build()
+			build()
+			var stops []string
+			for _, e := range r.focusOrder() {
+				name := e.key
+				if e == splitter {
+					name = "splitter"
+				}
+				stops = append(stops, name)
+			}
+			if len(stops) != len(tt.tabStops) {
+				t.Fatalf("tab stops %v, want %v", stops, tt.tabStops)
+			}
+			for i := range stops {
+				if stops[i] != tt.tabStops[i] {
+					t.Fatalf("tab stops %v, want %v", stops, tt.tabStops)
+				}
+			}
+			r.route(key("Tab")) // focus "before"
+			build()
+			sb := resultByID(r.output.Tree, idKey(splitter.identity)).Border
+			x, y := sb.X+sb.W/2, sb.Y+sb.H/2
+			for _, in := range []platformInput{
+				{Kind: "motion", X: x, Y: y}, {Kind: "press", X: x, Y: y, Button: pointerPrimary},
+				{Kind: "motion", X: x + 30, Y: y}, {Kind: "release", X: x + 30, Y: y, Button: pointerPrimary},
+			} {
+				r.route(in)
+				build()
+			}
+			if size != 150 {
+				t.Fatalf("drag size %g, want 150", size)
+			}
+			kept := r.state.focus != nil && r.state.focus.key == "before"
+			if kept != tt.pressKeep {
+				t.Fatalf("focus kept on before: %v, want %v (focus %v)", kept, tt.pressKeep, r.state.focus)
+			}
+		})
+	}
+}

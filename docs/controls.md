@@ -169,7 +169,7 @@ if d, ok := f.Dialog(&m.about); ok {
 
 - `size` is clamped to `[min, max]` and to the container size minus the splitter. Invalid bounds (NaN, negative, `max < min`) mean 0 and no maximum.
 - Dragging the splitter moves it. On the focused splitter, Left/Up and Right/Down step 10 px (Shift: 50 px); Home and End jump to `min` and `max`.
-- The splitter is a Tab stop with `cursor: col-resize` (horizontal) or `row-resize` (vertical).
+- The splitter is a Tab stop with `cursor: col-resize` (horizontal) or `row-resize` (vertical). With `Focusable(false)` it stays draggable but is out of the focus: no Tab stop, no keyboard steps, and a press leaves the focus where it was.
 - A nil `size` gives two even halves and an inert splitter.
 
 ## Selection
