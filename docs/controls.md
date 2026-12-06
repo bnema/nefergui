@@ -226,7 +226,9 @@ for i := rows.First(); i < rows.Last(); i++ {
 - Content taller than 1<<23 logical pixels is capped: the first three rows scroll exactly, then the rest scrolls linearly with a steeper slope, so one wheel step covers more rows. Rows too tall for that leave the whole range proportional.
 - Invalid `rowHeight` (≤ 0, NaN, Inf) or `count < 0` give an empty, inert list.
 - Give the list a bounded height; debug builds report a viewport that builds over 2000 rows.
-- With a nil selection the arrow, Page and Home/End keys scroll the list instead of moving a lead.
+- The list itself is one Tab stop, even with a nil selection. Plain rows are not Tab stops; focusable controls inside them have their own stops.
+- With a nil selection the arrow, Page and Home/End keys scroll the list instead of moving a lead. Use `NoKeyScroll(true)` to leave those keys to the app.
+- For custom navigation with or without a selection, gate unconsumed `f.Keys()` on `rows.Focused()`. It reports whether the list or any descendant has keyboard focus after the input applied before this build; `Keys()` does not track the focus target of each key.
 - `rows.ScrollBy(dy)` animates by `dy` pixels of rows and `rows.ScrollTo(i)` animates until row `i` is at the top, clamped to the scroll range. `rows.TopRow()` is the top row at the end of the current motion, so `rows.ScrollTo(rows.TopRow() + n)` chains across repeated calls. All three use row space, also for capped lists.
 
 ## Selectable text

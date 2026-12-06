@@ -356,6 +356,21 @@ func (r Rows) Press() PressEvent {
 	return ev
 }
 
+// Focused reports whether the list or any descendant has keyboard focus
+// after the input applied before this build. It can be read before any Row call.
+func (r Rows) Focused() bool {
+	if !r.box.valid() {
+		return false
+	}
+	id := r.box.element.identity
+	for focus := r.box.frame.state.focus; focus != nil; focus = focus.parent {
+		if id.same(focus) {
+			return true
+		}
+	}
+	return false
+}
+
 // Changed reports that the selection changed this frame.
 func (r Rows) Changed() bool { return r.changed }
 

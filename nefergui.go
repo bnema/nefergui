@@ -128,8 +128,8 @@ type TreeEvent = ui.TreeEvent
 type BranchEvent = ui.BranchEvent
 
 // Rows is the frame-scoped row range of a VirtualList: First, Last, Row,
-// Changed, Activated, Press (the gesture started on its rows), TextAt and
-// DragScroll. Do not retain it between frames.
+// Focused, Changed, Activated, Press (the gesture started on its rows),
+// TextAt and DragScroll. Do not retain it between frames.
 // Alias methods are listed by go doc bnema.dev/nefergui/internal/ui.Rows.
 type Rows = ui.Rows
 

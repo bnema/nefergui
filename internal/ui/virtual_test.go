@@ -5,6 +5,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 type virtualHarness struct {
@@ -451,6 +453,95 @@ func TestVirtualOneTabStop(t *testing.T) {
 	if f := h.r.state.focus; f != nil && !f.same(h.list().identity) {
 		t.Fatalf("second tab reached %v", f)
 	}
+}
+
+func TestVirtualFocused(t *testing.T) {
+	r := newRuntime()
+	r.width, r.height = 400, 600
+	var focused, withChild bool
+	var names []string
+	view := func(f *Frame) {
+		root := f.Root()
+		rows := root.VirtualList(100, 20, nil, Inline("height:200px"), NoKeyScroll(true))
+		focused = rows.Focused() // before building any rows
+		names = names[:0]
+		for _, k := range f.Keys() {
+			names = append(names, k.Name)
+		}
+		for i := rows.First(); i < rows.Last(); i++ {
+			row := rows.Row(i)
+			if i == 0 && withChild {
+				row.Box().Button("row control")
+			} else {
+				row.Text("row")
+			}
+		}
+		root.Button("outside")
+	}
+	build := func() {
+		t.Helper()
+		r.Redraw()
+		require.True(t, r.Build(view))
+	}
+	build()
+	require.False(t, focused)
+
+	r.route(key("tab"))
+	r.route(key("h"))
+	r.route(key("left"))
+	r.route(key("down")) // would scroll the list without NoKeyScroll
+	build()
+	require.True(t, focused)
+	require.Equal(t, []string{"h", "left", "down"}, names)
+
+	r.route(key("tab"))
+	build()
+	require.False(t, focused, "the next Tab reaches the outside button")
+
+	list := r.committed.children[0]
+	row := list.children[0].children[1] // the first row follows the virtual spacer
+	b := resultByID(r.output.Tree, idKey(row.identity)).Border
+	x, y := b.X+b.W/2, b.Y+b.H/2
+	r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary})
+	r.route(platformInput{Kind: "release", X: x, Y: y, Button: pointerPrimary})
+	withChild = true
+	build()
+	require.True(t, focused, "a row click focuses the list")
+
+	r.route(key("tab"))
+	build()
+	require.True(t, focused, "a nested row control has focus")
+	r.route(key("tab"))
+	build()
+	require.False(t, focused)
+}
+
+func TestVirtualFocusedWithSelection(t *testing.T) {
+	r := newRuntime()
+	r.width, r.height = 400, 600
+	var sel IndexSelection
+	var focused bool
+	var names []string
+	view := func(f *Frame) {
+		rows := f.Root().VirtualList(100, 20, &sel, Inline("height:200px"))
+		focused = rows.Focused()
+		for _, k := range f.Keys() {
+			names = append(names, k.Name)
+		}
+	}
+	require.True(t, r.Build(view))
+	require.False(t, focused)
+
+	want := []string{"left", "h", "l", "right"}
+	r.route(key("tab"))
+	for _, name := range want {
+		r.route(key(name))
+	}
+	r.route(key("down")) // selection navigation still consumes this key
+	require.True(t, r.Build(view))
+	require.True(t, focused)
+	require.Equal(t, want, names)
+	require.True(t, sel.Has(0))
 }
 
 func TestVirtualUnboundedDiagnostic(t *testing.T) {
