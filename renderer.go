@@ -11,8 +11,8 @@ import "bnema.dev/nefergui/internal/ui"
 // the Output buffer, and call Released when its ReleaseFD becomes readable.
 //
 // Input applies events in order. A second down or up transition waits for a
-// commit, as does input after an activation or Focus request. Intercept sees
-// each event just before it applies, including held events during Render.
+// commit, as does input after an activation or Focus request. See
+// [RendererConfig.Intercept] for the input hook contract.
 // Press-edge handlers do not start a wait.
 //
 // Pending() reports a built frame waiting for the GPU rather than the
@@ -36,8 +36,8 @@ import "bnema.dev/nefergui/internal/ui"
 type Renderer = ui.Renderer
 
 // RendererConfig configures NewRenderer. MainDevice and Formats come from the
-// compositor's linux-dmabuf feedback. Intercept optionally filters or edits
-// input on the owner goroutine before it reaches widgets. It must not call Input.
+// compositor's linux-dmabuf feedback. See [RendererConfig.Intercept] for
+// the input hook contract.
 type RendererConfig = ui.RendererConfig
 
 // Format is a DRM format and modifier the compositor accepts.

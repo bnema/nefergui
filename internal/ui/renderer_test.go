@@ -892,6 +892,10 @@ func TestRendererInterceptLifecycle(t *testing.T) {
 					seen += string(rune(ev.Keysym))
 					switch tc.mode {
 					case "render":
+						if ev.Keysym != '1' {
+							t.Errorf("unexpected nested keysym %#x", ev.Keysym)
+							return true
+						}
 						if ok, err := render(); ok || err != nil {
 							t.Errorf("nested Render: %v, %v", ok, err)
 						}
@@ -944,6 +948,12 @@ func TestRendererInterceptLifecycle(t *testing.T) {
 				if seen != "loss" || len(rd.rt.held) != 0 || rd.rt.focusKeyRequest != "" || rd.rt.state.down || rd.rt.state.capture != nil || rd.rt.state.inside || rd.FocusWithin("go") {
 					t.Fatalf("cleanup incomplete: seen=%q held=%d request=%q down=%v", seen, len(rd.rt.held), rd.rt.focusKeyRequest, rd.rt.state.down)
 				}
+				if tc.mode == "loss panic" {
+					keyInput('3')
+					if seen != "loss3" || len(rd.rt.keys) != 1 || rd.rt.keys[0].Name != "3" {
+						t.Fatalf("normal input rejected after panic: seen=%q keys=%v", seen, rd.rt.keys)
+					}
+				}
 				return
 			}
 			if tc.mode == "render" {
@@ -993,6 +1003,54 @@ func TestRendererInterceptLifecycle(t *testing.T) {
 			drawOK(tg, nil).Once()
 			if ok, err := render(); !ok || err != nil || seen != "123" {
 				t.Fatalf("retry: %v, %v, seen=%q", ok, err, seen)
+			}
+		})
+	}
+}
+
+func TestRendererResizeInsideIntercept(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		replay bool
+	}{
+		{name: "immediate"},
+		{name: "replay", replay: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tg := newMocktarget(t)
+			var r *Renderer
+			var err error
+			calls := 0
+			r, err = newRenderer(RendererConfig{Intercept: func(*Input) bool {
+				calls++
+				r.Resize(120, 60, 2)
+				return true
+			}}, tg, text.DirectorySource("../../testdata/fonts"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			tg.EXPECT().Resize(int32(100), int32(50)).Return().Once()
+			r.Resize(100, 50, 1)
+			var out Output
+			view := func(f *Frame, _ *struct{}) { f.Root().Button("Go", Key("go")) }
+			if tc.replay {
+				r.Focus("go")
+			}
+			r.Input(&Input{Kind: InputKey, Keysym: 'x', Pressed: true})
+			if tc.replay && calls != 0 {
+				t.Fatal("hook ran before replay")
+			}
+			tg.EXPECT().Draw(mock.Anything, float64(1), mock.Anything).RunAndReturn(func(_ []layout.Command, _ float64, out *session.Output) (bool, error) {
+				*out = session.Output{Width: r.pw, Height: r.ph}
+				return true, nil
+			}).Once()
+			if ok, err := r.Render(&out, &struct{}{}, view); !ok || err != nil || calls != 1 || out.Width != 100 || out.Height != 50 {
+				t.Fatalf("render: ok=%v err=%v calls=%d size=%dx%d", ok, err, calls, out.Width, out.Height)
+			}
+			tg.EXPECT().Resize(int32(240), int32(120)).Return().Once()
+			r.Resize(120, 60, 2)
+			if r.pw != 240 || r.ph != 120 || r.scale != 2 {
+				t.Fatal("Resize after Render did not apply")
 			}
 		})
 	}

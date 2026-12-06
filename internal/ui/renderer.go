@@ -68,7 +68,7 @@ type RendererConfig struct {
 	// transition budget again; if it waits, it does not invoke the hook twice.
 	// Only axis events honor Time edits; clicks use the original receipt time.
 	// The hook may call Focus, FocusWithin, HitWithin, and Invalidate. It must not call
-	// Input, Render, or Close (these calls do nothing), or retain the event or
+	// Input, Render, Resize, or Close (these calls do nothing), or retain the event or
 	// its Text. Platform focus-out and reset notify the hook after cleanup
 	// and ignore its return value and edits.
 	Intercept func(*Input) bool
@@ -238,7 +238,7 @@ func (r *Renderer) Pending() bool { return r.unsent && r.target.Waiting() }
 
 // Resize sets the logical surface size and scale. Invalid values are ignored.
 func (r *Renderer) Resize(width, height int, scale float64) {
-	if r.closed {
+	if r.closed || r.inHook {
 		return
 	}
 	w, h := float64(width), float64(height)
