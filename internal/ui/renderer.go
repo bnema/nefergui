@@ -240,9 +240,10 @@ func (r *Renderer) Invalidate() { r.rt.Redraw() }
 
 // FocusWithin reports whether the keyboard focus is now on, or inside, an
 // element keyed key: one built with Key(key), the root or a layer included,
-// or one a control keys itself (a ListItem or TreeItem value, a tab). Any
-// element of the focus's ancestry matches, in any layer, so give the element
-// a key no other one uses. Indexed rows ignore Key and never match.
+// or one a control keys itself (a ListItem or TreeItem value, a TabPanel).
+// Any element of the focus's ancestry matches, in any layer, so give the
+// element a key no other one uses. Indexed rows ignore Key and never match;
+// the empty key never matches.
 //
 // Unlike Rows.Focused, which reads the snapshot taken when the build starts,
 // it sees the focus as Input left it: a Tab or a press routed since the last
