@@ -544,6 +544,66 @@ func TestVirtualFocusedWithSelection(t *testing.T) {
 	require.True(t, sel.Has(0))
 }
 
+func TestVirtualFocusedAncestry(t *testing.T) {
+	for _, tc := range []struct {
+		name                     string
+		remove, nested, anchored bool
+		wantOuter, wantInner     bool
+	}{
+		{name: "removed then re-added", remove: true},
+		{name: "nested lists", nested: true, wantOuter: true, wantInner: true},
+		{name: "row-anchored layer", anchored: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRuntime()
+			r.width, r.height = 400, 600
+			show, request := true, true
+			var outerFocused, innerFocused bool
+			view := func(f *Frame) {
+				if !show {
+					f.Root() // commit a frame without the list
+					return
+				}
+				outer := f.Root().VirtualList(1, 40, nil, RequestFocus(request && tc.remove))
+				outerFocused = outer.Focused()
+				row := outer.Row(0)
+				switch {
+				case tc.nested:
+					inner := row.VirtualList(1, 20, nil, RequestFocus(request))
+					innerFocused = inner.Focused()
+					inner.Row(0).Text("inner row")
+				case tc.anchored:
+					layer, _ := f.Layer()
+					layer.Box().Anchor(row, SideBelow, 0).Button("layer control", RequestFocus(request))
+				}
+			}
+			build := func() {
+				t.Helper()
+				r.Redraw()
+				require.True(t, r.Build(view))
+				require.NoError(t, r.layoutErr)
+			}
+			build() // the focus request applies at commit
+			require.NotNil(t, r.state.focus)
+			request = false
+			if tc.remove {
+				build()
+				require.True(t, outerFocused)
+				show = false
+				build()
+				show = true
+			}
+			build()
+			if tc.anchored {
+				button := layerOf(r, 0).children[0].children[0]
+				require.True(t, r.state.focus.same(button.identity), "the layer control retains focus")
+			}
+			require.Equal(t, tc.wantOuter, outerFocused, "outer list focus")
+			require.Equal(t, tc.wantInner, innerFocused, "inner list focus")
+		})
+	}
+}
+
 func TestVirtualUnboundedDiagnostic(t *testing.T) {
 	if !debugDiagnostics {
 		t.Skip("debug diagnostics only")

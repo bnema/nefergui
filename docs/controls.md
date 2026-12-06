@@ -228,7 +228,7 @@ for i := rows.First(); i < rows.Last(); i++ {
 - Give the list a bounded height; debug builds report a viewport that builds over 2000 rows.
 - The list itself is one Tab stop, even with a nil selection. Plain rows are not Tab stops; focusable controls inside them have their own stops.
 - With a nil selection the arrow, Page and Home/End keys scroll the list instead of moving a lead. Use `NoKeyScroll(true)` to leave those keys to the app.
-- For custom navigation with or without a selection, gate unconsumed `f.Keys()` on `rows.Focused()`. It reports whether the list or any descendant has keyboard focus after the input applied before this build; `Keys()` does not track the focus target of each key.
+- For custom navigation with or without a selection, gate unconsumed `f.Keys()` on `rows.Focused()`. It reports whether the list or any descendant has keyboard focus after the input applied before this build; `Keys()` does not track the focus target of each key. Nested lists can both report true for the same key batch; handle it only in the innermost focused list. Focus inside a `Layer` anchored to a row does not count as focus inside the list because layers are rooted separately.
 - `rows.ScrollBy(dy)` animates by `dy` pixels of rows and `rows.ScrollTo(i)` animates until row `i` is at the top, clamped to the scroll range. `rows.TopRow()` is the top row at the end of the current motion, so `rows.ScrollTo(rows.TopRow() + n)` chains across repeated calls. All three use row space, also for capped lists.
 
 ## Selectable text

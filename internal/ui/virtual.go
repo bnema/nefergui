@@ -356,8 +356,10 @@ func (r Rows) Press() PressEvent {
 	return ev
 }
 
-// Focused reports whether the list or any descendant has keyboard focus
-// after the input applied before this build. It can be read before any Row call.
+// Focused reports whether the list or any descendant has keyboard focus in
+// the build-start snapshot, after input has been applied. It can be read
+// before any Row call. It does not imply keyboard ownership: Frame.Keys
+// reports nothing while a menu or dialog is on top, even if Focused is true.
 func (r Rows) Focused() bool {
 	if !r.box.valid() {
 		return false
