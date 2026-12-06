@@ -32,6 +32,7 @@ func TestFocusableIgnoredDiagnostic(t *testing.T) {
 			size := 10.0
 			root.SplitPane(Horizontal, &size, 0, 100, Focusable(false))
 		}, ""},
+		{"raw splitpane", func(root Node) { root.Element("splitpane", Focusable(false)) }, "Focusable ignored on splitpane"},
 		{"virtual list", func(root Node) { root.VirtualList(1, 20, nil, Focusable(false)) }, "Focusable ignored on virtuallist"},
 		{"column", func(root Node) { root.Column(Focusable(true)) }, "Focusable ignored on column"},
 		{"layer", func(root Node) { root.frame.Layer(Focusable(true)) }, "Focusable ignored on layer"},

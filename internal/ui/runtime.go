@@ -305,9 +305,15 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	if len(events) > 0 {
 		r.redraw = true
 	}
-	if r.state.focus != nil && (resultByID(r.output.Tree, idKey(r.state.focus)) == nil || !focusable(r.lookup(idKey(r.state.focus)))) {
-		r.setFocus(nil, false)
-		r.redraw = true
+	if id := r.state.focus; id != nil {
+		e := r.lookup(idKey(id))
+		if !focusable(e) || resultByID(r.output.Tree, idKey(id)) == nil {
+			r.setFocus(nil, false)
+			r.redraw = true
+		} else {
+			// The path can survive a root key change; its ancestry cannot.
+			r.state.focus = e.identity
+		}
 	}
 	if r.trapFocus() {
 		r.redraw = true

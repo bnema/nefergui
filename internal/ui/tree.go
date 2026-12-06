@@ -221,17 +221,17 @@ func childOf[O any](n Node, typ, role string, options []O) Node {
 // before the options apply: an author Key option still overrides the key, and
 // author classes follow the reserved one.
 func childPreset[O any](n Node, typ, role, key string, hasKey bool, class string, options []O) Node {
-	return childBuild(n, typ, role, key, hasKey, class, options, false, 0)
+	return childBuild(n, typ, role, key, hasKey, class, options, false, 0, false)
 }
 
 // childIndexed appends a child whose identity is an app data index, so the
 // child keeps its identity (focus, scroll, edit state) when the visible range
 // of a large collection shifts. The index wins over an author Key option.
 func childIndexed(n Node, typ, role string, index int, options []ContainerOption) Node {
-	return childBuild(n, typ, role, "", false, "", options, true, index)
+	return childBuild(n, typ, role, "", false, "", options, true, index, false)
 }
 
-func childBuild[O any](n Node, typ, role, key string, hasKey bool, class string, options []O, indexed bool, index int) Node {
+func childBuild[O any](n Node, typ, role, key string, hasKey bool, class string, options []O, indexed bool, index int, consumesFocusable bool) Node {
 	if !n.check() {
 		return Node{}
 	}
@@ -245,7 +245,7 @@ func childBuild[O any](n Node, typ, role, key string, hasKey bool, class string,
 	if e.requestFocus {
 		n.frame.hasFocusReq = true
 	}
-	if debugDiagnostics && typ != "pressable" && typ != "splitpane" {
+	if debugDiagnostics && typ != "pressable" && !consumesFocusable {
 		focusableIgnored(n.frame, typ, options)
 	}
 	if e.hasTextBase && typ != "text" {

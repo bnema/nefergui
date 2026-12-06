@@ -32,7 +32,7 @@ func (n Node) SplitPane(o Orientation, size *float64, min, max float64, options 
 	if o == Vertical {
 		class = "vertical"
 	}
-	box := childPreset(n, "splitpane", "", "", false, class, options)
+	box := childBuild(n, "splitpane", "", "", false, class, options, false, 0, true)
 	if !box.valid() {
 		return Node{}, Node{}, ChangeEvent{}
 	}
