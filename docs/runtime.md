@@ -27,4 +27,10 @@ Tab traverses visible, enabled controls in document order and wraps; Shift+Tab r
 
 Compile with `-tags nefergui_debug` to report duplicate sibling keys, changed unkeyed child types, stale Node use (stale use panics), virtual bodies that build over 2000 rows and list or tree items outside their container. Without this tag, stale handles are inert. Do not retain a Node across frames. `ID` is only for CSS, while `Key` identifies an element within its parent. Unkeyed children are identified by their position and type.
 
+## Testing without a GPU
+
+`neferguitest.NewRenderer(cfg)` returns the same `*nefergui.Renderer` with a target that opens no GPU and draws nothing. Views are built, laid out with an embedded Noto Sans Regular face (system fonts are never read) and hit-tested by the normal code path, so `Resize`, `Input`, `Render`, `Measure` and `Close` behave as in the application. It honours `Styles`, `Clipboard` and `IME` and ignores `MainDevice`, `Formats` and `Transparent`. Each `Render` that builds a frame returns true with an `Output` holding only `Buffer`, `Width`, `Height`, `Damage`, `Cursor` and the input region: no planes and no file descriptors, so never hand it to a transport. `Released` accepts any buffer and `Pending` is always false. A test typically calls `Resize`, then routes events with `Input` and calls `Render` until it returns false before checking its model. Only programs that import `neferguitest` embed the font.
+
+## Fonts
+
 System font discovery indexes family and aspect from font metadata without retaining font files in memory. Text measurement loads and caches only selected faces; CSS family requests and script fallback select faces on demand. User font directories precede system directories, with sorted paths breaking ties. Fonts that fail to load are skipped and reported in catalog diagnostics.

@@ -41,6 +41,10 @@ r.Released(buffer) // when out.ReleaseFD becomes readable
 
 `RendererConfig.Styles` loads your own CSS; default styles work without it. See `ExampleRenderer` and [runtime](docs/runtime.md) for the full contract.
 
+## Testing views
+
+`neferguitest.NewRenderer` returns a real `Renderer` that needs no GPU and no installed fonts (it embeds Noto Sans). Views are built, laid out and hit-tested as on screen, so tests can drive focus, keys and pointer input with `Input` and `Render` and check the model. It draws nothing: never hand its `Output` to a Wayland transport. See [runtime](docs/runtime.md#testing-without-a-gpu).
+
 ## Demo
 
 [`examples/demo`](examples/demo) is a document workspace (toolbar, file tree sidebar, resizable editor/properties split, sortable 10 000-row files table, light and dark themes) in a Wayland window, hosted by `neferclient/gui`. It lives in its own module, so NeferGUI does not depend on neferclient, and it always builds against the NeferGUI code in this checkout:
