@@ -255,8 +255,29 @@ func (r *Renderer) FocusWithin(key string) bool {
 	}
 	r.rt.mu.Lock()
 	defer r.rt.mu.Unlock()
-	for i := r.rt.state.focus; i != nil; i = i.parent {
-		if i.key == key && (i.explicit || i.parent == nil) { // a keyed root is not explicit
+	return keyedWithin(r.rt.state.focus, key)
+}
+
+// HitWithin reports whether the frontmost hit at x, y (in logical surface
+// pixels) is on or inside an element keyed key, matched as FocusWithin does.
+// It hit-tests the last committed layout, ignoring pointer capture and input
+// held for the next build. It returns false before the first Render and may
+// be called from a view.
+func (r *Renderer) HitWithin(x, y float64, key string) bool {
+	if r.closed || key == "" {
+		return false
+	}
+	r.rt.mu.Lock()
+	defer r.rt.mu.Unlock()
+	e := r.rt.hit(x, y)
+	return e != nil && keyedWithin(e.identity, key)
+}
+
+// keyedWithin reports whether i or an ancestor is keyed key. A keyed root
+// is not explicit.
+func keyedWithin(i *identity, key string) bool {
+	for ; i != nil; i = i.parent {
+		if i.key == key && (i.explicit || i.parent == nil) {
 			return true
 		}
 	}

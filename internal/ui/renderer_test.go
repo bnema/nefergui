@@ -88,6 +88,74 @@ func TestRendererRenderBeforeResizeAndWhenUnchanged(t *testing.T) {
 	}
 }
 
+func TestRendererHitWithin(t *testing.T) {
+	for _, tc := range []struct {
+		name, key  string
+		x, y       float64
+		layer      bool
+		unrendered bool
+		want       bool
+	}{
+		{name: "keyed element", key: "panel", x: 25, y: 25, want: true},
+		{name: "descendant", key: "panel", x: 5, y: 5, want: true},
+		{name: "outside key", key: "panel", x: 50, y: 25},
+		{name: "outside layout", key: "root", x: -1, y: -1},
+		{name: "keyed root", key: "root", x: 5, y: 5, want: true},
+		{name: "covered by layer", key: "panel", x: 25, y: 25, layer: true},
+		{name: "keyed layer", key: "overlay", x: 25, y: 25, layer: true, want: true},
+		{name: "before first render", key: "panel", x: 25, y: 25, unrendered: true},
+		{name: "empty key", x: 5, y: 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, tg := newTestRenderer(t)
+			tg.EXPECT().Resize(int32(100), int32(50)).Return().Once()
+			r.Resize(100, 50, 1)
+			if !tc.unrendered {
+				drawOK(tg, nil).Once()
+				var out Output
+				view := func(f *Frame, _ *struct{}) {
+					stack := f.Root(Key("root")).Stack(Inline("width:100px;height:50px"))
+					panel := stack.Stack(Key("panel")).Rect(0, 0, 40, 40)
+					panel.Box().Rect(0, 0, 10, 10)
+					if tc.layer {
+						layer, _ := f.Layer(Key("overlay"))
+						layer.Box(Inline("background:blue")).Rect(0, 0, 40, 40)
+					}
+				}
+				if ok, err := r.Render(&out, &struct{}{}, view); !ok || err != nil {
+					t.Fatalf("render: ok=%v err=%v", ok, err)
+				}
+			}
+			if got := r.HitWithin(tc.x, tc.y, tc.key); got != tc.want {
+				t.Errorf("HitWithin(%g, %g, %q) = %v, want %v", tc.x, tc.y, tc.key, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRendererHitWithinFromView(t *testing.T) {
+	r, tg := newTestRenderer(t)
+	tg.EXPECT().Resize(int32(100), int32(50)).Return().Once()
+	r.Resize(100, 50, 1)
+	drawOK(tg, nil).Twice()
+	var out Output
+	for _, key := range []string{"first", "second"} {
+		r.Invalidate()
+		view := func(f *Frame, _ *struct{}) {
+			f.Root(Key(key)).Box(Inline("width:20px;height:20px"))
+			if r.HitWithin(5, 5, key) || r.HitWithin(5, 5, "first") != (key == "second") {
+				t.Errorf("building %q: HitWithin must see only the previous commit", key)
+			}
+		}
+		if ok, err := r.Render(&out, &struct{}{}, view); !ok || err != nil {
+			t.Fatalf("render: ok=%v err=%v", ok, err)
+		}
+		if !r.HitWithin(5, 5, key) {
+			t.Errorf("committed root %q does not hit", key)
+		}
+	}
+}
+
 func TestRendererKeepsFrameWhenNoBufferFree(t *testing.T) {
 	r, tg := newTestRenderer(t)
 	var m testModel
