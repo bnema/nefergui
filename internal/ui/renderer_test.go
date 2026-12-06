@@ -827,6 +827,10 @@ func TestRendererInterceptLifecycle(t *testing.T) {
 		{name: "focus-out cannot be consumed", kind: InputFocusOut, mode: "consume"},
 		{name: "reset cannot be rewritten", kind: InputReset, mode: "rewrite"},
 		{name: "focus-out cancels request", kind: InputFocusOut},
+		{name: "panicking focus-out", kind: InputFocusOut, mode: "loss panic"},
+		{name: "panicking reset", kind: InputReset, mode: "loss panic"},
+		{name: "Render during focus-out", kind: InputFocusOut, mode: "render"},
+		{name: "Render during normal input", mode: "render"},
 		{name: "close during immediate input", mode: "close"},
 		{name: "close during replay", mode: "close replay"},
 		{name: "panic during replay", mode: "panic"},
@@ -834,11 +838,26 @@ func TestRendererInterceptLifecycle(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var rd *Renderer
 			var seen string
+			var render func() (bool, error)
 			var err error
 			tg := newMocktarget(t)
 			rd, err = newRenderer(RendererConfig{Intercept: func(ev *Input) bool {
 				if tc.kind != 0 && ev.Kind == tc.kind {
 					seen += "loss"
+					if tc.mode == "loss panic" {
+						panic("loss notification")
+					}
+					if tc.mode == "render" {
+						if ok, err := render(); ok || err != nil {
+							t.Errorf("nested Render: %v, %v", ok, err)
+						}
+						if ev.Kind != tc.kind {
+							t.Error("loss notification scratch changed")
+						}
+						if rd.FocusWithin("go") || len(rd.rt.held) != 0 {
+							t.Error("hook saw state before cleanup")
+						}
+					}
 					if tc.mode == "rewrite" {
 						ev.Kind = InputFocusIn
 					}
@@ -847,6 +866,16 @@ func TestRendererInterceptLifecycle(t *testing.T) {
 				if ev.Kind == InputKey {
 					seen += string(rune(ev.Keysym))
 					switch tc.mode {
+					case "render":
+						if ok, err := render(); ok || err != nil {
+							t.Errorf("nested Render: %v, %v", ok, err)
+						}
+						if rd.Input(&Input{Kind: InputKey, Keysym: '2', Pressed: true}) {
+							t.Error("nested Input routed")
+						}
+						if ev.Keysym != '1' {
+							t.Error("normal notification scratch changed")
+						}
 					case "close", "close replay":
 						if err := rd.Close(); err != nil {
 							t.Error(err)
@@ -865,7 +894,7 @@ func TestRendererInterceptLifecycle(t *testing.T) {
 			rd.rt.styles = pressRuntime("").styles
 			view := func(f *Frame, _ *struct{}) { f.Root().Button("Go", Key("go")) }
 			var out Output
-			render := func() (bool, error) { return rd.Render(&out, &struct{}{}, view) }
+			render = func() (bool, error) { return rd.Render(&out, &struct{}{}, view) }
 			tg.EXPECT().Resize(int32(100), int32(50)).Return().Once()
 			rd.Resize(100, 50, 1)
 			drawOK(tg, nil).Once()
@@ -877,26 +906,47 @@ func TestRendererInterceptLifecycle(t *testing.T) {
 				rd.Input(&Input{Kind: InputPointerPress, X: 5, Y: 5, Button: pointerPrimary})
 				rd.Focus("go")
 				keyInput('1')
-				rd.Input(&Input{Kind: tc.kind})
+				func() {
+					defer func() {
+						if tc.mode == "loss panic" {
+							if got := recover(); got != "loss notification" {
+								t.Fatalf("panic = %v", got)
+							}
+						}
+					}()
+					rd.Input(&Input{Kind: tc.kind})
+				}()
 				if seen != "loss" || len(rd.rt.held) != 0 || rd.rt.focusKeyRequest != "" || rd.rt.state.down || rd.rt.state.capture != nil || rd.rt.state.inside || rd.FocusWithin("go") {
 					t.Fatalf("cleanup incomplete: seen=%q held=%d request=%q down=%v", seen, len(rd.rt.held), rd.rt.focusKeyRequest, rd.rt.state.down)
 				}
 				return
 			}
+			if tc.mode == "render" {
+				rd.Invalidate()
+				keyInput('1')
+				if seen != "1" || len(rd.rt.keys) != 1 {
+					t.Fatalf("normal routing after nested Render: seen=%q keys=%v", seen, rd.rt.keys)
+				}
+				return
+			}
 			if tc.mode == "close" || tc.mode == "close replay" {
-				tg.EXPECT().Close().Return(nil).Once()
 				if tc.mode == "close replay" {
 					rd.Focus("go")
 				}
 				keyInput('1')
 				if tc.mode == "close replay" {
 					keyInput('2')
-					if ok, err := render(); ok || err != nil {
-						t.Fatalf("render closed in hook: %v, %v", ok, err)
+					drawOK(tg, nil).Once()
+					if ok, err := render(); !ok || err != nil {
+						t.Fatalf("render with ignored Close: %v, %v", ok, err)
 					}
 				}
-				if seen != "1" || len(rd.rt.keys) != 0 || len(rd.rt.held) != 0 {
-					t.Fatalf("closed input routed: seen=%q keys=%v held=%d", seen, rd.rt.keys, len(rd.rt.held))
+				want := "1"
+				if tc.mode == "close replay" {
+					want = "12"
+				}
+				if rd.closed || seen != want || len(rd.rt.keys) != len(want) || len(rd.rt.held) != 0 {
+					t.Fatalf("Close must be ignored: closed=%v seen=%q keys=%v held=%d", rd.closed, seen, rd.rt.keys, len(rd.rt.held))
 				}
 				return
 			}

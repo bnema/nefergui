@@ -393,6 +393,13 @@ func (r *runtime) admit(e heldInput, behind bool) bool {
 }
 
 func (r *runtime) routeEvent(e heldInput) {
+	if !e.intercepted && (e.in.Kind == "focus-out" || e.in.Kind == "reset") {
+		cleanup := e
+		cleanup.intercepted = true
+		r.routeEvent(cleanup)
+		r.interceptInput(e) // notification only, after mandatory cleanup
+		return
+	}
 	r.mu.Lock()
 	ok := r.admit(e, len(r.held) != 0)
 	if ok && !e.intercepted {

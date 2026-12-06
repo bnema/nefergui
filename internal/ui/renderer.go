@@ -67,8 +67,9 @@ type RendererConfig struct {
 	// transition budget again; if it waits, it does not invoke the hook twice.
 	// Only axis events honor Time edits; clicks use the original receipt time.
 	// The hook may call Focus, FocusWithin, HitWithin, and Invalidate. It must not call
-	// Input or Close, or retain the event or its Text. Platform focus-out and
-	// reset are observable, but ignore the hook’s return value and edits.
+	// Input, Render, or Close (these calls do nothing), or retain the event or
+	// its Text. Platform focus-out and reset notify the hook after cleanup
+	// and ignore its return value and edits.
 	Intercept func(*Input) bool
 }
 
@@ -131,6 +132,7 @@ type Renderer struct {
 	target       target
 	intercept    func(*Input) bool
 	inputScratch Input
+	inHook       bool
 	tout         session.Output
 	sized        bool
 	unsent       bool // a built frame still waits for a free buffer
@@ -327,7 +329,7 @@ func matchesFocusKey(i *identity, key string) bool {
 
 // Input routes one event and reports whether a redraw is needed.
 func (r *Renderer) Input(ev *Input) bool {
-	if ev == nil || r.closed {
+	if ev == nil || r.closed || r.inHook {
 		return false
 	}
 	in, ok := convertInput(ev)
@@ -354,14 +356,11 @@ func (r *Renderer) Input(ev *Input) bool {
 
 func (r *Renderer) interceptEvent(e heldInput) (heldInput, bool) {
 	r.inputScratch = e.pub
-	defer func() { r.inputScratch = Input{} }()
+	r.inHook = true
+	defer func() { r.inputScratch = Input{}; r.inHook = false }()
 	consumed := r.intercept(&r.inputScratch)
 	if r.closed {
 		return heldInput{}, false
-	}
-	if e.in.Kind == "reset" || e.in.Kind == "focus-out" {
-		e.intercepted = true
-		return e, true
 	}
 	if consumed {
 		return heldInput{}, false
@@ -441,6 +440,9 @@ const eventClockSlack = time.Second
 // buffer is available yet (call it again after Released) or before the first
 // Resize. When it returns true, out describes the frame to present.
 func (r *Renderer) Render[T any](out *Output, model *T, view func(*Frame, *T)) (bool, error) {
+	if r.inHook {
+		return false, nil
+	}
 	if r.closed {
 		return false, errClosed
 	}
@@ -609,7 +611,7 @@ var errClosed = errors.New("nefergui: renderer closed")
 // Close cancels pending pastes and frees the GPU resources. The Renderer is
 // unusable afterwards.
 func (r *Renderer) Close() error {
-	if r.closed {
+	if r.closed || r.inHook {
 		return nil
 	}
 	r.closed = true
