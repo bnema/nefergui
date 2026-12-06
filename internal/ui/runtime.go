@@ -37,6 +37,7 @@ type runtime struct {
 	replayInput          func(platformInput)        // renderer applies an admitted public event
 	held                 []platformInput            // input waiting for the next build (see route)
 	transitions          uint8                      // down/up transitions and activation barrier since the last build
+	buildingTransitions  uint8                      // snapshot being consumed; guarded by mu
 	focusKeyRequest      string                     // last Renderer.Focus request, guarded by mu
 	layerScratch         []*element                 // visibleLayers storage, guarded by mu
 	paintCmds            []layout.Command           // paintIndicators: deferred commands
@@ -141,6 +142,13 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		return false
 	}
 	defer r.buildMu.Unlock()
+	defer func() {
+		// A failed build never releases input waiting for its commit.
+		r.mu.Lock()
+		r.transitions |= r.buildingTransitions
+		r.buildingTransitions = 0
+		r.mu.Unlock()
+	}()
 	r.mu.Lock()
 	// Discard the wake token for the batch we are about to process. New input
 	// arriving during construction leaves its own wake token for the next build.
@@ -156,6 +164,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	scrolling := r.stepScrolls(now)
 	events := r.pending
 	r.pending = nil
+	r.buildingTransitions, r.transitions = r.transitions, 0
 	keys := r.keys
 	clear(r.keyBuf) // drop the strings the previous frame reported
 	r.keys, r.keyBuf = r.keyBuf[:0], keys
@@ -404,7 +413,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		}
 	}
 	r.applyScrollJumps(f.scrollReqs)
-	r.transitions = 0
+	r.buildingTransitions = 0
 	follow := r.redraw
 	locked = false
 	r.mu.Unlock()

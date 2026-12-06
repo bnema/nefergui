@@ -265,7 +265,6 @@ func (r *Renderer) Focus(key string) {
 	}
 	r.rt.mu.Lock()
 	r.rt.focusKeyRequest = key
-	r.rt.transitions |= transitionBarrier
 	r.rt.mu.Unlock()
 	r.rt.Redraw()
 }

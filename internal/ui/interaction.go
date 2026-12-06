@@ -407,7 +407,7 @@ const (
 
 // waits reports whether an event adding t must wait for the next build.
 func (r *runtime) waits(t uint8) bool {
-	return r.transitions&transitionBarrier != 0 || r.transitions&t != 0
+	return r.focusKeyRequest != "" || (r.transitions|r.buildingTransitions)&(transitionBarrier|t) != 0
 }
 
 // transitional reports the transition an event would add to the build. Text

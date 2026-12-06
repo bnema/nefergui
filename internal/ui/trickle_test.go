@@ -716,3 +716,73 @@ func TestTrickleInterceptReplay(t *testing.T) {
 		})
 	}
 }
+
+func TestTrickleInputDuringBuild(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		failLayout, focus bool
+	}{
+		{name: "activation"},
+		{name: "failed layout", failLayout: true},
+		{name: "view focus", focus: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := pressRuntime(`input{display:block;width:100px;height:20px}`)
+			rd := &Renderer{rt: r}
+			var value string
+			var hits, keys int
+			view := func(f *Frame) {
+				root := f.Root()
+				if root.Button("Go", Key("go")).Activated() {
+					hits++
+				}
+				root.Input("Name", &value, Key("name"))
+				keys += len(f.Keys())
+			}
+			r.Build(view)
+			r.Redraw()
+			built := r.Build(func(f *Frame) {
+				if tc.focus {
+					rd.Focus("name")
+					rd.Input(&Input{Kind: InputKey, Keysym: 'x', Text: []byte("x"), Pressed: true})
+				} else {
+					rd.Input(&Input{Kind: InputPointerPress, X: 5, Y: 5, Button: pointerPrimary})
+					rd.Input(&Input{Kind: InputPointerRelease, X: 5, Y: 5, Button: pointerPrimary})
+					rd.Input(&Input{Kind: InputKey, Keysym: 'x', Pressed: true})
+				}
+				if tc.failLayout {
+					n := f.Root()
+					for range 300 {
+						n = n.Box()
+					}
+				} else {
+					view(f)
+				}
+			})
+			if built == tc.failLayout || (r.layoutErr != nil) != tc.failLayout {
+				t.Fatalf("Build() = %v, layout error = %v", built, r.layoutErr)
+			}
+			if tc.focus {
+				if !rd.FocusWithin("name") || len(r.held) != 0 {
+					t.Fatal("view's Focus must resolve and replay input at this commit")
+				}
+				r.Build(view)
+				if value != "x" {
+					t.Fatalf("input value = %q, want x", value)
+				}
+				return
+			}
+			if hits != 0 || len(r.held) != 1 || len(r.keys) != 0 {
+				t.Fatalf("before activation view: hits=%d held=%d routed keys=%d", hits, len(r.held), len(r.keys))
+			}
+			r.Build(view)
+			if hits != 1 || keys != 0 || len(r.held) != 0 || len(r.keys) != 1 {
+				t.Fatalf("after activation view: hits=%d seen keys=%d held=%d routed keys=%d", hits, keys, len(r.held), len(r.keys))
+			}
+			r.Build(view)
+			if keys != 1 {
+				t.Fatalf("key reached %d views, want 1", keys)
+			}
+		})
+	}
+}
