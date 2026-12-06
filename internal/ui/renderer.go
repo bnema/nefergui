@@ -67,7 +67,8 @@ type RendererConfig struct {
 	// transition budget again; if it waits, it does not invoke the hook twice.
 	// Only axis events honor Time edits; clicks use the original receipt time.
 	// The hook may call Focus, FocusWithin, HitWithin, and Invalidate. It must not call
-	// Input or retain the event or its Text.
+	// Input or Close, or retain the event or its Text. Platform focus-out and
+	// reset are observable, but ignore the hook’s return value and edits.
 	Intercept func(*Input) bool
 }
 
@@ -261,7 +262,8 @@ func (r *Renderer) Invalidate() { r.rt.Redraw() }
 // resolves, takes precedence over RequestFocus in the same commit. It matches keys as FocusWithin does and focuses the matched
 // element or its first laid-out focusable descendant in Tab order, with
 // :focus-visible. Unresolvable requests and targets outside the active dialog
-// trap are dropped. Subsequent input waits for that commit. An empty key or
+// trap are dropped. Subsequent input waits for that commit. Focus-out and
+// reset cancel pending requests. An empty key or
 // a closed Renderer does nothing.
 func (r *Renderer) Focus(key string) {
 	if r.closed || key == "" {
@@ -336,7 +338,6 @@ func (r *Renderer) Input(ev *Input) bool {
 	if r.intercept != nil {
 		entry.pub = *ev
 		entry.receipt = time.Now()
-
 	} else {
 		if in.Kind == "key" {
 			entry.in.Key.Text = string(ev.Text)
@@ -348,13 +349,21 @@ func (r *Renderer) Input(ev *Input) bool {
 		}
 	}
 	r.rt.routeEvent(entry)
-	return r.inputNeedsFrame()
+	return !r.closed && r.inputNeedsFrame()
 }
 
 func (r *Renderer) interceptEvent(e heldInput) (heldInput, bool) {
 	r.inputScratch = e.pub
 	defer func() { r.inputScratch = Input{} }()
-	if r.intercept(&r.inputScratch) {
+	consumed := r.intercept(&r.inputScratch)
+	if r.closed {
+		return heldInput{}, false
+	}
+	if e.in.Kind == "reset" || e.in.Kind == "focus-out" {
+		e.intercepted = true
+		return e, true
+	}
+	if consumed {
 		return heldInput{}, false
 	}
 	in, ok := convertInput(&r.inputScratch)
@@ -444,7 +453,7 @@ func (r *Renderer) Render[T any](out *Output, model *T, view func(*Frame, *T)) (
 	if r.rt.Build(func(f *Frame) { view(f, model) }) {
 		r.unsent = true
 	}
-	if !r.unsent {
+	if r.closed || !r.unsent {
 		return false, nil
 	}
 	ok, err := r.target.Draw(r.rt.output.Display, r.scale, &r.tout)

@@ -350,6 +350,14 @@ func validPoint(x, y float64) bool {
 	return !math.IsNaN(x) && !math.IsNaN(y) && !math.IsInf(x, 0) && !math.IsInf(y, 0)
 }
 
+// heldInput carries the platform event and any public data needed for interception.
+type heldInput struct {
+	in          platformInput
+	pub         Input // Text is owned while queued
+	receipt     time.Time
+	intercepted bool
+}
+
 // route applies one platform event, or holds it so each build sees at most
 // one down and one up transition: a pointer press or Space pressed outside
 // text fields is down, a pointer release or a Space release up, and Enter
@@ -358,13 +366,6 @@ func validPoint(x, y float64) bool {
 // order, and apply after the next build. An app-visible activation also ends
 // the build's input. Resize and focus-out never wait; focus-out drops held
 // events.
-type heldInput struct {
-	in          platformInput
-	pub         Input // Text is owned while queued
-	receipt     time.Time
-	intercepted bool
-}
-
 func (r *runtime) route(in platformInput) {
 	r.routeEvent(heldInput{in: in, intercepted: true})
 }
@@ -383,6 +384,7 @@ func (r *runtime) admit(e heldInput, behind bool) bool {
 	if e.intercepted {
 		r.transitions |= t
 		if e.in.Kind == "focus-out" || e.in.Kind == "reset" {
+			r.focusKeyRequest = ""
 			clear(r.held)
 			r.held = r.held[:0]
 		}
@@ -484,42 +486,58 @@ func (r *runtime) applyHeld() bool {
 		return false
 	}
 	n := 0
+	locked := true
+	defer func() {
+		if !locked {
+			r.mu.Lock()
+		}
+		rest := copy(r.held, r.held[min(n, len(r.held)):])
+		clear(r.held[rest:])
+		r.held = r.held[:rest]
+		if now := time.Now(); r.deadline.IsZero() || r.deadline.After(now) {
+			r.deadline = now
+		}
+		r.mu.Unlock()
+	}()
 	for n < len(r.held) {
 		e := r.held[n]
 		if !r.admit(e, false) {
 			break
 		}
+		// Drop this event even if the hook or application panics. Only
+		// a successful rewrite that must wait is put back at the head.
+		n++
 		if !e.intercepted {
+			locked = false
 			r.mu.Unlock()
 			var ok bool
 			e, ok = r.interceptInput(e)
 			r.mu.Lock()
+			locked = true
+			if n > len(r.held) {
+				break // the callback cleared the queue (for example via Close)
+			}
 			if !ok {
-				n++
 				continue
 			}
 			if !r.admit(e, false) {
+				n--
 				r.held[n] = e
 				break
 			}
 		}
-		n++
+		locked = false
 		r.mu.Unlock()
 		r.applyEvent(e)
 		r.mu.Lock()
+		locked = true
 	}
-	rest := copy(r.held, r.held[min(n, len(r.held)):])
-	clear(r.held[rest:])
-	r.held = r.held[:rest]
-	if now := time.Now(); r.deadline.IsZero() || r.deadline.After(now) {
-		r.deadline = now
-	}
-	r.mu.Unlock()
 	return true
 }
 
 func (r *runtime) apply(in platformInput) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	queued := len(r.pending)
 	changed := false
 	s := &r.state
@@ -1016,7 +1034,6 @@ func (r *runtime) apply(in platformInput) {
 	if changed {
 		r.redraw = true
 	}
-	r.mu.Unlock()
 	if changed {
 		select {
 		case r.wake <- struct{}{}:

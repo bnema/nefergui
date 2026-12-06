@@ -817,3 +817,108 @@ func TestRendererIntercept(t *testing.T) {
 		})
 	}
 }
+
+func TestRendererInterceptLifecycle(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		kind InputKind
+		mode string
+	}{
+		{name: "focus-out cannot be consumed", kind: InputFocusOut, mode: "consume"},
+		{name: "reset cannot be rewritten", kind: InputReset, mode: "rewrite"},
+		{name: "focus-out cancels request", kind: InputFocusOut},
+		{name: "close during immediate input", mode: "close"},
+		{name: "close during replay", mode: "close replay"},
+		{name: "panic during replay", mode: "panic"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var rd *Renderer
+			var seen string
+			var err error
+			tg := newMocktarget(t)
+			rd, err = newRenderer(RendererConfig{Intercept: func(ev *Input) bool {
+				if tc.kind != 0 && ev.Kind == tc.kind {
+					seen += "loss"
+					if tc.mode == "rewrite" {
+						ev.Kind = InputFocusIn
+					}
+					return tc.mode == "consume"
+				}
+				if ev.Kind == InputKey {
+					seen += string(rune(ev.Keysym))
+					switch tc.mode {
+					case "close", "close replay":
+						if err := rd.Close(); err != nil {
+							t.Error(err)
+						}
+					case "panic":
+						if ev.Keysym == '2' {
+							panic("interceptor panic")
+						}
+					}
+				}
+				return false
+			}}, tg, text.DirectorySource("../../testdata/fonts"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			rd.rt.styles = pressRuntime("").styles
+			view := func(f *Frame, _ *struct{}) { f.Root().Button("Go", Key("go")) }
+			var out Output
+			render := func() (bool, error) { return rd.Render(&out, &struct{}{}, view) }
+			tg.EXPECT().Resize(int32(100), int32(50)).Return().Once()
+			rd.Resize(100, 50, 1)
+			drawOK(tg, nil).Once()
+			if ok, err := render(); !ok || err != nil {
+				t.Fatalf("initial render: %v, %v", ok, err)
+			}
+			keyInput := func(k uint32) { rd.Input(&Input{Kind: InputKey, Keysym: k, Pressed: true}) }
+			if tc.kind != 0 {
+				rd.Input(&Input{Kind: InputPointerPress, X: 5, Y: 5, Button: pointerPrimary})
+				rd.Focus("go")
+				keyInput('1')
+				rd.Input(&Input{Kind: tc.kind})
+				if seen != "loss" || len(rd.rt.held) != 0 || rd.rt.focusKeyRequest != "" || rd.rt.state.down || rd.rt.state.capture != nil || rd.rt.state.inside || rd.FocusWithin("go") {
+					t.Fatalf("cleanup incomplete: seen=%q held=%d request=%q down=%v", seen, len(rd.rt.held), rd.rt.focusKeyRequest, rd.rt.state.down)
+				}
+				return
+			}
+			if tc.mode == "close" || tc.mode == "close replay" {
+				tg.EXPECT().Close().Return(nil).Once()
+				if tc.mode == "close replay" {
+					rd.Focus("go")
+				}
+				keyInput('1')
+				if tc.mode == "close replay" {
+					keyInput('2')
+					if ok, err := render(); ok || err != nil {
+						t.Fatalf("render closed in hook: %v, %v", ok, err)
+					}
+				}
+				if seen != "1" || len(rd.rt.keys) != 0 || len(rd.rt.held) != 0 {
+					t.Fatalf("closed input routed: seen=%q keys=%v held=%d", seen, rd.rt.keys, len(rd.rt.held))
+				}
+				return
+			}
+			rd.Focus("go")
+			for k := uint32('1'); k <= '3'; k++ {
+				keyInput(k)
+			}
+			func() {
+				defer func() {
+					if got := recover(); got != "interceptor panic" {
+						t.Fatalf("panic = %v", got)
+					}
+				}()
+				_, _ = render()
+			}()
+			if seen != "12" || len(rd.rt.held) != 1 {
+				t.Fatalf("after panic: seen=%q held=%d, want 12 and one held", seen, len(rd.rt.held))
+			}
+			drawOK(tg, nil).Once()
+			if ok, err := render(); !ok || err != nil || seen != "123" {
+				t.Fatalf("retry: %v, %v, seen=%q", ok, err, seen)
+			}
+		})
+	}
+}
