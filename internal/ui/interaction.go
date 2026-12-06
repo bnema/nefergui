@@ -959,6 +959,16 @@ func (r *runtime) apply(in platformInput) {
 					page = r.pageRows(e)
 				}
 				r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "select-key", Text: name, Shift: in.Shift, Ctrl: in.Ctrl, Index: page})
+				// Navigation select-keys can repeat within a frame; explicit
+				// activation, selection, and multiselect select-all cannot.
+				switch name {
+				case "return", "kp_enter", "space":
+					r.transitions |= transitionBarrier
+				case "a":
+					if in.Ctrl && (e.indexMultiple || (e.listSel != nil && e.listSel.Multiple)) {
+						r.transitions |= transitionBarrier
+					}
+				}
 				changed = true
 				break
 			}
@@ -1019,16 +1029,17 @@ func (r *runtime) apply(in platformInput) {
 		}
 	}
 	// Inspect only events queued by this input, including those from helpers
-	// such as menuKey and dismissLayers.
+	// such as menuKey and dismissLayers. Text, editing, drag, slider, and
+	// split-key events do not end the batch. Select-keys are handled above.
 	for _, ev := range r.pending[queued:] {
 		switch ev.Kind {
-		case "activate", "select", "submit", "dismiss", "double-activate", "secondary":
-			r.transitions |= transitionBarrier
-		case "select-key":
-			switch ev.Text {
-			case "return", "kp_enter", "space":
+		case "activate":
+			// SplitPane handles drag and resize keys, not plain activation.
+			if e := r.lookup(idKey(ev.Target)); e != nil && e.typ != "splitter" {
 				r.transitions |= transitionBarrier
 			}
+		case "select", "submit", "dismiss", "double-activate", "secondary":
+			r.transitions |= transitionBarrier
 		}
 	}
 	if changed {

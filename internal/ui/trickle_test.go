@@ -47,8 +47,11 @@ func TestTrickleActivationBarrier(t *testing.T) {
 	spaceUp := platformInput{Kind: "key", Key: keyEvent{Name: "space"}}
 	text := platformInput{Kind: "key", Key: keyEvent{Name: "a", Text: "a", Pressed: true}}
 	navigation := platformInput{Kind: "key", Key: keyEvent{Name: "down", Pressed: true, Repeat: true}}
+	selectAll := key("a")
+	selectAll.Ctrl = true
 	for _, tc := range []struct {
 		name, widget, activation string
+		noBarrier                bool
 		setup, events            []platformInput
 	}{
 		{name: "activating release", events: []platformInput{press, release}, activation: "activate"},
@@ -58,6 +61,9 @@ func TestTrickleActivationBarrier(t *testing.T) {
 		{name: "row select", widget: "list", events: []platformInput{press, release}, activation: "select"},
 		{name: "row Return", widget: "list", setup: []platformInput{key("Tab")}, events: []platformInput{key("Return")}, activation: "select-key"},
 		{name: "row Space", widget: "list", setup: []platformInput{key("Tab")}, events: []platformInput{key("space")}, activation: "select-key"},
+		{name: "select all", widget: "multiple list", setup: []platformInput{key("Tab")}, events: []platformInput{selectAll}, activation: "select-key"},
+		{name: "single select ignores select all", widget: "list", setup: []platformInput{key("Tab")}, events: []platformInput{selectAll}, activation: "select-key", noBarrier: true},
+		{name: "splitter activate", widget: "splitter", events: []platformInput{{Kind: "press", Button: pointerPrimary, X: 31, Y: 5}, {Kind: "release", Button: pointerPrimary, X: 31, Y: 5}}, activation: "activate", noBarrier: true},
 		{name: "submit", widget: "input", setup: []platformInput{key("Tab")}, events: []platformInput{key("Return")}, activation: "submit"},
 		{name: "secondary", widget: "pressable", events: []platformInput{secondary}, activation: "secondary"},
 		{name: "double activation", widget: "pressable", setup: []platformInput{press, release}, events: []platformInput{press}, activation: "double-activate"},
@@ -73,7 +79,8 @@ func TestTrickleActivationBarrier(t *testing.T) {
 					r.ime, _ = newOrderedIME(t)
 				}
 				var value string
-				var sel Selection
+				sel := Selection{Multiple: tc.widget == "multiple list"}
+				size := 30.0
 				var seen int
 				view := func(f *Frame) {
 					root := f.Root()
@@ -81,7 +88,9 @@ func TestTrickleActivationBarrier(t *testing.T) {
 					case "layer":
 						layer, _ := f.Layer()
 						layer.Box().Rect(0, 0, 20, 20)
-					case "list":
+					case "splitter":
+						root.SplitPane(Horizontal, &size, 0, 100, Inline("width:100px;height:40px"))
+					case "list", "multiple list":
 						list, _ := root.List(&sel)
 						list.ListItem("row")
 					case "input", "composing input":
@@ -125,8 +134,8 @@ func TestTrickleActivationBarrier(t *testing.T) {
 					}
 					return
 				}
-				wantHeld := tc.activation != ""
-				if wantHeld && !slices.ContainsFunc(r.pending, func(e inputEvent) bool { return e.Kind == tc.activation }) {
+				wantHeld := tc.activation != "" && !tc.noBarrier
+				if tc.activation != "" && !slices.ContainsFunc(r.pending, func(e inputEvent) bool { return e.Kind == tc.activation }) {
 					t.Fatalf("did not queue %q", tc.activation)
 				}
 				r.route(key("F2"))

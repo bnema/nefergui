@@ -572,6 +572,7 @@ func (n Node) VirtualList(count int, rowHeight float64, sel *IndexSelection, opt
 func (box Node) indexRows(count int, rowHeight float64, sel *IndexSelection) Rows {
 	rows := Rows{sel: sel, rowHeight: rowHeight, box: box, count: count}
 	box.element.indexSel = sel != nil
+	box.element.indexMultiple = sel != nil && sel.Multiple
 	var rev uint64
 	if sel != nil {
 		rev = sel.rev

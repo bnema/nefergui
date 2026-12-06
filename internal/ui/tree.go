@@ -123,6 +123,7 @@ type element struct {
 	branchToggle  string // tree: the branch a Right or Left key toggles this frame
 	hasToggle     bool
 	listSel       *Selection // list: the app selection, read by its items
+	indexMultiple bool       // index selection permits select-all
 	indexSel      bool       // index container (VirtualList, Table body) with a selection
 	virtualTotal  float64    // virtual body scroller: count·rowHeight, sizes its scrollbar thumb
 	vcount        int        // virtual body scroller: row count (0 otherwise)
