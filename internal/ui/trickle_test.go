@@ -60,12 +60,16 @@ func TestTrickleActivationBarrier(t *testing.T) {
 		{name: "secondary", widget: "pressable", events: []platformInput{secondary}, activation: "secondary"},
 		{name: "double activation", widget: "pressable", setup: []platformInput{press, release}, events: []platformInput{press}, activation: "double-activate"},
 		{name: "off-target release", events: []platformInput{press, offTarget}},
+		{name: "Enter during composition", widget: "composing input", setup: []platformInput{key("Tab")}, events: []platformInput{key("Return"), key("KP_Enter")}},
 		{name: "typing", widget: "input", setup: []platformInput{key("Tab")}, events: []platformInput{text}},
 		{name: "repeated row navigation", widget: "list", setup: []platformInput{key("Tab")}, events: []platformInput{navigation, navigation}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				r := pressRuntime(`input,listitem{display:block;width:100px;height:20px}`)
+				if tc.widget == "composing input" {
+					r.ime, _ = newOrderedIME(t)
+				}
 				var value string
 				var sel Selection
 				var seen int
@@ -78,8 +82,11 @@ func TestTrickleActivationBarrier(t *testing.T) {
 					case "list":
 						list, _ := root.List(&sel)
 						list.ListItem("row")
-					case "input":
+					case "input", "composing input":
 						root.Input("name", &value)
+						if tc.widget == "composing input" {
+							root.Button("Next", Key("next"))
+						}
 					case "pressable":
 						root.Pressable()
 					default:
@@ -96,8 +103,25 @@ func TestTrickleActivationBarrier(t *testing.T) {
 					r.route(in)
 				}
 				r.Build(view)
+				if tc.widget == "composing input" {
+					r.route(platformInput{Kind: "ime-done", IME: edit.IMEBatch{Preedit: "ni", Begin: 2, End: 2}})
+					r.Build(view)
+					if !r.composing(r.state.focus) {
+						t.Fatal("setup did not start IME composition")
+					}
+				}
 				for _, in := range tc.events {
 					r.route(in)
+				}
+				if tc.widget == "composing input" {
+					if len(r.pending) != 0 {
+						t.Fatalf("Enter during composition queued input: %v", r.pending)
+					}
+					r.route(key("Tab"))
+					if len(r.held) != 0 || focusKey(r) != "next" {
+						t.Fatal("Enter during composition held the following Tab")
+					}
+					return
 				}
 				wantHeld := tc.activation != ""
 				if wantHeld && !slices.ContainsFunc(r.pending, func(e inputEvent) bool { return e.Kind == tc.activation }) {

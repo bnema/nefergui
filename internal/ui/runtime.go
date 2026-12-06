@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -35,6 +36,7 @@ type runtime struct {
 	pending              []inputEvent
 	held                 []platformInput            // input waiting for the next build (see route)
 	transitions          uint8                      // down/up transitions and activation barrier since the last build
+	focusKeyRequest      string                     // last Renderer.Focus request, guarded by mu
 	layerScratch         []*element                 // visibleLayers storage, guarded by mu
 	paintCmds            []layout.Command           // paintIndicators: deferred commands
 	deferred             []deferredPaint            // paintIndicators: runs of paintCmds
@@ -305,6 +307,16 @@ func (r *runtime) Build(view func(*Frame)) bool {
 			r.redraw = true
 		}
 	}
+	if key := r.focusKeyRequest; key != "" {
+		r.focusKeyRequest = ""
+		if e := r.resolveFocusKey(key); e != nil {
+			if r.setFocus(e, true) {
+				r.redraw = true
+			}
+		} else if debugDiagnostics {
+			f.diagnostics = append(f.diagnostics, fmt.Sprintf("Focus(%q) has no laid-out focus target inside the active focus scope", key))
+		}
+	}
 	// Release every losing editor before enabling the winner: the IME port
 	// represents one seat, not one port per editor. Never depend on map order.
 	for id, editor := range r.edits {
@@ -431,6 +443,46 @@ func (r *runtime) focusRequest(n *layout.Result) *element {
 	}
 	for _, ch := range n.Children {
 		if e := r.focusRequest(ch); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
+// resolveFocusKey uses the newly committed tree and layout, with mu held.
+func (r *runtime) resolveFocusKey(key string) *element {
+	if r.committed == nil {
+		return nil
+	}
+	e := r.keyedLayoutElement(r.output.Tree, key)
+	if e == nil {
+		return nil
+	}
+	if trapped, inside := r.inTrap(e); trapped && !inside {
+		return nil
+	}
+	if focusable(e) {
+		return e
+	}
+	for _, candidate := range r.focusOrder() {
+		for parent := candidate.parent; parent != nil; parent = parent.parent {
+			if parent == e {
+				return candidate
+			}
+		}
+	}
+	return nil
+}
+
+func (r *runtime) keyedLayoutElement(n *layout.Result, key string) *element {
+	if n == nil {
+		return nil
+	}
+	if e := r.lookup(n.ID); e != nil && matchesFocusKey(e.identity, key) {
+		return e
+	}
+	for _, child := range n.Children {
+		if e := r.keyedLayoutElement(child, key); e != nil {
 			return e
 		}
 	}

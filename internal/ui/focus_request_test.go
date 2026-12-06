@@ -6,6 +6,92 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
+func TestRendererFocusAtCommit(t *testing.T) {
+	for _, tc := range []struct {
+		name, viewKey, want string
+		keys                []string
+		press, trap, option bool
+		closed, dropped     bool
+	}{
+		{name: "focusable", keys: []string{"second"}, want: "second"},
+		{name: "container", keys: []string{"group"}, want: "first"},
+		{name: "root", keys: []string{"root"}, want: "first"},
+		{name: "layer", keys: []string{"overlay"}, want: "layer-button"},
+		{name: "absent", keys: []string{"missing"}, dropped: true},
+		{name: "not laid out", keys: []string{"hidden"}, dropped: true},
+		{name: "outside trap", keys: []string{"second"}, trap: true, want: "dialog-button", dropped: true},
+		{name: "beats RequestFocus", keys: []string{"second"}, option: true, want: "second"},
+		{name: "last wins", keys: []string{"first", "second"}, want: "second"},
+		{name: "from view", viewKey: "new", want: "new"},
+		{name: "later press wins", keys: []string{"second"}, press: true, want: "first"},
+		{name: "empty key", keys: []string{""}},
+		{name: "empty does not replace request", keys: []string{"second", ""}, want: "second"},
+		{name: "closed", keys: []string{"second"}, closed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := dialogRuntime()
+			rd := &Renderer{rt: r, closed: tc.closed}
+			active, open := false, tc.trap
+			view := func(f *Frame) {
+				root := f.Root(Key("root"))
+				group := root.Box(Key("group"))
+				group.Button("Hidden", Key("hidden"), Inline("display:none"))
+				group.Button("First", Key("first"), RequestFocus(active && tc.option))
+				group.Button("Second", Key("second"))
+				if active && tc.viewKey != "" {
+					group.Button("New", Key("new"))
+					rd.Focus(tc.viewKey)
+					if rd.FocusWithin(tc.viewKey) {
+						t.Fatal("Focus changed focus during the view")
+					}
+				}
+				if tc.name == "layer" {
+					layer, _ := f.Layer(Key("overlay"))
+					layer.Stack().Rect(200, 0, 80, 20).Button("Layer", Key("layer-button"))
+				}
+				if d, ok := f.Dialog(&open); ok {
+					d.Button("Dialog", Key("dialog-button"))
+				}
+			}
+			r.Build(view)
+			settle(r, view)
+			before := focusKey(r)
+			active = true
+			for _, key := range tc.keys {
+				rd.Focus(key)
+			}
+			if got := focusKey(r); got != before {
+				t.Fatalf("before commit: focus = %q, want %q", got, before)
+			}
+			if tc.press {
+				rd.Input(&Input{Kind: InputPointerPress, X: 5, Y: 5, Button: pointerPrimary})
+				if len(r.held) != 1 || r.state.down || focusKey(r) != before {
+					t.Fatal("press applied before the focus request committed")
+				}
+			}
+			if tc.viewKey != "" {
+				rd.Invalidate()
+			}
+			wantBuild := tc.viewKey != "" || (!tc.closed && tc.keys[0] != "")
+			if built := r.Build(view); built != wantBuild {
+				t.Fatalf("Build() = %v, want %v", built, wantBuild)
+			}
+			if got := focusKey(r); got != tc.want {
+				t.Errorf("after commit: focus = %q, want %q", got, tc.want)
+			}
+			if wantVisible := tc.want != "" && !tc.trap && !tc.press; r.state.visible != wantVisible {
+				t.Errorf("focus-visible = %v, want %v", r.state.visible, wantVisible)
+			}
+			if r.focusKeyRequest != "" || len(r.held) != 0 || r.transitions&transitionBarrier != 0 {
+				t.Error("commit left a pending focus request, held input, or barrier")
+			}
+			if got := r.frame.Diagnostics(); (len(got) != 0) != (debugDiagnostics && tc.dropped) {
+				t.Errorf("diagnostics = %q, dropped = %v", got, tc.dropped)
+			}
+		})
+	}
+}
+
 func TestRequestFocusInput(t *testing.T) {
 	r := dialogRuntime()
 	req, value := false, ""

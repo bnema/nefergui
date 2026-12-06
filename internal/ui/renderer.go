@@ -238,6 +238,24 @@ func (r *Renderer) Resize(width, height int, scale float64) {
 // Invalidate requests a rebuild at the next Render.
 func (r *Renderer) Invalidate() { r.rt.Redraw() }
 
+// Focus requests keyboard focus at the next commit, including the current
+// build's commit when called from a view. The last non-empty key wins over
+// RequestFocus. It matches keys as FocusWithin does and focuses the matched
+// element or its first laid-out focusable descendant in Tab order, with
+// :focus-visible. Unresolvable requests and targets outside the active dialog
+// trap are dropped. Subsequent input waits for that commit. An empty key or
+// a closed Renderer does nothing.
+func (r *Renderer) Focus(key string) {
+	if r.closed || key == "" {
+		return
+	}
+	r.rt.mu.Lock()
+	r.rt.focusKeyRequest = key
+	r.rt.transitions |= transitionBarrier
+	r.rt.mu.Unlock()
+	r.rt.Redraw()
+}
+
 // FocusWithin reports whether the keyboard focus is now on, or inside, an
 // element keyed key: one built with Key(key), the root or a layer included,
 // or one a control keys itself (a ListItem or TreeItem value, a TabPanel).
@@ -277,11 +295,15 @@ func (r *Renderer) HitWithin(x, y float64, key string) bool {
 // is not explicit.
 func keyedWithin(i *identity, key string) bool {
 	for ; i != nil; i = i.parent {
-		if i.key == key && (i.explicit || i.parent == nil) {
+		if matchesFocusKey(i, key) {
 			return true
 		}
 	}
 	return false
+}
+
+func matchesFocusKey(i *identity, key string) bool {
+	return i != nil && i.key == key && (i.explicit || i.parent == nil)
 }
 
 // Input routes one event and reports whether a redraw is needed.
@@ -527,6 +549,7 @@ func (r *Renderer) Close() error {
 	}
 	r.closed = true
 	r.rt.mu.Lock()
+	r.rt.focusKeyRequest = ""
 	clear(r.rt.held)
 	r.rt.held = r.rt.held[:0]
 	r.rt.mu.Unlock()
