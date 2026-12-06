@@ -967,12 +967,14 @@ func (r *runtime) apply(in platformInput) {
 				}
 				r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "select-key", Text: name, Shift: in.Shift, Ctrl: in.Ctrl, Index: page})
 				// Navigation select-keys can repeat within a frame; explicit
-				// activation, selection, and multiselect select-all cannot.
+				// activation and selection end the batch. Select-all can be
+				// a no-op in single-select mode, but the mode can change
+				// before the view handles this key.
 				switch name {
 				case "return", "kp_enter", "space":
 					r.transitions |= transitionBarrier
 				case "a":
-					if in.Ctrl && (e.indexMultiple || (e.listSel != nil && e.listSel.Multiple)) {
+					if in.Ctrl {
 						r.transitions |= transitionBarrier
 					}
 				}
@@ -1040,12 +1042,12 @@ func (r *runtime) apply(in platformInput) {
 	// split-key events do not end the batch. Select-keys are handled above.
 	for _, ev := range r.pending[queued:] {
 		switch ev.Kind {
-		case "activate":
-			// SplitPane handles drag and resize keys, not plain activation.
+		case "activate", "double-activate", "secondary":
+			// SplitPane handles drag and resize keys, not these press actions.
 			if e := r.lookup(idKey(ev.Target)); e != nil && e.typ != "splitter" {
 				r.transitions |= transitionBarrier
 			}
-		case "select", "submit", "dismiss", "double-activate", "secondary":
+		case "select", "submit", "dismiss":
 			r.transitions |= transitionBarrier
 		}
 	}

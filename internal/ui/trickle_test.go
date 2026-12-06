@@ -49,6 +49,8 @@ func TestTrickleActivationBarrier(t *testing.T) {
 	navigation := platformInput{Kind: "key", Key: keyEvent{Name: "down", Pressed: true, Repeat: true}}
 	selectAll := key("a")
 	selectAll.Ctrl = true
+	splitPress, splitRelease, splitSecondary := press, release, secondary
+	splitPress.X, splitRelease.X, splitSecondary.X = 31, 31, 31
 	for _, tc := range []struct {
 		name, widget, activation string
 		noBarrier                bool
@@ -62,8 +64,12 @@ func TestTrickleActivationBarrier(t *testing.T) {
 		{name: "row Return", widget: "list", setup: []platformInput{key("Tab")}, events: []platformInput{key("Return")}, activation: "select-key"},
 		{name: "row Space", widget: "list", setup: []platformInput{key("Tab")}, events: []platformInput{key("space")}, activation: "select-key"},
 		{name: "select all", widget: "multiple list", setup: []platformInput{key("Tab")}, events: []platformInput{selectAll}, activation: "select-key"},
-		{name: "single select ignores select all", widget: "list", setup: []platformInput{key("Tab")}, events: []platformInput{selectAll}, activation: "select-key", noBarrier: true},
-		{name: "splitter activate", widget: "splitter", events: []platformInput{{Kind: "press", Button: pointerPrimary, X: 31, Y: 5}, {Kind: "release", Button: pointerPrimary, X: 31, Y: 5}}, activation: "activate", noBarrier: true},
+		{name: "single select may ignore select all", widget: "list", setup: []platformInput{key("Tab")}, events: []platformInput{selectAll}, activation: "select-key"},
+		{name: "value selection becomes single", widget: "value mode change", setup: []platformInput{key("Tab")}, events: []platformInput{selectAll}, activation: "select-key"},
+		{name: "index selection becomes multiple", widget: "index mode change", setup: []platformInput{key("Tab")}, events: []platformInput{selectAll}, activation: "select-key"},
+		{name: "splitter activate", widget: "splitter", events: []platformInput{splitPress, splitRelease}, activation: "activate", noBarrier: true},
+		{name: "splitter secondary", widget: "splitter", events: []platformInput{splitSecondary}, activation: "secondary", noBarrier: true},
+		{name: "splitter double press", widget: "splitter", setup: []platformInput{splitPress, splitRelease}, events: []platformInput{splitPress}, activation: "double-activate", noBarrier: true},
 		{name: "submit", widget: "input", setup: []platformInput{key("Tab")}, events: []platformInput{key("Return")}, activation: "submit"},
 		{name: "secondary", widget: "pressable", events: []platformInput{secondary}, activation: "secondary"},
 		{name: "double activation", widget: "pressable", setup: []platformInput{press, release}, events: []platformInput{press}, activation: "double-activate"},
@@ -79,7 +85,8 @@ func TestTrickleActivationBarrier(t *testing.T) {
 					r.ime, _ = newOrderedIME(t)
 				}
 				var value string
-				sel := Selection{Multiple: tc.widget == "multiple list"}
+				sel := Selection{Multiple: tc.widget == "multiple list" || tc.widget == "value mode change"}
+				var indexSel IndexSelection
 				size := 30.0
 				var seen int
 				view := func(f *Frame) {
@@ -90,7 +97,9 @@ func TestTrickleActivationBarrier(t *testing.T) {
 						layer.Box().Rect(0, 0, 20, 20)
 					case "splitter":
 						root.SplitPane(Horizontal, &size, 0, 100, Inline("width:100px;height:40px"))
-					case "list", "multiple list":
+					case "index mode change":
+						root.VirtualList(1, 20, &indexSel, Inline("height:40px")).Row(0).Text("row")
+					case "list", "multiple list", "value mode change":
 						list, _ := root.List(&sel)
 						list.ListItem("row")
 					case "input", "composing input":
@@ -120,6 +129,12 @@ func TestTrickleActivationBarrier(t *testing.T) {
 					if !r.composing(r.state.focus) {
 						t.Fatal("setup did not start IME composition")
 					}
+				}
+				if tc.widget == "value mode change" {
+					sel.Multiple = false
+				}
+				if tc.widget == "index mode change" {
+					indexSel.Multiple = true
 				}
 				for _, in := range tc.events {
 					r.route(in)
