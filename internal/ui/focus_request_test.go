@@ -3,6 +3,8 @@ package ui
 import (
 	"testing"
 
+	"bnema.dev/nefergui/internal/css"
+
 	"github.com/stretchr/testify/mock"
 )
 
@@ -372,6 +374,7 @@ func TestFocusWithinAfterRootKeyChange(t *testing.T) {
 		t.Run("root="+next, func(t *testing.T) {
 			r := dialogRuntime()
 			rd := &Renderer{rt: r}
+			r.styles = css.Compile(css.UA(), css.Parse(`button{width:80px;height:20px} button:focus-visible{outline:2px solid red}`))
 			rootKey := "old"
 			view := func(f *Frame) {
 				if rootKey == "" {
@@ -385,6 +388,7 @@ func TestFocusWithinAfterRootKeyChange(t *testing.T) {
 			if !rd.FocusWithin("old") || !rd.HitWithin(5, 5, "old") {
 				t.Fatal("original root must contain both focus and hit")
 			}
+			settle(r, view)
 			rootKey = next
 			rd.Invalidate()
 			r.Build(view)
@@ -393,6 +397,12 @@ func TestFocusWithinAfterRootKeyChange(t *testing.T) {
 			}
 			if rd.HitWithin(5, 5, "old") || rd.HitWithin(5, 5, next) != (next != "") {
 				t.Fatal("hit does not match the committed root key")
+			}
+			if !r.Build(view) {
+				t.Fatal("root key change did not request a follow-up build")
+			}
+			if got := r.committed.children[0].computed.Style.OutlineStyle; got != css.KeywordSolid {
+				t.Fatalf("focus-visible outline style = %v, want solid", got)
 			}
 		})
 	}

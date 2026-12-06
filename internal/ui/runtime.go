@@ -312,6 +312,10 @@ func (r *runtime) Build(view func(*Frame)) bool {
 			r.redraw = true
 		} else {
 			// The path can survive a root key change; its ancestry cannot.
+			// Styles for this commit still use the old focus identity.
+			if !id.same(e.identity) {
+				r.redraw = true
+			}
 			r.state.focus = e.identity
 		}
 	}

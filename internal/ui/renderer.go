@@ -358,11 +358,7 @@ func (r *Renderer) interceptEvent(e heldInput) (heldInput, bool) {
 	r.inputScratch = e.pub
 	r.inHook = true
 	defer func() { r.inputScratch = Input{}; r.inHook = false }()
-	consumed := r.intercept(&r.inputScratch)
-	if r.closed {
-		return heldInput{}, false
-	}
-	if consumed {
+	if r.intercept(&r.inputScratch) {
 		return heldInput{}, false
 	}
 	in, ok := convertInput(&r.inputScratch)
