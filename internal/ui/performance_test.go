@@ -904,3 +904,33 @@ func TestAllocRendererIntercept(t *testing.T) {
 		t.Fatalf("hook called %d times, want 101", calls)
 	}
 }
+
+func TestAllocResolveFocusKey(t *testing.T) {
+	for _, tc := range []struct {
+		key   string
+		found bool
+	}{
+		{key: "missing"},
+		{key: "group", found: true},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			r := dialogRuntime()
+			if !r.Build(func(f *Frame) {
+				group := f.Root().Box(Key("group"))
+				for range 256 {
+					group.Button("Go")
+				}
+			}) {
+				t.Fatal(r.layoutErr)
+			}
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if got := r.resolveFocusKey(tc.key); (got != nil) != tc.found {
+				t.Fatalf("resolved %q to %v, want match: %v", tc.key, got, tc.found)
+			}
+			if n := testing.AllocsPerRun(20, func() { r.resolveFocusKey(tc.key) }); n != 0 {
+				t.Fatalf("focus resolution allocated %v per call", n)
+			}
+		})
+	}
+}

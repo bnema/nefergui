@@ -309,3 +309,60 @@ func TestRequestFocusFalseAllocs(t *testing.T) {
 		t.Fatalf("RequestFocus(false) added allocations: %v vs %v", req, plain)
 	}
 }
+
+func TestRendererFocusRequestWinner(t *testing.T) {
+	for _, tc := range []struct {
+		name, request, want string
+		tabs, space         bool
+	}{
+		{name: "preserves armed Space", request: "a", want: "a", space: true},
+		{name: "falls back when unresolved", request: "missing", want: "b"},
+		{name: "preserves roving tab stop during resolution", request: "tabs", want: "a", tabs: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := dialogRuntime()
+			rd := &Renderer{rt: r}
+			request := false
+			selected := "a"
+			hits := 0
+			view := func(f *Frame) {
+				root := f.Root()
+				if tc.tabs {
+					tabs := root.Tabs(Key("tabs"))
+					tabs.Tab("A", "a", &selected, Key("a"))
+					tabs.Tab("B", "b", &selected, Key("b"), RequestFocus(request))
+				} else {
+					if root.Button("A", Key("a")).Activated() {
+						hits++
+					}
+					root.Button("B", Key("b"), RequestFocus(request))
+				}
+			}
+			r.Build(view)
+			r.route(key("Tab"))
+			if tc.space {
+				r.route(key("Space"))
+				if !r.state.space.same(r.state.focus) || r.state.space == nil {
+					t.Fatal("Space not armed on initial focus")
+				}
+			}
+			if focusKey(r) != "a" {
+				t.Fatal("initial focus is not A")
+			}
+			request = true
+			rd.Focus(tc.request)
+			r.Build(view)
+			request = false
+			if got := focusKey(r); got != tc.want {
+				t.Fatalf("commit focused %q, want %q", got, tc.want)
+			}
+			if tc.space {
+				r.route(platformInput{Kind: "key", Key: keyEvent{Name: "space"}})
+				r.Build(view)
+				if hits != 1 {
+					t.Fatalf("Space activated A %d times, want 1", hits)
+				}
+			}
+		})
+	}
+}

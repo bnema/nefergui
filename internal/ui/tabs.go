@@ -1,5 +1,7 @@
 package ui
 
+import "bnema.dev/nefergui/internal/layout"
+
 // Tabs is a tablist row; put Tab controls in it and a TabPanel next to it.
 func (n Node) Tabs(options ...ContainerOption) Node { return n.child("tabs", "tablist", options) }
 
@@ -44,9 +46,13 @@ func enabledTabs(e *element, visit func(*element) bool) {
 // laid-out sibling tabs the stop is the focused tab, else the selected one,
 // else the first (roving tab stop).
 func (r *runtime) tabStop(e *element) bool {
+	return r.rovingTabStop(e, resultByID) == e
+}
+
+func (r *runtime) rovingTabStop(e *element, find func(*layout.Result, string) *layout.Result) *element {
 	var first, checked, focused *element
 	enabledTabs(e, func(c *element) bool {
-		if resultByID(r.output.Tree, idKey(c.identity)) == nil {
+		if find(r.output.Tree, idKey(c.identity)) == nil {
 			return true
 		}
 		if first == nil {
@@ -62,11 +68,11 @@ func (r *runtime) tabStop(e *element) bool {
 	})
 	switch {
 	case focused != nil:
-		return focused == e
+		return focused
 	case checked != nil:
-		return checked == e
+		return checked
 	}
-	return first == e
+	return first
 }
 
 // tabSibling resolves arrow, Home and End on a focused tab to the enabled,

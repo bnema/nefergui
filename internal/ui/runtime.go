@@ -311,21 +311,22 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	if r.trapFocus() {
 		r.redraw = true
 	}
-	// A focus request applies after the trap and only inside it.
-	if f.hasFocusReq {
-		if e := r.focusRequest(r.output.Tree); e != nil && r.setFocus(e, true) {
-			r.redraw = true
-		}
-	}
+	// Resolve both requests against the post-trap state without moving focus
+	// until we know the winner. A losing request must not cancel armed Space
+	// or affect the roving Tab stop used by the imperative request.
+	var requested *element
 	if key := r.focusKeyRequest; key != "" {
 		r.focusKeyRequest = ""
-		if e := r.resolveFocusKey(key); e != nil {
-			if r.setFocus(e, true) {
-				r.redraw = true
-			}
-		} else if debugDiagnostics {
+		requested = r.resolveFocusKey(key)
+		if requested == nil && debugDiagnostics {
 			f.diagnostics = append(f.diagnostics, fmt.Sprintf("Focus(%q) has no laid-out focus target inside the active focus scope", key))
 		}
+	}
+	if requested == nil && f.hasFocusReq {
+		requested = r.focusRequest(r.output.Tree)
+	}
+	if requested != nil && r.setFocus(requested, true) {
+		r.redraw = true
 	}
 	// Release every losing editor before enabling the winner: the IME port
 	// represents one seat, not one port per editor. Never depend on map order.
@@ -461,10 +462,7 @@ func (r *runtime) focusRequest(n *layout.Result) *element {
 
 // resolveFocusKey uses the newly committed tree and layout, with mu held.
 func (r *runtime) resolveFocusKey(key string) *element {
-	if r.committed == nil {
-		return nil
-	}
-	e := r.keyedLayoutElement(r.output.Tree, key)
+	e := r.keyedLayoutElement(r.committed, key)
 	if e == nil {
 		return nil
 	}
@@ -474,26 +472,45 @@ func (r *runtime) resolveFocusKey(key string) *element {
 	if focusable(e) {
 		return e
 	}
-	for _, candidate := range r.focusOrder() {
-		for parent := candidate.parent; parent != nil; parent = parent.parent {
-			if parent == e {
-				return candidate
-			}
+	return r.firstFocusDescendant(e)
+}
+
+func (r *runtime) keyedLayoutElement(e *element, key string) *element {
+	if e == nil {
+		return nil
+	}
+	if matchesFocusKey(e.identity, key) && r.outputIndex.find(r.output.Tree, idKey(e.identity)) != nil {
+		return e
+	}
+	for _, child := range e.children {
+		if match := r.keyedLayoutElement(child, key); match != nil {
+			return match
 		}
 	}
 	return nil
 }
 
-func (r *runtime) keyedLayoutElement(n *layout.Result, key string) *element {
-	if n == nil {
-		return nil
-	}
-	if e := r.lookup(n.ID); e != nil && matchesFocusKey(e.identity, key) {
-		return e
-	}
-	for _, child := range n.Children {
-		if e := r.keyedLayoutElement(child, key); e != nil {
-			return e
+// firstFocusDescendant walks in document order, like Tab traversal, but
+// stops at the first eligible descendant instead of collecting every stop.
+func (r *runtime) firstFocusDescendant(e *element) *element {
+	var tabStop *element
+	for _, child := range e.children {
+		if r.outputIndex.find(r.output.Tree, idKey(child.identity)) == nil {
+			continue
+		}
+		if focusable(child) {
+			if child.typ != "tab" {
+				return child
+			}
+			if tabStop == nil {
+				tabStop = r.rovingTabStop(child, r.outputIndex.find)
+			}
+			if tabStop == child {
+				return child
+			}
+		}
+		if next := r.firstFocusDescendant(child); next != nil {
+			return next
 		}
 	}
 	return nil
