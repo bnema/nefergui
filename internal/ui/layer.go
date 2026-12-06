@@ -37,6 +37,9 @@ func (f *Frame) Layer(options ...ContainerOption) (Node, LayerEvent) {
 	e := f.arena.newElement()
 	e.typ, e.layer, e.parent = "layer", true, f.root
 	applyContainer(e, options)
+	if debugDiagnostics {
+		focusableIgnored(f, "layer", options)
+	}
 	// Only app layers count, so internal layers never shift app identities.
 	index := f.appLayers
 	f.appLayers++

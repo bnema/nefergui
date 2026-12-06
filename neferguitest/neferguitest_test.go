@@ -116,45 +116,61 @@ func TestPointerHitsRow(t *testing.T) {
 	require.Equal(t, []int{3}, m.clicked, "only the row under the pointer activates")
 }
 
-// focusModel has two keyed lists, a nested one inside a keyed column.
-type focusModel struct{ request bool }
+// focusModel has two keyed lists, a nested one inside a keyed column, under
+// a keyed root; a column elsewhere reuses the key "box", and a layer holds a
+// third list. inView is FocusWithin("b") read during the build.
+type focusModel struct {
+	r       *nefergui.Renderer
+	request bool
+	inView  bool
+}
 
 func focusView(f *nefergui.Frame, m *focusModel) {
-	root := f.Root(nefergui.Inline("margin:0;padding:0"))
+	root := f.Root(nefergui.Key("root"), nefergui.Inline("margin:0;padding:0"))
 	root.VirtualList(3, 20, nil, nefergui.Key("a"), nefergui.Inline("height:60px")).Row(0).Text("a")
 	box := root.Column(nefergui.Key("box"))
 	box.VirtualList(3, 20, nil, nefergui.Key("b"), nefergui.Inline("height:60px"), nefergui.RequestFocus(m.request)).Row(0).Text("b")
+	root.Column(nefergui.Key("other")).Column(nefergui.Key("box")).Text("same key, elsewhere")
+	layer, _ := f.Layer(nefergui.Key("layer"))
+	c := layer.Column(nefergui.Inline("width:100px;height:60px"))
+	c.Rect(0, 200, 100, 60)
+	c.VirtualList(3, 20, nil, nefergui.Key("c"), nefergui.Inline("height:60px")).Row(0).Text("c")
 	m.request = false
+	m.inView = m.r.FocusWithin("b")
 }
 
 func TestFocusWithin(t *testing.T) {
+	press := func(r *nefergui.Renderer, x, y float64) {
+		r.Input(&nefergui.Input{Kind: nefergui.InputPointerMotion, X: x, Y: y})
+		r.Input(&nefergui.Input{Kind: nefergui.InputPointerPress, X: x, Y: y, Button: btnLeft, Pressed: true})
+		r.Input(&nefergui.Input{Kind: nefergui.InputPointerRelease, X: x, Y: y, Button: btnLeft})
+	}
 	for _, tt := range []struct {
 		name    string
 		act     func(r *nefergui.Renderer, m *focusModel)
 		render  bool // build a frame between the act and the check
-		a, b    bool // FocusWithin("a"), ("b")
-		box     bool // FocusWithin("box"): an ancestor
-		missing bool // FocusWithin of a key no element has
+		a, b, c bool // FocusWithin("a"), ("b"), ("c")
+		box     bool // FocusWithin("box"): an ancestor, its key used twice
+		root    bool // FocusWithin("root"): the keyed root
+		layer   bool // FocusWithin("layer")
+		inView  bool // FocusWithin("b") during the last build
 	}{
-		{"nothing focused", func(*nefergui.Renderer, *focusModel) {}, false, false, false, false, false},
-		{"Tab counts before the next build", func(r *nefergui.Renderer, _ *focusModel) { key(r, keyTab, "") }, false, true, false, false, false},
-		{"two Tabs reach the nested list and its parent", func(r *nefergui.Renderer, _ *focusModel) {
+		{"nothing focused", func(*nefergui.Renderer, *focusModel) {}, false, false, false, false, false, false, false, false},
+		{"Tab counts before the next build", func(r *nefergui.Renderer, _ *focusModel) { key(r, keyTab, "") }, false, true, false, false, false, true, false, false},
+		{"two Tabs reach the nested list and its parents", func(r *nefergui.Renderer, _ *focusModel) {
 			key(r, keyTab, "")
 			key(r, keyTab, "")
-		}, false, false, true, true, false},
-		{"a press counts before the next build", func(r *nefergui.Renderer, _ *focusModel) {
-			r.Input(&nefergui.Input{Kind: nefergui.InputPointerMotion, X: 10, Y: 70})
-			r.Input(&nefergui.Input{Kind: nefergui.InputPointerPress, X: 10, Y: 70, Button: btnLeft, Pressed: true})
-			r.Input(&nefergui.Input{Kind: nefergui.InputPointerRelease, X: 10, Y: 70, Button: btnLeft})
-		}, false, false, true, true, false},
-		{"a RequestFocus counts once committed", func(_ *nefergui.Renderer, m *focusModel) { m.request = true }, true, false, true, true, false},
+		}, false, false, true, false, true, true, false, false},
+		{"a press counts before the next build", func(r *nefergui.Renderer, _ *focusModel) { press(r, 10, 70) }, false, false, true, false, true, true, false, false},
+		{"a list in a layer, a child of the root", func(r *nefergui.Renderer, _ *focusModel) { press(r, 10, 210) }, false, false, false, true, false, true, true, false},
+		{"a RequestFocus counts once committed, and in the next view", func(_ *nefergui.Renderer, m *focusModel) { m.request = true }, true, false, true, false, true, true, false, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			r, err := neferguitest.NewRenderer(nefergui.RendererConfig{})
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, r.Close()) })
 			r.Resize(400, 300, 1)
-			m := &focusModel{}
+			m := &focusModel{r: r}
 			var out nefergui.Output
 			settle := func() {
 				for range 10 {
@@ -174,8 +190,15 @@ func TestFocusWithin(t *testing.T) {
 			}
 			require.Equal(t, tt.a, r.FocusWithin("a"), "a")
 			require.Equal(t, tt.b, r.FocusWithin("b"), "b")
+			require.Equal(t, tt.c, r.FocusWithin("c"), "c")
 			require.Equal(t, tt.box, r.FocusWithin("box"), "box")
-			require.Equal(t, tt.missing, r.FocusWithin("missing"), "missing")
+			require.Equal(t, tt.root, r.FocusWithin("root"), "root")
+			require.Equal(t, tt.layer, r.FocusWithin("layer"), "layer")
+			require.Equal(t, tt.inView, m.inView, "during the build")
+			require.False(t, r.FocusWithin("missing"), "missing")
+			require.False(t, r.FocusWithin(""), "the empty key")
+			require.NoError(t, r.Close())
+			require.False(t, r.FocusWithin("root"), "closed")
 		})
 	}
 }

@@ -34,6 +34,7 @@ func TestFocusableIgnoredDiagnostic(t *testing.T) {
 		}, ""},
 		{"virtual list", func(root Node) { root.VirtualList(1, 20, nil, Focusable(false)) }, "Focusable ignored on virtuallist"},
 		{"column", func(root Node) { root.Column(Focusable(true)) }, "Focusable ignored on column"},
+		{"layer", func(root Node) { root.frame.Layer(Focusable(true)) }, "Focusable ignored on layer"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			r := newRuntime()
@@ -52,5 +53,17 @@ func TestFocusableIgnoredDiagnostic(t *testing.T) {
 				t.Fatalf("diagnostics %q, want %q", diags, tt.want)
 			}
 		})
+	}
+}
+
+func TestFocusableIgnoredOnRoot(t *testing.T) {
+	r := newRuntime()
+	var diags []string
+	r.Build(func(f *Frame) {
+		f.Root(Focusable(true))
+		diags = f.Diagnostics()
+	})
+	if len(diags) != 1 || diags[0] != "Focusable ignored on the root" {
+		t.Fatalf("diagnostics %q", diags)
 	}
 }

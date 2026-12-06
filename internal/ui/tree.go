@@ -156,6 +156,9 @@ func (f *Frame) Root(options ...ContainerOption) Node {
 	root := f.arena.newElement()
 	root.typ = "app"
 	applyContainer(root, options)
+	if debugDiagnostics {
+		focusableIgnored(f, "the root", options)
+	}
 	if root.hasKey {
 		root.identity = &identity{key: root.key}
 	} else if p := f.previous; p != nil && p.identity != nil && p.identity.typ == "app" && p.identity.parent == nil && !p.identity.explicit {
@@ -242,12 +245,7 @@ func childBuild[O any](n Node, typ, role, key string, hasKey bool, class string,
 		n.frame.hasFocusReq = true
 	}
 	if debugDiagnostics && typ != "pressable" && typ != "splitpane" {
-		for _, o := range options {
-			if _, ok := any(o).(FocusableOption); ok {
-				n.frame.diagnostics = append(n.frame.diagnostics, "Focusable ignored on "+typ)
-				break
-			}
-		}
+		focusableIgnored(n.frame, typ, options)
 	}
 	if e.hasTextBase && typ != "text" {
 		if debugDiagnostics {
@@ -422,4 +420,15 @@ func (n Node) Rect(x, y, w, h float64) Node {
 	n.element.rect, n.element.hasRect = layout.Rect{X: x, Y: y, W: w, H: h}, true
 	n.element.hasAnchor = false
 	return n
+}
+
+// focusableIgnored reports, in debug builds, a Focusable option given to a
+// container that ignores it.
+func focusableIgnored[O any](f *Frame, typ string, options []O) {
+	for _, o := range options {
+		if _, ok := any(o).(FocusableOption); ok {
+			f.diagnostics = append(f.diagnostics, "Focusable ignored on "+typ)
+			return
+		}
+	}
 }

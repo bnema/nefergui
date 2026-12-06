@@ -239,18 +239,23 @@ func (r *Renderer) Resize(width, height int, scale float64) {
 func (r *Renderer) Invalidate() { r.rt.Redraw() }
 
 // FocusWithin reports whether the keyboard focus is now on, or inside, an
-// element built with Key(key). Unlike Rows.Focused, which reads the snapshot
-// taken when the build starts, it sees the focus as Input left it: a Tab or a
-// press routed since the last Render counts, a RequestFocus not yet
-// committed does not. Use it to route keys between builds.
+// element keyed key: one built with Key(key), the root or a layer included,
+// or one a control keys itself (a ListItem or TreeItem value, a tab). Any
+// element of the focus's ancestry matches, in any layer, so give the element
+// a key no other one uses. Indexed rows ignore Key and never match.
+//
+// Unlike Rows.Focused, which reads the snapshot taken when the build starts,
+// it sees the focus as Input left it: a Tab or a press routed since the last
+// Render counts, a RequestFocus not yet committed does not, nor does input
+// held for the next build. Use it to route keys between builds.
 func (r *Renderer) FocusWithin(key string) bool {
-	if r.closed {
+	if r.closed || key == "" {
 		return false
 	}
 	r.rt.mu.Lock()
 	defer r.rt.mu.Unlock()
 	for i := r.rt.state.focus; i != nil; i = i.parent {
-		if i.explicit && i.key == key {
+		if i.key == key && (i.explicit || i.parent == nil) { // a keyed root is not explicit
 			return true
 		}
 	}
