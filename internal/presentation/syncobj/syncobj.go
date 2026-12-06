@@ -185,7 +185,7 @@ func (n *Node) AcquirePoint(syncFile int, timeline uint32, point uint64) error {
 	if err != nil {
 		return err
 	}
-	defer n.Destroy(tmp)
+	defer func() { _ = n.Destroy(tmp) }() // a temporary: a failure leaks a handle, not the frame
 	return n.Transfer(tmp, 0, timeline, point)
 }
 
@@ -197,7 +197,7 @@ func (n *Node) ReleaseFence(timeline uint32, point uint64) (int, error) {
 	if err != nil {
 		return -1, err
 	}
-	defer n.Destroy(tmp)
+	defer func() { _ = n.Destroy(tmp) }() // a temporary: a failure leaks a handle, not the fence
 	if err = n.Transfer(timeline, point, tmp, 0); err != nil {
 		return -1, err
 	}

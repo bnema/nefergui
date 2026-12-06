@@ -20,7 +20,7 @@ func TestOptionCompileFailures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer os.RemoveAll(dir)
+			defer func() { _ = os.RemoveAll(dir) }()
 			if err = os.WriteFile(filepath.Join(dir, "bad.go"), src, 0600); err != nil {
 				t.Fatal(err)
 			}

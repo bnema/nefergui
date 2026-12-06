@@ -41,7 +41,7 @@ func (s *Selection) All() iter.Seq[string] {
 
 // Set selects only v; v becomes the anchor and the lead.
 func (s *Selection) Set(v string) {
-	if !(len(s.set) == 1 && s.Has(v)) {
+	if len(s.set) != 1 || !s.Has(v) {
 		clear(s.set)
 		s.add(v)
 		s.rev++

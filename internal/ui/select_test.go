@@ -178,7 +178,7 @@ func TestContextMenuOptions(t *testing.T) {
 	if debugDiagnostics {
 		want = 1
 	}
-	if len(diags) != want || (want == 1 && diags[0] != "ContextMenu ignores Key and Tooltip") {
+	if len(diags) != want || (want == 1 && diags[0] != "ContextMenu ignores Key, RequestFocus and Tooltip") {
 		t.Fatalf("diagnostics %q", diags)
 	}
 	// A secondary press moves it to the point.

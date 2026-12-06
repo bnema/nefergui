@@ -32,7 +32,7 @@ func ExampleRenderer() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 
 	// Forward the surface size, then wire events as they arrive.
 	r.Resize(320, 200, 1)
@@ -85,18 +85,18 @@ func Example_dataDisplay() {
 			group.TreeItem("main.go", "src/main.go")
 		}
 
-		var lines nefergui.Rows = right.VirtualList(1_000_000, 20, &m.lines)
+		var lines nefergui.Rows = right.VirtualList(1_000_000, 20, &m.lines) //nolint:staticcheck // ST1023: the type names what VirtualList returns
 		for i := lines.First(); i < lines.Last(); i++ {
 			lines.Row(i).Text(fmt.Sprint("line ", i))
 		}
 
-		var t nefergui.Table = right.Table(m.columns, &m.sort, len(m.rowNames), 24, &m.rows)
+		var t nefergui.Table = right.Table(m.columns, &m.sort, len(m.rowNames), 24, &m.rows) //nolint:staticcheck // ST1023: the type names what Table returns
 		if t.SortChanged() {
 			// Re-sort m.rowNames by m.sort; indexes are not remapped.
 			m.rows.Clear()
 		}
 		for i := t.First(); i < t.Last(); i++ {
-			var row nefergui.TableRow = t.Row(i)
+			var row nefergui.TableRow = t.Row(i) //nolint:staticcheck // ST1023: the type names what Row returns
 			row.Cell().Text(m.rowNames[i])
 		}
 	}

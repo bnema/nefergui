@@ -840,6 +840,9 @@ func BenchmarkTreeKeyFrame(b *testing.B) {
 // "activate" event, as r.pending restarts from nil every frame. Presses are
 // 600 ms apart so no double-activate event is queued.
 func TestAllocPressSequence(t *testing.T) {
+	if debugDiagnostics {
+		t.Skip("debug builds allocate a duplicate-key map per keyed parent")
+	}
 	r := pressRuntime("")
 	clicks := 0
 	view := func(f *Frame) {

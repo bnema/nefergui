@@ -160,8 +160,12 @@ func TestUndoCaps(t *testing.T) {
 
 	s = State{}
 	half := strings.Repeat("a", MaxHistoryBytes/2+1)
-	s.PasteAsync([]byte(half), nil)
-	s.PasteAsync([]byte(half), nil)
+	if _, err := s.PasteAsync([]byte(half), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PasteAsync([]byte(half), nil); err != nil {
+		t.Fatal(err)
+	}
 	if len(s.history) != 1 || s.bytes != len(half) {
 		t.Fatalf("byte cap: %d %d", len(s.history), s.bytes)
 	}
@@ -169,7 +173,9 @@ func TestUndoCaps(t *testing.T) {
 	s = State{}
 	typeText(&s, "ab")
 	s.Select(0, len(s.Value))
-	s.PasteAsync([]byte(strings.Repeat("b", MaxClipboardBytes)), nil)
+	if _, err := s.PasteAsync([]byte(strings.Repeat("b", MaxClipboardBytes)), nil); err != nil {
+		t.Fatal(err)
+	}
 	// removed "ab" plus 1 MiB inserted exceeds the cap on its own.
 	if s.CanUndo() {
 		t.Fatal("oversize entry kept history")
@@ -257,7 +263,11 @@ func TestRedoBytesInvariant(t *testing.T) {
 	}
 	checkBytes(t, &s, "entry cap")
 	half := strings.Repeat("b", MaxHistoryBytes/2+1)
-	s.PasteAsync([]byte(half), nil)
-	s.PasteAsync([]byte(half), nil)
+	if _, err := s.PasteAsync([]byte(half), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PasteAsync([]byte(half), nil); err != nil {
+		t.Fatal(err)
+	}
 	checkBytes(t, &s, "byte cap")
 }

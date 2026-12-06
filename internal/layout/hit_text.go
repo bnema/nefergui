@@ -197,7 +197,7 @@ func (c *runeCursor) walk(from, to int, f func(int) bool) {
 		} else {
 			ri = 0
 		}
-		if i == from || !(attached(r, prev) || (ri > 0 && ri%2 == 0)) {
+		if i == from || !attached(r, prev) && (ri <= 0 || ri%2 != 0) {
 			if f(i) {
 				return
 			}

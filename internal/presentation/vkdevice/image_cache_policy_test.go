@@ -81,11 +81,17 @@ func TestImageCacheLRUAndBytes(t *testing.T) {
 	old := image.NewRGBA(image.Rect(0, 0, 2048, 2048))
 	other := image.NewRGBA(image.Rect(0, 0, 2048, 2048))
 	p.begin(1, 0)
-	p.reserve(old)
+	if _, _, err := p.reserve(old); err != nil {
+		t.Fatal(err)
+	}
 	p.begin(2, 1)
-	p.reserve(other)
+	if _, _, err := p.reserve(other); err != nil {
+		t.Fatal(err)
+	}
 	p.begin(3, 2)
-	p.reserve(other)
+	if _, _, err := p.reserve(other); err != nil {
+		t.Fatal(err)
+	}
 	newest := image.NewRGBA(image.Rect(0, 0, 4096, 3072))
 	entry, destroyed, err := p.reserve(newest)
 	if err != nil || entry == nil || len(destroyed) == 0 || destroyed[0].key != old || p.bytes > maxImageBytes {

@@ -97,7 +97,7 @@ func (v *Validation) create(id *vulkan.InstanceDispatch, instance vulkan.Instanc
 	})
 	ci := vulkan.DebugUtilsMessengerCreateInfoEXT{SType: vulkan.StructureTypeDebugUtilsMessengerCreateInfoEXT, MessageSeverity: vulkan.DebugUtilsMessageSeverityFlagsEXT(vulkan.DebugUtilsMessageSeverityErrorBitEXT | vulkan.DebugUtilsMessageSeverityWarningBitEXT), MessageType: vulkan.DebugUtilsMessageTypeGeneralBitEXT | vulkan.DebugUtilsMessageTypeValidationBitEXT | vulkan.DebugUtilsMessageTypePerformanceBitEXT, PfnUserCallback: vulkan.PFN_vkDebugUtilsMessengerCallbackEXT(v.callback)}
 	if err := vulkan.Check(id.CreateDebugUtilsMessengerEXT(instance, &ci, nil, &v.messenger)); err != nil {
-		purego.UnrefCallback(v.callback)
+		_ = purego.UnrefCallback(v.callback) // fails only for an unknown callback
 		v.callback = 0
 		return err
 	}
@@ -112,7 +112,7 @@ func (v *Validation) destroy(id *vulkan.InstanceDispatch, instance vulkan.Instan
 		v.messenger = 0
 	}
 	if v.callback != 0 {
-		purego.UnrefCallback(v.callback)
+		_ = purego.UnrefCallback(v.callback) // fails only for an unknown callback
 		v.callback = 0
 	}
 }

@@ -17,7 +17,7 @@ func TestBidiCharacterConformance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	scan := bufio.NewScanner(f)
 	scan.Buffer(make([]byte, 4096), 2<<20)
 	lineNo, failures, cases := 0, 0, 0
@@ -44,9 +44,10 @@ func TestBidiCharacterConformance(t *testing.T) {
 			t.Fatalf("line %d: base %q", lineNo, parts[1])
 		}
 		base := Auto
-		if mode == 0 {
+		switch mode {
+		case 0:
 			base = LTR
-		} else if mode == 1 {
+		case 1:
 			base = RTL
 		}
 		breaks := []int{len(text)}

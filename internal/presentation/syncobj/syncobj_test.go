@@ -39,29 +39,29 @@ func TestRenderNodeIoctls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer n.Close()
+	defer func() { _ = n.Close() }()
 	acquire, err := n.Create()
 	if err != nil {
 		t.Fatalf("SYNCOBJ_CREATE acquire: %v", err)
 	}
-	defer n.Destroy(acquire)
+	defer func() { _ = n.Destroy(acquire) }()
 	release, err := n.Create()
 	if err != nil {
 		t.Fatalf("SYNCOBJ_CREATE release: %v", err)
 	}
-	defer n.Destroy(release)
+	defer func() { _ = n.Destroy(release) }()
 	fd, err := n.ExportTimeline(acquire)
 	if err != nil {
 		t.Fatalf("HANDLE_TO_FD timeline: %v", err)
 	}
-	defer unix.Close(fd)
+	defer func() { _ = unix.Close(fd) }()
 	// Import as another handle to prove this FD is a DRM syncobj, not a
 	// Vulkan OPAQUE_FD. FD_TO_HANDLE without IMPORT_SYNC_FILE does not consume fd.
 	a := handleArg{FD: int32(fd)}
 	if err = n.ioctl(ioctlFDToHandle, unsafe.Pointer(&a)); err != nil {
 		t.Fatalf("FD_TO_HANDLE timeline: %v", err)
 	}
-	defer n.Destroy(a.Handle)
+	defer func() { _ = n.Destroy(a.Handle) }()
 	if a.Handle == 0 {
 		t.Fatal("zero imported handle")
 	}
@@ -94,7 +94,7 @@ func TestFailedImportRetainsFD(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer unix.Close(fd)
+	defer func() { _ = unix.Close(fd) }()
 	n := &Node{fd: -1}
 	if _, err = n.ImportFence(fd); !errors.Is(err, unix.EBADF) {
 		t.Fatalf("want EBADF, got %v", err)
@@ -134,17 +134,17 @@ func TestEventFDSignaledPointHardware(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer n.Close()
+	defer func() { _ = n.Close() }()
 	handle, err := n.Create()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer n.Destroy(handle)
+	defer func() { _ = n.Destroy(handle) }()
 	efd, err := unix.Eventfd(0, unix.EFD_CLOEXEC|unix.EFD_NONBLOCK)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer unix.Close(efd)
+	defer func() { _ = unix.Close(efd) }()
 	if err = n.EventFD(handle, 7, efd); err != nil {
 		t.Fatalf("EventFD: %v", err)
 	}

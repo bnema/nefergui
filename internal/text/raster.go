@@ -108,9 +108,10 @@ func Rasterize(face *Face, key Key) (Mask, error) {
 		for _, s := range segs {
 			seg := outlineSegment{op: int(s.Op)}
 			n := 1
-			if s.Op == sfnt.SegmentOpQuadTo {
+			switch s.Op {
+			case sfnt.SegmentOpQuadTo:
 				n = 2
-			} else if s.Op == sfnt.SegmentOpCubeTo {
+			case sfnt.SegmentOpCubeTo:
 				n = 3
 			}
 			for i, p := range s.Args[:n] {

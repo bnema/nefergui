@@ -273,7 +273,7 @@ func (r *runtime) barPointer(in platformInput) (handled, changed bool) {
 	bar, g, ok := scrollbarBar{}, scrollbarGeom{}, false
 	// A control holding the pointer (a splitter drag, a list row drag whose
 	// row scrolled out) keeps it: no bar hover.
-	if s.inside && !(s.down && (s.capture != nil || s.pressList != nil)) {
+	if s.inside && (!s.down || s.capture == nil && s.pressList == nil) {
 		bar, g, ok = r.barAt(in.X, in.Y)
 	}
 	if s.barHover != bar {

@@ -242,7 +242,7 @@ func TestIndicatorsWithoutOwnCommand(t *testing.T) {
 				}
 			}
 		}
-		if push < 0 || !(push < at && at < pop) {
+		if push < 0 || at <= push || at >= pop {
 			t.Fatalf("%s clip [%d,%d], triangle at %d", clipper.typ, push, pop, at)
 		}
 	}

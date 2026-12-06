@@ -92,9 +92,10 @@ func resolveFull(text []rune, base BaseDirection, lineBreaks []int) ([]uint8, ui
 		}
 	}
 	embedding := implicitLevel
-	if base == LTR {
+	switch base {
+	case LTR:
 		embedding = 0
-	} else if base == RTL {
+	case RTL:
 		embedding = 1
 	}
 	p, err := newParagraph(classes, pairTypes, pairValues, embedding)

@@ -66,7 +66,7 @@ func TestWaitPointNonDRMFDIsNotSwallowed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer unix.Close(fd)
+	defer func() { _ = unix.Close(fd) }()
 	n := &Node{fd: fd}
 	if ok, err := n.WaitPoint(1, 1, 0); ok || !errors.Is(err, unix.ENOTTY) {
 		t.Fatalf("want (false, ENOTTY), got %v, %v", ok, err)
@@ -108,7 +108,7 @@ func TestWaitPointIdleTimeoutRealNodeNoAllocs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer n.Destroy(h)
+	defer func() { _ = n.Destroy(h) }()
 	ready, err := n.WaitPoint(h, 1, 0)
 	if ready || err != nil {
 		t.Fatalf("idle unsignaled point: got %v, %v", ready, err)
@@ -133,7 +133,7 @@ func BenchmarkWaitPointIdle(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	defer n.Destroy(h)
+	defer func() { _ = n.Destroy(h) }()
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {

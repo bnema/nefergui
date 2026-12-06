@@ -56,7 +56,7 @@ func run(ctx context.Context, frames int) (err error) {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(styles)
+	defer func() { _ = os.Remove(styles) }() // a temporary file
 
 	conn, err := neferclient.Connect(ctx, "") // WAYLAND_DISPLAY
 	if err != nil {
@@ -116,7 +116,7 @@ func writeStyles() (string, error) {
 	}
 	_, err = f.Write(stylesheet)
 	if err = errors.Join(err, f.Close()); err != nil {
-		os.Remove(f.Name())
+		_ = os.Remove(f.Name()) // the write error matters more
 		return "", fmt.Errorf("stylesheet: %w", err)
 	}
 	return f.Name(), nil

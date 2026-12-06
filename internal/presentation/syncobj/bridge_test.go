@@ -33,17 +33,17 @@ func TestVulkanDRMBridge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer node.Close()
+	defer func() { _ = node.Close() }()
 	acquire, err := node.Create()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer node.Destroy(acquire)
+	defer func() { _ = node.Destroy(acquire) }()
 	release, err := node.Create()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer node.Destroy(release)
+	defer func() { _ = node.Destroy(release) }()
 	out, err := dev.NewBinaryFence(true)
 	if err != nil {
 		t.Fatal(err)

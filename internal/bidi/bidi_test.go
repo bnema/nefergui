@@ -15,7 +15,9 @@ type runInformation struct {
 func TestSimple(t *testing.T) {
 	str := "Hellö"
 	p := Paragraph{}
-	p.SetString(str)
+	if _, err := p.SetString(str); err != nil {
+		t.Fatal(err)
+	}
 	order, err := p.Order()
 	if err != nil {
 		log.Fatal(err)
@@ -47,7 +49,9 @@ func TestSimple(t *testing.T) {
 func TestMixed(t *testing.T) {
 	str := `العاشر ليونيكود (Unicode Conference)، الذي سيعقد في 10-12 آذار 1997 مبدينة`
 	p := Paragraph{}
-	p.SetString(str)
+	if _, err := p.SetString(str); err != nil {
+		t.Fatal(err)
+	}
 	order, err := p.Order()
 	if err != nil {
 		log.Fatal(err)
@@ -90,7 +94,9 @@ func TestExplicitIsolate(t *testing.T) {
 	// https://www.w3.org/International/articles/inline-bidi-markup/uba-basics.en#beyond
 	str := "The names of these states in Arabic are \u2067مصر\u2069, \u2067البحرين\u2069 and \u2067الكويت\u2069 respectively."
 	p := Paragraph{}
-	p.SetString(str)
+	if _, err := p.SetString(str); err != nil {
+		t.Fatal(err)
+	}
 	order, err := p.Order()
 	if err != nil {
 		log.Fatal(err)
@@ -130,7 +136,9 @@ func TestExplicitIsolate(t *testing.T) {
 func TestWithoutExplicitIsolate(t *testing.T) {
 	str := "The names of these states in Arabic are مصر, البحرين and الكويت respectively."
 	p := Paragraph{}
-	p.SetString(str)
+	if _, err := p.SetString(str); err != nil {
+		t.Fatal(err)
+	}
 	order, err := p.Order()
 	if err != nil {
 		log.Fatal(err)
@@ -168,7 +176,9 @@ func TestWithoutExplicitIsolate(t *testing.T) {
 func TestLongUTF8(t *testing.T) {
 	str := `𠀀`
 	p := Paragraph{}
-	p.SetString(str)
+	if _, err := p.SetString(str); err != nil {
+		t.Fatal(err)
+	}
 	order, err := p.Order()
 	if err != nil {
 		log.Fatal(err)
@@ -222,7 +232,9 @@ func TestLLongUTF8(t *testing.T) {
 func TestMixedSimple(t *testing.T) {
 	str := `Uا`
 	p := Paragraph{}
-	p.SetString(str)
+	if _, err := p.SetString(str); err != nil {
+		t.Fatal(err)
+	}
 	order, err := p.Order()
 	if err != nil {
 		log.Fatal(err)
@@ -257,7 +269,9 @@ func TestMixedSimple(t *testing.T) {
 func TestDefaultDirection(t *testing.T) {
 	str := "+"
 	p := Paragraph{}
-	p.SetString(str, DefaultDirection(RightToLeft))
+	if _, err := p.SetString(str, DefaultDirection(RightToLeft)); err != nil {
+		t.Fatal(err)
+	}
 	_, err := p.Order()
 	if err != nil {
 		t.Error(err)
@@ -266,7 +280,9 @@ func TestDefaultDirection(t *testing.T) {
 	if want, dir := false, p.IsLeftToRight(); want != dir {
 		t.Errorf("p.IsLeftToRight() = %t; want %t", dir, want)
 	}
-	p.SetString(str, DefaultDirection(LeftToRight))
+	if _, err := p.SetString(str, DefaultDirection(LeftToRight)); err != nil {
+		t.Fatal(err)
+	}
 	_, err = p.Order()
 	if err != nil {
 		t.Error(err)
@@ -280,7 +296,9 @@ func TestDefaultDirection(t *testing.T) {
 
 func TestEmpty(t *testing.T) {
 	p := Paragraph{}
-	p.SetBytes([]byte{})
+	if _, err := p.SetBytes([]byte{}); err != nil {
+		t.Fatal(err)
+	}
 	o, err := p.Order()
 	if err != nil {
 		t.Error("p.Order() return err != nil; want err == nil")

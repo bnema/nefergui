@@ -237,7 +237,7 @@ func (p *paragraph) determineMatchingIsolates() {
 // Determines the paragraph level based on rules P2, P3. This is also used
 // in rule X5c to find if an FSI should resolve to LRI or RLI.
 func (p *paragraph) determineParagraphEmbeddingLevel(start, end int) level {
-	var strongType Class = unknownClass
+	strongType := unknownClass
 
 	// Rule P2.
 	for i := start; i < end; i++ {
@@ -563,8 +563,6 @@ func (s *isolatingRunSequence) resolveWeakTypes() {
 			if t == EN {
 				setTypes(s.types[runStart:runEnd], EN)
 			}
-			// continue at end of sequence
-			i = runEnd
 		}
 	}
 
@@ -641,9 +639,6 @@ func (s *isolatingRunSequence) resolveNeutralTypes() {
 			}
 
 			setTypes(s.types[runStart:runEnd], resolvedType)
-
-			// skip over run of (former) neutrals
-			i = runEnd
 		}
 	}
 }
@@ -672,11 +667,11 @@ func (s *isolatingRunSequence) resolveImplicitLevels() {
 	if (s.level & 1) == 0 { // even level
 		for i, t := range s.types {
 			// Rule I1.
-			if t == L {
-				// no change
-			} else if t == R {
+			switch t {
+			case L: // no change
+			case R:
 				s.resolvedLevels[i] += 1
-			} else { // t == AN || t == EN
+			default: // AN or EN
 				s.resolvedLevels[i] += 2
 			}
 		}
@@ -852,7 +847,7 @@ func (p *paragraph) getLevels(linebreaks []int) []level {
 	// These codes are treated like WS in this implementation,
 	// so they don't interrupt sequences of WS.
 
-	validateLineBreaks(linebreaks, p.Len())
+	_ = validateLineBreaks(linebreaks, p.Len()) // callers validate them first (ResolveInto)
 
 	result := append([]level(nil), p.resultLevels...)
 
@@ -908,7 +903,7 @@ func (p *paragraph) getLevels(linebreaks []int) []level {
 // the text, inclusive. The last value must be the length of the text.
 // nefergui: retain upstream L2 helper for differential conformance checks.
 func (p *paragraph) getReordering(linebreaks []int) []int {
-	validateLineBreaks(linebreaks, p.Len())
+	_ = validateLineBreaks(linebreaks, p.Len()) // callers validate them first (ResolveInto)
 
 	return computeMultilineReordering(p.getLevels(linebreaks), linebreaks)
 }

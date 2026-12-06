@@ -314,11 +314,12 @@ func expand(d Declaration) ([]Declaration, bool) {
 	}
 	if n == "flex" {
 		xs := fields(v)
-		if v == "none" {
+		switch v {
+		case "none":
 			xs = []string{"0", "0", "auto"}
-		} else if v == "auto" {
+		case "auto":
 			xs = []string{"1", "1", "auto"}
-		} else {
+		default:
 			if len(xs) < 1 || len(xs) > 3 {
 				return nil, false
 			}
