@@ -354,9 +354,9 @@ func validPoint(x, y float64) bool {
 // text fields is down, a pointer release or a Space release up, and Enter
 // outside text fields both. Once one of a kind has been applied since the
 // last build, the next of that kind and every later event wait in r.held, in
-// order, and apply after the next build. Enter in a single-line input ends
-// the build's input: everything after it waits. Resize and focus-out never wait; focus-out drops the
-// held events.
+// order, and apply after the next build. An app-visible activation also ends
+// the build's input. Resize and focus-out never wait; focus-out drops held
+// events.
 func (r *runtime) route(in platformInput) {
 	r.mu.Lock()
 	t := r.transitional(in)
@@ -381,7 +381,7 @@ func (r *runtime) route(in platformInput) {
 const (
 	transitionDown uint8 = 1 << iota
 	transitionUp
-	transitionBarrier // Enter in a single-line input: everything after waits
+	transitionBarrier // an app-visible activation: everything after waits
 )
 
 // waits reports whether an event adding t must wait for the next build.
@@ -410,9 +410,6 @@ func (r *runtime) transitional(in platformInput) uint8 {
 			return 0
 		}
 		e := r.lookup(idKey(r.state.focus))
-		if e != nil && e.typ == "input" && name != "space" && !r.composing(e.identity) {
-			return transitionBarrier // Submitted is one bool per build
-		}
 		if e != nil && (e.typ == "input" || e.typ == "textarea") {
 			return 0
 		}
@@ -462,6 +459,7 @@ func (r *runtime) applyHeld() bool {
 
 func (r *runtime) apply(in platformInput) {
 	r.mu.Lock()
+	queued := len(r.pending)
 	changed := false
 	s := &r.state
 	queue := func(e *element, kind string) {
@@ -938,6 +936,19 @@ func (r *runtime) apply(in platformInput) {
 		}
 		if unconsumed && r.unconsumedKey(in.Key) {
 			changed = true
+		}
+	}
+	// Inspect only events queued by this input, including those from helpers
+	// such as menuKey and dismissLayers.
+	for _, ev := range r.pending[queued:] {
+		switch ev.Kind {
+		case "activate", "select", "submit", "dismiss", "double-activate", "secondary":
+			r.transitions |= transitionBarrier
+		case "select-key":
+			switch ev.Text {
+			case "return", "kp_enter", "space":
+				r.transitions |= transitionBarrier
+			}
 		}
 	}
 	if changed {

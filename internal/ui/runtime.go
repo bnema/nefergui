@@ -34,7 +34,7 @@ type runtime struct {
 	mu                   sync.Mutex
 	pending              []inputEvent
 	held                 []platformInput            // input waiting for the next build (see route)
-	transitions          uint8                      // transitionDown/Up applied since the last build
+	transitions          uint8                      // down/up transitions and activation barrier since the last build
 	layerScratch         []*element                 // visibleLayers storage, guarded by mu
 	paintCmds            []layout.Command           // paintIndicators: deferred commands
 	deferred             []deferredPaint            // paintIndicators: runs of paintCmds

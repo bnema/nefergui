@@ -2,10 +2,12 @@ package ui
 
 import (
 	"math"
+	"slices"
+	"testing"
+	"testing/synctest"
+	"time"
 
 	"bnema.dev/nefergui/internal/edit"
-	"testing"
-	"time"
 )
 
 // clicks routes n complete primary clicks at x, y without building between them.
@@ -31,6 +33,95 @@ func drain(t *testing.T, r *runtime, view func(*Frame)) int {
 	}
 	t.Fatal("never settled")
 	return 0
+}
+
+func TestTrickleActivationBarrier(t *testing.T) {
+	press := platformInput{Kind: "press", Button: pointerPrimary, X: 5, Y: 5}
+	release := platformInput{Kind: "release", Button: pointerPrimary, X: 5, Y: 5}
+	offTarget := release
+	offTarget.X = 150
+	secondary := press
+	secondary.Button = pointerSecondary
+	spaceUp := platformInput{Kind: "key", Key: keyEvent{Name: "space"}}
+	text := platformInput{Kind: "key", Key: keyEvent{Name: "a", Text: "a", Pressed: true}}
+	navigation := platformInput{Kind: "key", Key: keyEvent{Name: "down", Pressed: true, Repeat: true}}
+	for _, tc := range []struct {
+		name, widget, activation string
+		setup, events            []platformInput
+	}{
+		{name: "activating release", events: []platformInput{press, release}, activation: "activate"},
+		{name: "Enter", setup: []platformInput{key("Tab")}, events: []platformInput{key("Return")}, activation: "activate"},
+		{name: "Space up", setup: []platformInput{key("Tab")}, events: []platformInput{key("space"), spaceUp}, activation: "activate"},
+		{name: "layer Escape", widget: "layer", events: []platformInput{key("Escape")}, activation: "dismiss"},
+		{name: "row select", widget: "list", events: []platformInput{press, release}, activation: "select"},
+		{name: "row Return", widget: "list", setup: []platformInput{key("Tab")}, events: []platformInput{key("Return")}, activation: "select-key"},
+		{name: "row Space", widget: "list", setup: []platformInput{key("Tab")}, events: []platformInput{key("space")}, activation: "select-key"},
+		{name: "submit", widget: "input", setup: []platformInput{key("Tab")}, events: []platformInput{key("Return")}, activation: "submit"},
+		{name: "secondary", widget: "pressable", events: []platformInput{secondary}, activation: "secondary"},
+		{name: "double activation", widget: "pressable", setup: []platformInput{press, release}, events: []platformInput{press}, activation: "double-activate"},
+		{name: "off-target release", events: []platformInput{press, offTarget}},
+		{name: "typing", widget: "input", setup: []platformInput{key("Tab")}, events: []platformInput{text}},
+		{name: "repeated row navigation", widget: "list", setup: []platformInput{key("Tab")}, events: []platformInput{navigation, navigation}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := pressRuntime(`input,listitem{display:block;width:100px;height:20px}`)
+				var value string
+				var sel Selection
+				var seen int
+				view := func(f *Frame) {
+					root := f.Root()
+					switch tc.widget {
+					case "layer":
+						layer, _ := f.Layer()
+						layer.Box().Rect(0, 0, 20, 20)
+					case "list":
+						list, _ := root.List(&sel)
+						list.ListItem("row")
+					case "input":
+						root.Input("name", &value)
+					case "pressable":
+						root.Pressable()
+					default:
+						root.Button("go")
+					}
+					for _, k := range f.Keys() {
+						if k.Name == "F2" {
+							seen++
+						}
+					}
+				}
+				r.Build(view)
+				for _, in := range tc.setup {
+					r.route(in)
+				}
+				r.Build(view)
+				for _, in := range tc.events {
+					r.route(in)
+				}
+				wantHeld := tc.activation != ""
+				if wantHeld && !slices.ContainsFunc(r.pending, func(e inputEvent) bool { return e.Kind == tc.activation }) {
+					t.Fatalf("did not queue %q", tc.activation)
+				}
+				r.route(key("F2"))
+				if wantHeld {
+					if len(r.held) != 1 || len(r.keys) != 0 {
+						t.Fatalf("before build: held = %d, keys = %v; want one held key", len(r.held), r.keys)
+					}
+					r.Build(view)
+					if len(r.held) != 0 || len(r.keys) != 1 || seen != 0 {
+						t.Fatalf("after commit: held = %d, keys = %v, seen = %d; want key replayed but not seen", len(r.held), r.keys, seen)
+					}
+				} else if len(r.held) != 0 || len(r.keys) != 1 {
+					t.Fatalf("before build: held = %d, keys = %v; want one immediately applied key", len(r.held), r.keys)
+				}
+				r.Build(view)
+				if seen != 1 {
+					t.Fatalf("following key seen %d times, want 1", seen)
+				}
+			})
+		})
+	}
 }
 
 func TestTrickleTwoClicksActivateTwice(t *testing.T) {
