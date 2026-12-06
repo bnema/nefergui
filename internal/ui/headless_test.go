@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"os"
 	"testing"
 
 	"bnema.dev/nefergui/internal/text"
@@ -10,7 +11,9 @@ import (
 )
 
 func TestHeadlessRendererExportsSizeOnly(t *testing.T) {
-	r, err := NewHeadlessRenderer(RendererConfig{}, text.DirectorySource("../../testdata/fonts"))
+	noto, err := os.ReadFile("../../neferguitest/NotoSans-Regular.ttf")
+	require.NoError(t, err)
+	r, err := NewHeadlessRenderer(RendererConfig{}, text.MemorySource{"NotoSans-Regular.ttf": noto})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, r.Close()) })
 	m := testModel{rects: []Rect{{Width: 10, Height: 10}}}
@@ -25,7 +28,9 @@ func TestHeadlessRendererExportsSizeOnly(t *testing.T) {
 	require.Equal(t, int32(200), out.Width)
 	require.Equal(t, int32(100), out.Height)
 	require.Zero(t, out.PlaneCount)
-	require.Zero(t, out.ReleaseFD)
+	require.Equal(t, -1, out.ReleaseFD)
+	require.Equal(t, -1, out.Acquire.FD)
+	require.Equal(t, -1, out.Release.FD)
 	require.False(t, out.NewBuffer)
 	require.False(t, out.NewTimelines)
 	require.Empty(t, out.Retired)
@@ -36,9 +41,15 @@ func TestHeadlessRendererExportsSizeOnly(t *testing.T) {
 
 	r.Input(&Input{Kind: InputPointerPress, X: 5, Y: 5, Button: 0x110, Pressed: true})
 	r.Input(&Input{Kind: InputPointerRelease, X: 5, Y: 5, Button: 0x110})
-	for range 3 {
-		_, err = r.Render(&out, &m, testView)
+	settled := false
+	for range 10 {
+		ok, err = r.Render(&out, &m, testView)
 		require.NoError(t, err)
+		if !ok {
+			settled = true
+			break
+		}
 	}
+	require.True(t, settled, "the view settles")
 	require.Equal(t, 1, m.clicks)
 }

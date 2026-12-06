@@ -22,7 +22,7 @@ type listModel struct {
 	sel       nefergui.IndexSelection
 	query     string
 	focused   bool  // Rows.Focused in the last frame
-	activated []int // rows activated by Enter or a double click
+	activated []int // rows activated by Enter
 	clicked   []int // rows whose Pressable activated
 }
 
@@ -87,11 +87,14 @@ func TestKeyboardFocusAndActivation(t *testing.T) {
 
 	key(r, keyDown, "")
 	settle()
+	key(r, keyDown, "")
+	settle()
 	lead, ok := m.sel.Lead()
 	require.True(t, ok)
+	require.Equal(t, 1, lead, "two Downs from no selection select row 1")
 	key(r, keyReturn, "")
 	settle()
-	require.Equal(t, []int{lead}, m.activated)
+	require.Equal(t, []int{1}, m.activated)
 	require.True(t, m.focused)
 
 	key(r, keyTab, "")
