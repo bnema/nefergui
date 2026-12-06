@@ -786,3 +786,113 @@ func TestTrickleInputDuringBuild(t *testing.T) {
 		})
 	}
 }
+
+func TestTrickleRewriteAdmissionAndReceipt(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		held, rewrite, axis bool
+	}{
+		{name: "immediate rewrite admission", rewrite: true},
+		{name: "replay rewrite admission", held: true, rewrite: true},
+		{name: "held press retains double-click timing", held: true},
+		{name: "held key rewritten to press retains receipt", held: true, rewrite: true},
+		{name: "held axis rewrite retains velocity", held: true, axis: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				calls := 0
+				rd, err := newRenderer(RendererConfig{Intercept: func(ev *Input) bool {
+					if tc.axis && ev.Kind == InputPointerAxis {
+						ev.Time += 2 * time.Second
+					}
+					if tc.rewrite && (ev.Kind == InputPointerMotion || (ev.Kind == InputKey && ev.Keysym == 'p')) {
+						calls++
+						ev.Kind, ev.X, ev.Y, ev.Button = InputPointerPress, 5, 5, pointerPrimary
+					}
+					return false
+				}}, newMocktarget(t), text.DirectorySource("../../testdata/fonts"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				r := rd.rt
+				r.styles = pressRuntime("").styles
+				var doubles int
+				view := func(f *Frame) {
+					root := f.Root()
+					if tc.axis {
+						root.Scroll(Key("scroll"), Inline("width:100px;height:40px")).Box(Inline("height:300px"))
+					} else if _, ev := root.Pressable(Key("row")); ev.DoubleActivated() {
+						doubles++
+					}
+				}
+				r.Build(view)
+				if tc.axis {
+					receipt := time.Now()
+					rd.Focus("missing")
+					for i := 1; i <= 3; i++ {
+						rd.Input(&Input{Kind: InputPointerAxis, X: 5, Y: 5, DY: 10, Source: AxisSourceFinger, Time: time.Duration(i) * 5 * time.Millisecond})
+						time.Sleep(10 * time.Millisecond)
+					}
+					rd.Input(&Input{Kind: InputPointerAxis, X: 5, Y: 5, Source: AxisSourceFinger, StopY: true, Time: 20 * time.Millisecond})
+					time.Sleep(time.Second)
+					r.Build(view)
+					if !rd.clockAt.Equal(receipt) {
+						t.Errorf("axis clock anchor = %v, want receipt %v", rd.clockAt, receipt)
+					}
+					if got := r.state.motion[idKey(r.Target(0))].y.vel; got < 1900 || got > 2100 {
+						t.Fatalf("axis velocity = %g, want approximately 2000", got)
+					}
+					return
+				}
+				pressEv := Input{Kind: InputPointerPress, X: 5, Y: 5, Button: pointerPrimary}
+				releaseEv := pressEv
+				releaseEv.Kind = InputPointerRelease
+				if tc.name == "replay rewrite admission" {
+					rd.Focus("missing")
+					releaseEv.X = 250
+				}
+				if tc.name == "immediate rewrite admission" {
+					releaseEv.X = 250
+				}
+				rd.Input(&pressEv)
+				rd.Input(&releaseEv)
+				time.Sleep(10 * time.Millisecond)
+				switch tc.name {
+				case "immediate rewrite admission":
+					// An off-target release uses the up slot without activating.
+					rd.Input(&Input{Kind: InputPointerMotion})
+					if calls != 1 || r.state.down || len(r.held) != 1 {
+						t.Fatalf("rewritten press applied early: calls=%d down=%v held=%d", calls, r.state.down, len(r.held))
+					}
+					r.Build(view)
+					if calls != 1 || !r.state.down {
+						t.Fatal("rewritten press did not replay exactly once")
+					}
+				case "replay rewrite admission":
+					// The held release is off target, leaving only the slot limit.
+					rd.Input(&Input{Kind: InputPointerMotion})
+					r.Build(view)
+					if calls != 1 || r.state.down || len(r.held) != 1 {
+						t.Fatalf("rewritten replay press applied early: calls=%d down=%v held=%d", calls, r.state.down, len(r.held))
+					}
+					r.Build(view)
+					if calls != 1 || !r.state.down {
+						t.Fatal("rewritten replay press did not apply exactly once")
+					}
+				default:
+					if tc.rewrite {
+						rd.Input(&Input{Kind: InputKey, Keysym: 'p', Pressed: true})
+					} else {
+						rd.Input(&pressEv)
+					}
+					time.Sleep(time.Second)
+					r.Build(view)
+					r.Build(view)
+					if doubles != 1 {
+						t.Fatalf("double activations = %d, want 1", doubles)
+					}
+				}
+			})
+		})
+	}
+}

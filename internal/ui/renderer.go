@@ -59,12 +59,14 @@ type RendererConfig struct {
 	Clipboard   Clipboard
 	IME         IME
 
-	// Intercept runs once per applied event, in order, on the owner goroutine
+	// Intercept sees eligible events once, in order, on the owner goroutine
 	// without the runtime lock. Held events reach it on replay after a commit;
 	// focus-out drops held events unseen. Modifier-only keys skip the hook.
 	// Return true to consume the event without counting a transition, or
-	// edit it in place and return false to apply the edited event. The hook
-	// may call Focus, FocusWithin, HitWithin, and Invalidate. It must not call
+	// edit it in place and return false. A rewrite is checked against the
+	// transition budget again; if it waits, it does not invoke the hook twice.
+	// Only axis events honor Time edits; clicks use the original receipt time.
+	// The hook may call Focus, FocusWithin, HitWithin, and Invalidate. It must not call
 	// Input or retain the event or its Text.
 	Intercept func(*Input) bool
 }
@@ -124,16 +126,17 @@ type target interface {
 // know. It owns no Wayland object and starts no goroutine. All methods except
 // Wake run on one owner goroutine.
 type Renderer struct {
-	rt        *runtime
-	target    target
-	intercept func(*Input) bool
-	tout      session.Output
-	sized     bool
-	unsent    bool // a built frame still waits for a free buffer
-	w, h      float64
-	scale     float64
-	pw, ph    int32
-	closed    bool
+	rt           *runtime
+	target       target
+	intercept    func(*Input) bool
+	inputScratch Input
+	tout         session.Output
+	sized        bool
+	unsent       bool // a built frame still waits for a free buffer
+	w, h         float64
+	scale        float64
+	pw, ph       int32
+	closed       bool
 
 	// Maps platform event timestamps to wall time.
 	clockTS  time.Duration
@@ -199,8 +202,9 @@ func newRenderer(cfg RendererConfig, t target, fonts text.FontSource) (*Renderer
 		rt.ime = cfg.IME
 	}
 	r := &Renderer{rt: rt, target: t, scale: 1, intercept: cfg.Intercept}
+	rt.axisTime = r.eventTime
 	if cfg.Intercept != nil {
-		rt.replayInput = r.replayInput
+		rt.interceptInput = r.interceptEvent
 	}
 	return r, nil
 }
@@ -328,69 +332,40 @@ func (r *Renderer) Input(ev *Input) bool {
 	if !ok {
 		return false
 	}
-	if r.intercept == nil {
-		r.routeInput(ev, in, false, time.Time{})
-	} else if r.rt.inputWaits(in) {
-		// Only unseen events enter the held queue. Copy the full event
-		// because the caller owns both the struct and its Text buffer.
-		saved := *ev
-		saved.Text = slices.Clone(ev.Text)
-		in.heldInput = &saved
-		r.routeInput(ev, in, false, time.Time{})
+	entry := heldInput{in: in, intercepted: r.intercept == nil}
+	if r.intercept != nil {
+		entry.pub = *ev
+		entry.receipt = time.Now()
+
 	} else {
-		r.interceptInput(ev, platformInput{})
+		if in.Kind == "key" {
+			entry.in.Key.Text = string(ev.Text)
+		}
+		switch in.Kind {
+		case "axis", "press", "release":
+			entry.pub.Time = ev.Time
+			entry.receipt = time.Now()
+		}
 	}
+	r.rt.routeEvent(entry)
 	return r.inputNeedsFrame()
 }
 
-func (r *Renderer) replayInput(in platformInput) {
-	r.interceptInput(in.heldInput, in)
-}
-
-func (r *Renderer) interceptInput(ev *Input, original platformInput) {
-	kind, timestamp := ev.Kind, ev.Time
-	if r.intercept(ev) {
-		return
+func (r *Renderer) interceptEvent(e heldInput) (heldInput, bool) {
+	r.inputScratch = e.pub
+	defer func() { r.inputScratch = Input{} }()
+	if r.intercept(&r.inputScratch) {
+		return heldInput{}, false
 	}
-	in, ok := convertInput(ev)
+	in, ok := convertInput(&r.inputScratch)
 	if !ok {
-		return
+		return heldInput{}, false
 	}
-	if ev.Kind == kind && ev.Time == timestamp {
-		in.Time = original.Time
+	if in.Kind == "key" {
+		in.Key.Text = string(r.inputScratch.Text)
 	}
-	// Never route an intercepted event back into the held queue, even
-	// when its callback installs a barrier or changes the transition.
-	r.routeInput(ev, in, true, original.Time)
-}
-
-func (r *Renderer) routeInput(ev *Input, in platformInput, admitted bool, receipt time.Time) {
-	switch in.Kind {
-	case "key":
-		if in.heldInput == nil {
-			in.Key.Text = string(ev.Text)
-		}
-	case "axis":
-		if in.Time.IsZero() {
-			in.Time = r.eventTime(ev.Time, time.Now())
-		}
-	case "press", "release":
-		if in.Time.IsZero() {
-			in.Time = receipt
-		}
-	case "reset":
-		if admitted {
-			r.rt.routeImmediate(platformInput{Kind: "leave"})
-		} else {
-			r.rt.route(platformInput{Kind: "leave"})
-		}
-		in.Kind = "focus-out"
-	}
-	if admitted {
-		r.rt.routeImmediate(in)
-	} else {
-		r.rt.route(in)
-	}
+	e.in, e.pub, e.intercepted = in, Input{Time: r.inputScratch.Time}, true
+	return e, true
 }
 
 func (r *Renderer) inputNeedsFrame() bool {

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,8 +16,6 @@ import (
 // platformInput is the UI-loop port. Coordinates and viewport dimensions are
 // logical pixels; the platform converts physical pointer coordinates once.
 type platformInput struct {
-	heldInput *Input // owned public event, only for replay interception
-
 	Kind                 string // motion, press, release, axis, leave, key, focus-in, focus-out, resize
 	X, Y, DX, DY         float64
 	Width, Height, Scale float64
@@ -359,44 +358,73 @@ func validPoint(x, y float64) bool {
 // order, and apply after the next build. An app-visible activation also ends
 // the build's input. Resize and focus-out never wait; focus-out drops held
 // events.
+type heldInput struct {
+	in          platformInput
+	pub         Input // Text is owned while queued
+	receipt     time.Time
+	intercepted bool
+}
+
 func (r *runtime) route(in platformInput) {
-	r.mu.Lock()
-	t := r.transitional(in)
-	switch {
-	case in.Kind == "resize":
-	case in.Kind == "focus-out":
-		clear(r.held)
-		r.held = r.held[:0]
-	case len(r.held) > 0 || r.waits(t):
-		if in.Time.IsZero() && (in.Kind == "press" || in.Kind == "release") {
-			in.Time = time.Now() // double-press timing uses receipt time
+	r.routeEvent(heldInput{in: in, intercepted: true})
+}
+
+// admit is called with mu held. Before interception it only checks admission;
+// afterward it accounts for the final event, including any rewrite.
+func (r *runtime) admit(e heldInput, behind bool) bool {
+	t := r.transitional(e.in)
+	switch e.in.Kind {
+	case "resize", "focus-out", "reset":
+	default:
+		if behind || r.waits(t) {
+			return false
 		}
-		r.held = append(r.held, in)
+	}
+	if e.intercepted {
+		r.transitions |= t
+		if e.in.Kind == "focus-out" || e.in.Kind == "reset" {
+			clear(r.held)
+			r.held = r.held[:0]
+		}
+	}
+	return true
+}
+
+func (r *runtime) routeEvent(e heldInput) {
+	r.mu.Lock()
+	ok := r.admit(e, len(r.held) != 0)
+	if ok && !e.intercepted {
 		r.mu.Unlock()
-		return
+		e, ok = r.interceptInput(e)
+		if !ok {
+			return
+		}
+		r.mu.Lock()
+		ok = r.admit(e, len(r.held) != 0)
 	}
-	r.transitions |= t
+	if !ok {
+		if !e.intercepted {
+			e.pub.Text = slices.Clone(e.pub.Text)
+		}
+		if e.receipt.IsZero() && (e.in.Kind == "press" || e.in.Kind == "release") {
+			e.receipt = time.Now()
+		}
+		r.held = append(r.held, e)
+	}
 	r.mu.Unlock()
-	r.apply(in)
+	if ok {
+		r.applyEvent(e)
+	}
 }
 
-// inputWaits classifies renderer input before its owner-goroutine callback.
-func (r *runtime) inputWaits(in platformInput) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return in.Kind != "focus-out" && in.Kind != "reset" && (len(r.held) > 0 || r.waits(r.transitional(in)))
-}
-
-// routeImmediate applies an event already admitted before interception.
-func (r *runtime) routeImmediate(in platformInput) {
-	r.mu.Lock()
-	if in.Kind == "focus-out" {
-		clear(r.held)
-		r.held = r.held[:0]
+func (r *runtime) applyEvent(e heldInput) {
+	if e.in.Time.IsZero() && (e.in.Kind == "press" || e.in.Kind == "release") {
+		e.in.Time = e.receipt
 	}
-	r.transitions |= r.transitional(in)
-	r.mu.Unlock()
-	r.apply(in)
+	if e.in.Kind == "axis" && r.axisTime != nil && !e.receipt.IsZero() {
+		e.in.Time = r.axisTime(e.pub.Time, e.receipt)
+	}
+	r.apply(e.in)
 }
 
 const (
@@ -457,24 +485,28 @@ func (r *runtime) applyHeld() bool {
 	}
 	n := 0
 	for n < len(r.held) {
-		in := r.held[n]
-		t := r.transitional(in)
-		if r.waits(t) {
+		e := r.held[n]
+		if !r.admit(e, false) {
 			break
 		}
-		n++
-		if in.heldInput != nil {
-			// Admission is against the current focus. Intercept without mu;
-			// only this event is admitted if the hook installs a barrier.
+		if !e.intercepted {
 			r.mu.Unlock()
-			r.replayInput(in)
+			var ok bool
+			e, ok = r.interceptInput(e)
 			r.mu.Lock()
-		} else {
-			r.transitions |= t
-			r.mu.Unlock()
-			r.apply(in)
-			r.mu.Lock()
+			if !ok {
+				n++
+				continue
+			}
+			if !r.admit(e, false) {
+				r.held[n] = e
+				break
+			}
 		}
+		n++
+		r.mu.Unlock()
+		r.applyEvent(e)
+		r.mu.Lock()
 	}
 	rest := copy(r.held, r.held[min(n, len(r.held)):])
 	clear(r.held[rest:])
@@ -507,7 +539,8 @@ func (r *runtime) apply(in platformInput) {
 			r.scale = in.Scale
 			changed = true
 		}
-	case "focus-out":
+	case "focus-out", "reset":
+		// Focus loss already includes the pointer-leave cleanup.
 		if r.endBar() {
 			changed = true // a drag cannot outlive the pointer focus
 		}

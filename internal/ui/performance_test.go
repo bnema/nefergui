@@ -894,14 +894,33 @@ func TestAllocRowsPressSequence(t *testing.T) {
 }
 
 func TestAllocRendererIntercept(t *testing.T) {
-	calls := 0
-	r := &Renderer{rt: newRuntime(), intercept: func(*Input) bool { calls++; return false }}
-	ev := Input{Kind: InputPointerMotion, X: 5, Y: 5}
-	if n := testing.AllocsPerRun(100, func() { r.Input(&ev) }); n != 0 {
-		t.Fatalf("immediate input with interception allocated %v per call", n)
-	}
-	if calls != 101 {
-		t.Fatalf("hook called %d times, want 101", calls)
+	for _, tc := range []struct {
+		name string
+		hook bool
+	}{
+		{name: "nil hook"},
+		{name: "intercept", hook: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			r := &Renderer{rt: newRuntime()}
+			if tc.hook {
+				r.intercept = func(*Input) bool { calls++; return false }
+				r.rt.interceptInput = r.interceptEvent
+			}
+			if n := testing.AllocsPerRun(100, func() {
+				r.Input(&Input{Kind: InputPointerMotion, X: 5, Y: 5})
+			}); n != 0 {
+				t.Errorf("immediate input allocated %v per call", n)
+			}
+			want := 0
+			if tc.hook {
+				want = 101
+			}
+			if calls != want {
+				t.Errorf("hook called %d times, want %d", calls, want)
+			}
+		})
 	}
 }
 
