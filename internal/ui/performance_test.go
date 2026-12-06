@@ -642,6 +642,18 @@ func TestAllocDataDisplay(t *testing.T) {
 				row.Box()
 				row.Box().Text("b")
 			}},
+		{"split pane out of the focus vs row with three boxes",
+			func(f *Frame) {
+				a, b, _ := f.Root().SplitPane(Horizontal, &size, 0, 1000, Focusable(false))
+				a.Text("a")
+				b.Text("b")
+			},
+			func(f *Frame) {
+				row := f.Root().Row()
+				row.Box().Text("a")
+				row.Box()
+				row.Box().Text("b")
+			}},
 	}
 	for _, p := range pairs {
 		control, base := steadyAllocsCSS(t, ".h300 {height:300px}", p.control), steadyAllocsCSS(t, ".h300 {height:300px}", p.base)

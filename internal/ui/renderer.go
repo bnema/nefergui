@@ -238,6 +238,25 @@ func (r *Renderer) Resize(width, height int, scale float64) {
 // Invalidate requests a rebuild at the next Render.
 func (r *Renderer) Invalidate() { r.rt.Redraw() }
 
+// FocusWithin reports whether the keyboard focus is now on, or inside, an
+// element built with Key(key). Unlike Rows.Focused, which reads the snapshot
+// taken when the build starts, it sees the focus as Input left it: a Tab or a
+// press routed since the last Render counts, a RequestFocus not yet
+// committed does not. Use it to route keys between builds.
+func (r *Renderer) FocusWithin(key string) bool {
+	if r.closed {
+		return false
+	}
+	r.rt.mu.Lock()
+	defer r.rt.mu.Unlock()
+	for i := r.rt.state.focus; i != nil; i = i.parent {
+		if i.explicit && i.key == key {
+			return true
+		}
+	}
+	return false
+}
+
 // Input routes one event and reports whether a redraw is needed.
 func (r *Renderer) Input(ev *Input) bool {
 	if ev == nil || r.closed {

@@ -20,3 +20,37 @@ func TestNodeRectOutsideStackDiagnostic(t *testing.T) {
 		t.Fatalf("diagnostics %q", diags)
 	}
 }
+
+func TestFocusableIgnoredDiagnostic(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		view func(root Node)
+		want string // "" for no diagnostic
+	}{
+		{"pressable", func(root Node) { root.Pressable(Focusable(true)) }, ""},
+		{"split pane", func(root Node) {
+			size := 10.0
+			root.SplitPane(Horizontal, &size, 0, 100, Focusable(false))
+		}, ""},
+		{"virtual list", func(root Node) { root.VirtualList(1, 20, nil, Focusable(false)) }, "Focusable ignored on virtuallist"},
+		{"column", func(root Node) { root.Column(Focusable(true)) }, "Focusable ignored on column"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRuntime()
+			var diags []string
+			r.Build(func(f *Frame) {
+				tt.view(f.Root())
+				diags = f.Diagnostics()
+			})
+			if tt.want == "" {
+				if len(diags) != 0 {
+					t.Fatalf("diagnostics %q, want none", diags)
+				}
+				return
+			}
+			if len(diags) != 1 || diags[0] != tt.want {
+				t.Fatalf("diagnostics %q, want %q", diags, tt.want)
+			}
+		})
+	}
+}

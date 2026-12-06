@@ -314,11 +314,13 @@ func TestSplitOutOfFocus(t *testing.T) {
 		name      string
 		opts      []ContainerOption
 		tabStops  []string // keys of the Tab order
+		secondTab string   // the focus after two Tabs
+		keySize   float64  // the size after Right on the second stop
 		pressKeep bool     // a press on the splitter keeps the focus on "before"
 	}{
-		{"default: a Tab stop", nil, []string{"before", "splitter", "after"}, false},
-		{"Focusable(false): skipped", []ContainerOption{Focusable(false)}, []string{"before", "after"}, true},
-		{"Focusable(true): as default", []ContainerOption{Focusable(true)}, []string{"before", "splitter", "after"}, false},
+		{"default: a Tab stop", nil, []string{"before", "splitter", "after"}, "splitter", 130, false},
+		{"Focusable(false): skipped", []ContainerOption{Focusable(false)}, []string{"before", "after"}, "after", 120, true},
+		{"Focusable(true): as default", []ContainerOption{Focusable(true)}, []string{"before", "splitter", "after"}, "splitter", 130, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			r := newRuntime()
@@ -352,6 +354,28 @@ func TestSplitOutOfFocus(t *testing.T) {
 					t.Fatalf("tab stops %v, want %v", stops, tt.tabStops)
 				}
 			}
+			name := func() string {
+				if r.state.focus.same(splitter.identity) {
+					return "splitter"
+				}
+				if r.state.focus == nil {
+					return ""
+				}
+				return r.state.focus.key
+			}
+			r.route(key("Tab"))
+			r.route(key("Tab"))
+			build()
+			if got := name(); got != tt.secondTab {
+				t.Fatalf("focus after two Tabs %q, want %q", got, tt.secondTab)
+			}
+			r.route(key("Right"))
+			build()
+			if size != tt.keySize {
+				t.Fatalf("size after Right %g, want %g", size, tt.keySize)
+			}
+			size = 120
+			r.state.focus = nil
 			r.route(key("Tab")) // focus "before"
 			build()
 			sb := resultByID(r.output.Tree, idKey(splitter.identity)).Border
@@ -369,6 +393,39 @@ func TestSplitOutOfFocus(t *testing.T) {
 			kept := r.state.focus != nil && r.state.focus.key == "before"
 			if kept != tt.pressKeep {
 				t.Fatalf("focus kept on before: %v, want %v (focus %v)", kept, tt.pressKeep, r.state.focus)
+			}
+		})
+	}
+}
+
+// TestSplitKeyAfterOptOut: a resize key queued while the splitter had the
+// focus does nothing on the build that takes it out of the focus.
+func TestSplitKeyAfterOptOut(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		focusable bool // the build after the key
+		want      float64
+	}{
+		{"still focusable: the key resizes", true, 130},
+		{"opted out: the key is dropped", false, 120},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRuntime()
+			r.width, r.height = 640, 480
+			size, focusable := 120.0, true
+			view := func(f *Frame) {
+				f.Root().SplitPane(Horizontal, &size, 0, math.Inf(1), Key("split"), Inline("width:400px;height:300px"), Focusable(focusable))
+			}
+			build := func() { r.Redraw(); r.Build(view) }
+			build()
+			build()
+			r.route(key("Tab"))
+			build()
+			r.route(key("Right"))
+			focusable = tt.focusable
+			build()
+			if size != tt.want {
+				t.Fatalf("size %g, want %g", size, tt.want)
 			}
 		})
 	}

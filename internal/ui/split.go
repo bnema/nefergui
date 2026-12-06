@@ -77,6 +77,9 @@ func (n Node) SplitPane(o Orientation, size *float64, min, max float64, options 
 				}
 				*size = clamp(w.splitStart + delta)
 			case "split-key":
+				if !splitter.element.focusable {
+					continue // queued before this build took it out of the focus
+				}
 				step := float64(splitStep)
 				if in.Shift {
 					step *= 5

@@ -241,6 +241,14 @@ func childBuild[O any](n Node, typ, role, key string, hasKey bool, class string,
 	if e.requestFocus {
 		n.frame.hasFocusReq = true
 	}
+	if debugDiagnostics && typ != "pressable" && typ != "splitpane" {
+		for _, o := range options {
+			if _, ok := any(o).(FocusableOption); ok {
+				n.frame.diagnostics = append(n.frame.diagnostics, "Focusable ignored on "+typ)
+				break
+			}
+		}
+	}
 	if e.hasTextBase && typ != "text" {
 		if debugDiagnostics {
 			n.frame.diagnostics = append(n.frame.diagnostics, "TextOffset ignored on "+typ)

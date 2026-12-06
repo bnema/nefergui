@@ -115,3 +115,67 @@ func TestPointerHitsRow(t *testing.T) {
 	settle()
 	require.Equal(t, []int{3}, m.clicked, "only the row under the pointer activates")
 }
+
+// focusModel has two keyed lists, a nested one inside a keyed column.
+type focusModel struct{ request bool }
+
+func focusView(f *nefergui.Frame, m *focusModel) {
+	root := f.Root(nefergui.Inline("margin:0;padding:0"))
+	root.VirtualList(3, 20, nil, nefergui.Key("a"), nefergui.Inline("height:60px")).Row(0).Text("a")
+	box := root.Column(nefergui.Key("box"))
+	box.VirtualList(3, 20, nil, nefergui.Key("b"), nefergui.Inline("height:60px"), nefergui.RequestFocus(m.request)).Row(0).Text("b")
+	m.request = false
+}
+
+func TestFocusWithin(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		act     func(r *nefergui.Renderer, m *focusModel)
+		render  bool // build a frame between the act and the check
+		a, b    bool // FocusWithin("a"), ("b")
+		box     bool // FocusWithin("box"): an ancestor
+		missing bool // FocusWithin of a key no element has
+	}{
+		{"nothing focused", func(*nefergui.Renderer, *focusModel) {}, false, false, false, false, false},
+		{"Tab counts before the next build", func(r *nefergui.Renderer, _ *focusModel) { key(r, keyTab, "") }, false, true, false, false, false},
+		{"two Tabs reach the nested list and its parent", func(r *nefergui.Renderer, _ *focusModel) {
+			key(r, keyTab, "")
+			key(r, keyTab, "")
+		}, false, false, true, true, false},
+		{"a press counts before the next build", func(r *nefergui.Renderer, _ *focusModel) {
+			r.Input(&nefergui.Input{Kind: nefergui.InputPointerMotion, X: 10, Y: 70})
+			r.Input(&nefergui.Input{Kind: nefergui.InputPointerPress, X: 10, Y: 70, Button: btnLeft, Pressed: true})
+			r.Input(&nefergui.Input{Kind: nefergui.InputPointerRelease, X: 10, Y: 70, Button: btnLeft})
+		}, false, false, true, true, false},
+		{"a RequestFocus counts once committed", func(_ *nefergui.Renderer, m *focusModel) { m.request = true }, true, false, true, true, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r, err := neferguitest.NewRenderer(nefergui.RendererConfig{})
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, r.Close()) })
+			r.Resize(400, 300, 1)
+			m := &focusModel{}
+			var out nefergui.Output
+			settle := func() {
+				for range 10 {
+					ok, err := r.Render(&out, m, focusView)
+					require.NoError(t, err)
+					if !ok {
+						return
+					}
+				}
+				t.Fatal("the view did not settle")
+			}
+			settle()
+			tt.act(r, m)
+			if tt.render {
+				r.Invalidate()
+				settle()
+			}
+			require.Equal(t, tt.a, r.FocusWithin("a"), "a")
+			require.Equal(t, tt.b, r.FocusWithin("b"), "b")
+			require.Equal(t, tt.box, r.FocusWithin("box"), "box")
+			require.Equal(t, tt.missing, r.FocusWithin("missing"), "missing")
+		})
+	}
+}
