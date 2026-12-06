@@ -59,11 +59,13 @@ type RendererConfig struct {
 	Clipboard   Clipboard
 	IME         IME
 
-	// Intercept runs on the owner goroutine before input is applied (including replay after a commit),
-	// without the runtime lock. Return true to consume the event, or edit it
-	// in place before returning false. The callback may call Focus,
-	// FocusWithin, HitWithin, and Invalidate, but must not call Input or
-	// retain the event or its Text. Modifier-only keys do not invoke it.
+	// Intercept runs once per applied event, in order, on the owner goroutine
+	// without the runtime lock. Held events reach it on replay after a commit;
+	// focus-out drops held events unseen. Modifier-only keys skip the hook.
+	// Return true to consume the event without counting a transition, or
+	// edit it in place and return false to apply the edited event. The hook
+	// may call Focus, FocusWithin, HitWithin, and Invalidate. It must not call
+	// Input or retain the event or its Text.
 	Intercept func(*Input) bool
 }
 
@@ -251,8 +253,8 @@ func (r *Renderer) Resize(width, height int, scale float64) {
 func (r *Renderer) Invalidate() { r.rt.Redraw() }
 
 // Focus requests keyboard focus at the next commit, including the current
-// build's commit when called from a view. The last non-empty key wins over
-// RequestFocus. It matches keys as FocusWithin does and focuses the matched
+// build's commit when called from a view. The last non-empty key, if it
+// resolves, takes precedence over RequestFocus in the same commit. It matches keys as FocusWithin does and focuses the matched
 // element or its first laid-out focusable descendant in Tab order, with
 // :focus-visible. Unresolvable requests and targets outside the active dialog
 // trap are dropped. Subsequent input waits for that commit. An empty key or
@@ -276,9 +278,8 @@ func (r *Renderer) Focus(key string) {
 // the empty key never matches.
 //
 // Unlike Rows.Focused, which reads the snapshot taken when the build starts,
-// it sees the focus as Input left it: a Tab or a press routed since the last
-// Render counts, a RequestFocus not yet committed does not, nor does input
-// held for the next build. Use it to route keys between builds.
+// it sees live focus. In Intercept it sees the effects of earlier applied
+// events, but not held input or uncommitted Focus and RequestFocus requests.
 func (r *Renderer) FocusWithin(key string) bool {
 	if r.closed || key == "" {
 		return false
@@ -291,8 +292,9 @@ func (r *Renderer) FocusWithin(key string) bool {
 // HitWithin reports whether the frontmost hit at x, y (in logical surface
 // pixels) is on or inside an element keyed key, matched as FocusWithin does.
 // It hit-tests the last committed layout, ignoring pointer capture and input
-// held for the next build. It returns false before the first Render and may
-// be called from a view.
+// held for the next build. Use it in Intercept to detect a press in a keyed
+// region before calling Focus on that region. It is safe to call from a view
+// and returns false before the first Render or for an empty key.
 func (r *Renderer) HitWithin(x, y float64, key string) bool {
 	if r.closed || key == "" {
 		return false

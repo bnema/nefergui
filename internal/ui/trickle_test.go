@@ -584,6 +584,8 @@ func TestTrickleInterceptReplay(t *testing.T) {
 		{name: "consumed replay transition", events: "bcek", want: []string{"b1", "b1 c1 e1", "b1 c1 e1 k1"}},
 		{name: "mutated replay key", events: "fmk", want: []string{"f1", "f1 m2 k2"}, text: "yx"},
 		{name: "focus-out discards unseen", events: "fko", want: []string{"f1 o1", "f1 o1"}},
+		{name: "replay rewritten to focus-out drops tail", events: "bxk", want: []string{"b1", "b1 x1"}},
+		{name: "replay rewritten to reset drops tail", events: "bzk", want: []string{"b1", "b1 z1"}},
 		{name: "nil hook", events: "prk", want: []string{"", ""}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -632,6 +634,10 @@ func TestTrickleInterceptReplay(t *testing.T) {
 						return true
 					case 'c':
 						return true
+					case 'x':
+						ev.Kind = InputFocusOut
+					case 'z':
+						ev.Kind = InputReset
 					case 'm':
 						if string(ev.Text) != "z" || ev.Modifiers != ModCapsLock || ev.Time != time.Second {
 							t.Errorf("replay lost public input fields: %+v", ev)

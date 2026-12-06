@@ -10,6 +10,11 @@ import "bnema.dev/nefergui/internal/ui"
 // Input and Resize, call Render when a redraw is needed, import and present
 // the Output buffer, and call Released when its ReleaseFD becomes readable.
 //
+// Input applies events in order. A second down or up transition waits for a
+// commit, as does input after an activation or Focus request. Intercept sees
+// each event just before it applies, including held events during Render.
+// Press-edge handlers do not start a wait.
+//
 // Pending() reports a built frame waiting for the GPU rather than the
 // compositor; arm a short timer (about 2 ms) and call Render again.
 //
@@ -37,7 +42,8 @@ type RendererConfig = ui.RendererConfig
 // Format is a DRM format and modifier the compositor accepts.
 type Format = ui.Format
 
-// Input is one platform input event; Text is valid only during Renderer.Input.
+// Input is one platform input event. Text passed to Renderer.Input is read
+// only during the call; Intercept must not retain its event or Text.
 type Input = ui.Input
 
 // Output describes one frame to present, in physical pixels. All file
