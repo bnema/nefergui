@@ -227,6 +227,7 @@ func (p *Paragraph) Order() (Ordering, error) {
 		return Ordering{}, err
 	}
 
+	// The single break at the end of the non-empty text is valid by construction.
 	levels := para.getLevels([]int{len(p.types)})
 
 	p.o = calculateOrdering(levels, p.runes)
@@ -241,6 +242,7 @@ func (p *Paragraph) Line(start, end int) (Ordering, error) {
 	if err != nil {
 		return Ordering{}, err
 	}
+	// The single break at the end of the non-empty text is valid by construction.
 	levels := para.getLevels([]int{len(lineTypes)})
 	o := calculateOrdering(levels, p.runes[start:end])
 	return o, nil

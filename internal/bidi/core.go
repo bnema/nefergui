@@ -847,8 +847,6 @@ func (p *paragraph) getLevels(linebreaks []int) []level {
 	// These codes are treated like WS in this implementation,
 	// so they don't interrupt sequences of WS.
 
-	_ = validateLineBreaks(linebreaks, p.Len()) // callers validate them first (ResolveInto)
-
 	result := append([]level(nil), p.resultLevels...)
 
 	// don't worry about linebreaks since if there is a break within
@@ -903,8 +901,6 @@ func (p *paragraph) getLevels(linebreaks []int) []level {
 // the text, inclusive. The last value must be the length of the text.
 // nefergui: retain upstream L2 helper for differential conformance checks.
 func (p *paragraph) getReordering(linebreaks []int) []int {
-	_ = validateLineBreaks(linebreaks, p.Len()) // callers validate them first (ResolveInto)
-
 	return computeMultilineReordering(p.getLevels(linebreaks), linebreaks)
 }
 
@@ -1017,20 +1013,6 @@ func validateParagraphEmbeddingLevel(embeddingLevel level) error {
 		embeddingLevel != 0 &&
 		embeddingLevel != 1 {
 		return fmt.Errorf("illegal paragraph embedding level: %d", embeddingLevel)
-	}
-	return nil
-}
-
-func validateLineBreaks(linebreaks []int, textLength int) error {
-	prev := 0
-	for i, next := range linebreaks {
-		if next <= prev {
-			return fmt.Errorf("bad linebreak: %d at index: %d", next, i)
-		}
-		prev = next
-	}
-	if prev != textLength {
-		return fmt.Errorf("last linebreak was %d, want %d", prev, textLength)
 	}
 	return nil
 }
