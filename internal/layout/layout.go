@@ -1723,17 +1723,6 @@ func (c context) paint(n *Node, r *Result, out *[]Command) {
 		cmd.Radii = borderRadii
 		*out = append(*out, cmd)
 	}
-	if hasOutline(&s, r) {
-		cmd = base
-		cmd.Op = "outline"
-		cmd.Color = s.OutlineColor
-		cmd.Radii = borderRadii
-		width := positive(s.OutlineWidth, r.Border.W)
-		cmd.Widths = Edges{Top: width, Right: width, Bottom: width, Left: width}
-		offset := coordValue(s.OutlineOffset, r.Border.W)
-		cmd.Rect = Rect{X: coord(r.Border.X - offset), Y: coord(r.Border.Y - offset), W: safe(r.Border.W + 2*offset), H: safe(r.Border.H + 2*offset)}
-		*out = append(*out, cmd)
-	}
 	if r.Clipped {
 		cmd = base
 		cmd.Op = "clip-push"
@@ -1821,6 +1810,19 @@ func (c context) paint(n *Node, r *Result, out *[]Command) {
 	if r.Clipped {
 		cmd = base
 		cmd.Op = "clip-pop"
+		*out = append(*out, cmd)
+	}
+	// The outline paints over the children and outside the box's own clip,
+	// as CSS does: a child's background never hides a focus ring.
+	if hasOutline(&s, r) {
+		cmd = base
+		cmd.Op = "outline"
+		cmd.Color = s.OutlineColor
+		cmd.Radii = borderRadii
+		width := positive(s.OutlineWidth, r.Border.W)
+		cmd.Widths = Edges{Top: width, Right: width, Bottom: width, Left: width}
+		offset := coordValue(s.OutlineOffset, r.Border.W)
+		cmd.Rect = Rect{X: coord(r.Border.X - offset), Y: coord(r.Border.Y - offset), W: safe(r.Border.W + 2*offset), H: safe(r.Border.H + 2*offset)}
 		*out = append(*out, cmd)
 	}
 }

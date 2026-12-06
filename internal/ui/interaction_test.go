@@ -555,7 +555,7 @@ func TestEditorIgnoresControlCharacters(t *testing.T) {
 	r.Build(view)
 	r.route(key("tab"))
 	r.Build(view)
-	for _, k := range []struct{ name, text string }{{"escape", "\x1b"}, {"x", "\x7f"}, {"x", "a\x01"}, {"c", "c"}} {
+	for _, k := range []struct{ name, text string }{{"x", "\x7f"}, {"x", "a\x01"}, {"c", "c"}, {"escape", "\x1b"}} {
 		in := key(k.name)
 		in.Key.Text = k.text
 		r.route(in)
@@ -576,4 +576,45 @@ func testMods(shift, ctrl bool) Modifiers {
 		m |= ModCtrl
 	}
 	return m
+}
+
+// Escape drops a keyboard focus ring, on a button or in a text field, and the
+// app still receives the key. A pointer focus has no ring to drop.
+func TestEscapeClearsKeyboardFocus(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		build func(*Frame)
+	}{
+		{"button", func(f *Frame) {
+			root := f.Root()
+			root.Button("go", Key("go"))
+		}},
+		{"input", func(f *Frame) {
+			root := f.Root()
+			root.Input("Field", new(string), Key("field"))
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRuntime()
+			r.styles = css.Compile(css.UA(), css.Parse(`button {height:20px} input {height:20px}`))
+			r.Build(tt.build)
+			r.route(key("Tab"))
+			r.Build(tt.build)
+			if r.state.focus == nil || !r.state.visible {
+				t.Fatal("Tab should show the focus ring")
+			}
+			r.route(key("Escape"))
+			var got []KeyPress
+			r.Build(func(f *Frame) {
+				tt.build(f)
+				got = append(got, f.Keys()...)
+			})
+			if r.state.focus != nil {
+				t.Fatal("Escape should drop the focus")
+			}
+			if len(got) != 1 || got[0].Name != "Escape" {
+				t.Fatalf("the app should still see Escape, got %+v", got)
+			}
+		})
+	}
 }

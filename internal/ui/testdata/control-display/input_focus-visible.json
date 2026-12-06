@@ -55,61 +55,6 @@
     ]
   },
   {
-    "Op": "outline",
-    "ID": "root/p0:5:input",
-    "Rect": {
-      "X": 0,
-      "Y": 0,
-      "W": 120,
-      "H": 28
-    },
-    "Color": {
-      "R": 1,
-      "G": 0,
-      "B": 0,
-      "A": 1
-    },
-    "Opacity": 1,
-    "Widths": {
-      "Top": 2,
-      "Right": 2,
-      "Bottom": 2,
-      "Left": 2
-    },
-    "Colors": {
-      "Top": {
-        "R": 0,
-        "G": 0,
-        "B": 0,
-        "A": 0
-      },
-      "Right": {
-        "R": 0,
-        "G": 0,
-        "B": 0,
-        "A": 0
-      },
-      "Bottom": {
-        "R": 0,
-        "G": 0,
-        "B": 0,
-        "A": 0
-      },
-      "Left": {
-        "R": 0,
-        "G": 0,
-        "B": 0,
-        "A": 0
-      }
-    },
-    "Radii": [
-      0,
-      0,
-      0,
-      0
-    ]
-  },
-  {
     "Op": "clip-push",
     "ID": "root/p0:5:input",
     "Rect": {
@@ -330,6 +275,61 @@
       "Right": 0,
       "Bottom": 0,
       "Left": 0
+    },
+    "Colors": {
+      "Top": {
+        "R": 0,
+        "G": 0,
+        "B": 0,
+        "A": 0
+      },
+      "Right": {
+        "R": 0,
+        "G": 0,
+        "B": 0,
+        "A": 0
+      },
+      "Bottom": {
+        "R": 0,
+        "G": 0,
+        "B": 0,
+        "A": 0
+      },
+      "Left": {
+        "R": 0,
+        "G": 0,
+        "B": 0,
+        "A": 0
+      }
+    },
+    "Radii": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "Op": "outline",
+    "ID": "root/p0:5:input",
+    "Rect": {
+      "X": 0,
+      "Y": 0,
+      "W": 120,
+      "H": 28
+    },
+    "Color": {
+      "R": 1,
+      "G": 0,
+      "B": 0,
+      "A": 1
+    },
+    "Opacity": 1,
+    "Widths": {
+      "Top": 2,
+      "Right": 2,
+      "Bottom": 2,
+      "Left": 2
     },
     "Colors": {
       "Top": {

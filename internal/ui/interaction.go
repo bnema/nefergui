@@ -824,6 +824,17 @@ func (r *runtime) apply(in platformInput) {
 						r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "text", Text: in.Key.Text})
 						changed = true
 					}
+				case "escape":
+					if r.composing(e.identity) {
+						break
+					}
+					// Escape drops a keyboard focus ring; the app still sees the key.
+					if !in.Key.Repeat && s.visible && r.setFocus(nil, false) {
+						changed = true
+					}
+					if r.unconsumedKey(in.Key) {
+						changed = true
+					}
 				case "return", "kp_enter":
 					if e.typ == "textarea" {
 						if !r.composing(e.identity) {
@@ -897,6 +908,10 @@ func (r *runtime) apply(in platformInput) {
 				s.space = nil
 				changed = true
 			} else {
+				// Escape drops a keyboard focus ring; the app still sees the key.
+				if !in.Key.Repeat && s.visible && r.setFocus(nil, false) {
+					changed = true
+				}
 				unconsumed = true
 			}
 		case "return", "kp_enter":

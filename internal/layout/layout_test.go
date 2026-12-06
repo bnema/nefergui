@@ -835,3 +835,23 @@ func TestColumnItemMinimumClamps(t *testing.T) {
 		})
 	}
 }
+
+// An outline paints over the box's children, as in CSS: a child's background
+// must not hide a focus ring.
+func TestOutlinePaintsAfterChildren(t *testing.T) {
+	en := css.Compile(css.UA(), css.Parse(`panel {width: 40px; height: 20px; outline: 2px solid blue} child {width: 40px; height: 20px; background: red}`))
+	parent := en.Compute(&css.Element{Type: "panel"}, nil)
+	child := en.Compute(&css.Element{Type: "child"}, parent)
+	out, err := Layout(node("panel", Box, *parent.Style, node("child", Box, *child.Style)), Options{Width: 100, Height: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ops []string
+	for _, cmd := range out.Display {
+		ops = append(ops, cmd.Op+":"+cmd.ID)
+	}
+	want := []string{"rect:child", "outline:panel"}
+	if !reflect.DeepEqual(ops, want) {
+		t.Fatalf("display order %v, want %v", ops, want)
+	}
+}
