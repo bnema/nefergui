@@ -327,12 +327,14 @@ func TestSplitOutOfFocus(t *testing.T) {
 			r.width, r.height = 640, 480
 			size := 120.0
 			var splitter *element
+			var changed bool
 			view := func(f *Frame) {
 				root := f.Root()
 				root.Button("before", Key("before"))
 				opts := append([]ContainerOption{Key("split"), Inline("width:400px;height:300px")}, tt.opts...)
-				first, _, _ := root.SplitPane(Horizontal, &size, 0, math.Inf(1), opts...)
+				first, _, ev := root.SplitPane(Horizontal, &size, 0, math.Inf(1), opts...)
 				splitter = first.element.parent.children[1]
+				changed = ev.Changed()
 				root.Button("after", Key("after"))
 			}
 			build := func() { r.Redraw(); r.Build(view) }
@@ -371,8 +373,8 @@ func TestSplitOutOfFocus(t *testing.T) {
 			}
 			r.route(key("Right"))
 			build()
-			if size != tt.keySize {
-				t.Fatalf("size after Right %g, want %g", size, tt.keySize)
+			if size != tt.keySize || changed != (tt.keySize != 120) {
+				t.Fatalf("after Right: size=%g changed=%v, want %g and %v", size, changed, tt.keySize, tt.keySize != 120)
 			}
 			size = 120
 			r.state.focus = nil
@@ -386,13 +388,19 @@ func TestSplitOutOfFocus(t *testing.T) {
 			} {
 				r.route(in)
 				build()
+				if changed != (in.Kind == "motion" && in.X != x) {
+					t.Fatalf("%s at %g: unexpected ChangeEvent %v", in.Kind, in.X, changed)
+				}
 			}
 			if size != 150 {
 				t.Fatalf("drag size %g, want 150", size)
 			}
-			kept := r.state.focus != nil && r.state.focus.key == "before"
-			if kept != tt.pressKeep {
-				t.Fatalf("focus kept on before: %v, want %v (focus %v)", kept, tt.pressKeep, r.state.focus)
+			wantFocus := splitter.identity
+			if tt.pressKeep {
+				wantFocus = r.Target(0)
+			}
+			if r.state.focus != wantFocus {
+				t.Fatalf("focus after drag = %q, want %q", idKey(r.state.focus), idKey(wantFocus))
 			}
 		})
 	}
@@ -413,8 +421,10 @@ func TestSplitKeyAfterOptOut(t *testing.T) {
 			r := newRuntime()
 			r.width, r.height = 640, 480
 			size, focusable := 120.0, true
+			var changed bool
 			view := func(f *Frame) {
-				f.Root().SplitPane(Horizontal, &size, 0, math.Inf(1), Key("split"), Inline("width:400px;height:300px"), Focusable(focusable))
+				_, _, ev := f.Root().SplitPane(Horizontal, &size, 0, math.Inf(1), Key("split"), Inline("width:400px;height:300px"), Focusable(focusable))
+				changed = ev.Changed()
 			}
 			build := func() { r.Redraw(); r.Build(view) }
 			build()
@@ -424,8 +434,15 @@ func TestSplitKeyAfterOptOut(t *testing.T) {
 			r.route(key("Right"))
 			focusable = tt.focusable
 			build()
-			if size != tt.want {
-				t.Fatalf("size %g, want %g", size, tt.want)
+			if size != tt.want || changed != tt.focusable {
+				t.Fatalf("size=%g changed=%v, want %g and %v", size, changed, tt.want, tt.focusable)
+			}
+			var wantFocus *identity
+			if tt.focusable {
+				wantFocus = r.Target(0, 1)
+			}
+			if r.state.focus != wantFocus {
+				t.Fatalf("focus after queued key = %q, want %q", idKey(r.state.focus), idKey(wantFocus))
 			}
 		})
 	}

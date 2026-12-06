@@ -20,7 +20,11 @@ func TestOptionCompileFailures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer func() { _ = os.RemoveAll(dir) }()
+			t.Cleanup(func() {
+				if err := os.RemoveAll(dir); err != nil {
+					t.Errorf("remove compile-failure package %s: %v", dir, err)
+				}
+			})
 			if err = os.WriteFile(filepath.Join(dir, "bad.go"), src, 0600); err != nil {
 				t.Fatal(err)
 			}

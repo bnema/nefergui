@@ -186,6 +186,11 @@ func TestFocusWithin(t *testing.T) {
 			tt.act(r, m)
 			if tt.render {
 				r.Invalidate()
+				ok, err := r.Render(&out, m, focusView)
+				require.NoError(t, err)
+				require.True(t, ok)
+				require.False(t, m.inView, "RequestFocus is pending during the requesting build")
+				require.True(t, r.FocusWithin("b"), "RequestFocus applies at commit")
 				settle()
 			}
 			require.Equal(t, tt.a, r.FocusWithin("a"), "a")

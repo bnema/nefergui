@@ -188,3 +188,30 @@ func TestContextMenuOptions(t *testing.T) {
 		t.Fatalf("panel at %v,%v after a right-click, want 30,20", b1.X, b1.Y)
 	}
 }
+
+func TestContextMenuRequestFocusDiagnostic(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		options []MenuOption
+		ignored bool
+	}{
+		{name: "no options"},
+		{name: "RequestFocus only", options: []MenuOption{RequestFocus(true)}, ignored: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := selectRuntime()
+			r.Build(func(f *Frame) {
+				area, _ := f.Root().Pressable()
+				area.ContextMenu(tc.options...)
+			})
+			diags := r.frame.Diagnostics()
+			if tc.ignored && debugDiagnostics {
+				if len(diags) != 1 || diags[0] != "ContextMenu ignores Key, RequestFocus and Tooltip" {
+					t.Fatalf("expected RequestFocus diagnostic, got %q", diags)
+				}
+			} else if len(diags) != 0 {
+				t.Fatalf("unexpected diagnostics %q", diags)
+			}
+		})
+	}
+}
