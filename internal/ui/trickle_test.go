@@ -3,11 +3,13 @@ package ui
 import (
 	"math"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"bnema.dev/nefergui/internal/edit"
+	"bnema.dev/nefergui/internal/text"
 )
 
 // clicks routes n complete primary clicks at x, y without building between them.
@@ -563,5 +565,148 @@ func TestTrickleEnterRepeatAndCompositionDoNotSubmit(t *testing.T) {
 	drain(t, r, view)
 	if submits != 1 {
 		t.Fatalf("Enter during composition submitted: %d", submits)
+	}
+}
+
+func TestTrickleInterceptReplay(t *testing.T) {
+	for _, tc := range []struct {
+		name, events string
+		want         []string // interception sequence at receipt, then after each commit
+		text         string
+	}{
+		{name: "press then key", events: "pk", want: []string{"p1 k2"}, text: "x"},
+		{name: "activation then key", events: "prk", want: []string{"p1 r1", "p1 r1 k1"}},
+		{name: "Tab then key", events: "tk", want: []string{"t1 k2"}, text: "x"},
+		{name: "two presses then key", events: "psk", want: []string{"p1 s2 k2"}, text: "x"},
+		{name: "hook focus", events: "fk", want: []string{"f1", "f1 k2"}, text: "x"},
+		{name: "hook focus during replay", events: "bfk", want: []string{"b1", "b1 f1", "b1 f1 k2"}, text: "x"},
+		{name: "replayed activation stops replay", events: "bprk", want: []string{"b1", "b1 p1 r1", "b1 p1 r1 k1"}},
+		{name: "consumed replay transition", events: "bcek", want: []string{"b1", "b1 c1 e1", "b1 c1 e1 k1"}},
+		{name: "mutated replay key", events: "fmk", want: []string{"f1", "f1 m2 k2"}, text: "yx"},
+		{name: "focus-out discards unseen", events: "fko", want: []string{"f1 o1", "f1 o1"}},
+		{name: "nil hook", events: "prk", want: []string{"", ""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var rd *Renderer
+			var seen []string
+			var value string
+			var hits int
+			cfg := RendererConfig{}
+			if tc.name != "nil hook" {
+				cfg.Intercept = func(ev *Input) bool {
+					var tag rune
+					switch ev.Kind {
+					case InputPointerPress:
+						tag = 'p'
+						if ev.Button == pointerSecondary {
+							tag = 's'
+						} else if ev.Repeat {
+							tag = 'c'
+						}
+					case InputPointerRelease:
+						tag = 'r'
+					case InputFocusOut:
+						tag = 'o'
+					case InputKey:
+						tag = rune(ev.Keysym)
+						switch ev.Keysym {
+						case keysymTab:
+							tag = 't'
+						case keysymReturn:
+							tag = 'e'
+						}
+					}
+					focus := '0'
+					if rd.FocusWithin("first") {
+						focus = '1'
+					} else if rd.FocusWithin("second") {
+						focus = '2'
+					}
+					seen = append(seen, string([]rune{tag, focus}))
+					switch tag {
+					case 'b':
+						rd.Focus("first")
+						return true
+					case 'f':
+						rd.Focus("second")
+						return true
+					case 'c':
+						return true
+					case 'm':
+						if string(ev.Text) != "z" || ev.Modifiers != ModCapsLock || ev.Time != time.Second {
+							t.Errorf("replay lost public input fields: %+v", ev)
+						}
+						ev.Text[0] = 'y'
+					case 'k':
+						if string(ev.Text) != "x" {
+							t.Errorf("replayed text = %q, want x", ev.Text)
+						}
+					}
+					return false
+				}
+			}
+			var err error
+			rd, err = newRenderer(cfg, newMocktarget(t), text.DirectorySource("../../testdata/fonts"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := rd.rt
+			r.styles = pressRuntime(`input{display:block;width:100px;height:20px}`).styles
+			view := func(f *Frame) {
+				root := f.Root()
+				if root.Button("First", Key("first")).Activated() {
+					hits++
+				}
+				root.Input("Second", &value, Key("second"))
+			}
+			r.Build(view)
+			r.route(key("Tab"))
+			settle(r, view)
+			for _, tag := range tc.events {
+				ev := Input{Kind: InputKey, Keysym: uint32(tag), Pressed: true}
+				switch tag {
+				case 'p', 's', 'r':
+					ev = Input{Kind: InputPointerPress, X: 5, Y: 25, Button: pointerPrimary}
+					if tc.events == "prk" || tc.events == "bprk" {
+						ev.Y = 5
+					}
+					switch tag {
+					case 'r':
+						ev.Kind = InputPointerRelease
+					case 's':
+						ev.Button = pointerSecondary
+					}
+				case 't':
+					ev.Keysym = keysymTab
+				case 'c':
+					ev.Kind, ev.X, ev.Y, ev.Button, ev.Repeat = InputPointerPress, 5, 25, pointerPrimary, true
+				case 'e':
+					ev.Keysym = keysymReturn
+				case 'k':
+					ev.Text = []byte("x")
+				case 'm':
+					ev.Text, ev.Modifiers, ev.Time = []byte("z"), ModCapsLock, time.Second
+				case 'o':
+					ev.Kind = InputFocusOut
+				}
+				rd.Input(&ev)
+				clear(ev.Text) // the caller can reuse its buffer as soon as Input returns
+			}
+			for i, want := range tc.want {
+				if i > 0 {
+					r.Build(view)
+				}
+				if got := strings.Join(seen, " "); got != want {
+					t.Fatalf("after %d commits: intercepted %q, want %q", i, got, want)
+				}
+			}
+			settle(r, view)
+			if wantActivation := strings.Contains(tc.events, "pr") || strings.Contains(tc.events, "e"); (hits == 1) != wantActivation || hits > 1 {
+				t.Errorf("button activations = %d, want exactly one: %v", hits, wantActivation)
+			}
+			if got := strings.Join(seen, " "); got != tc.want[len(tc.want)-1] || value != tc.text {
+				t.Errorf("final sequence = %q, input text = %q, want %q", got, value, tc.text)
+			}
+		})
 	}
 }

@@ -735,7 +735,7 @@ func TestRendererIntercept(t *testing.T) {
 		{name: "rewrite button", mode: "rewrite", click: true, calls: 2, hits: 1},
 		{name: "modifier omitted", mode: "pass", key: 0xffe1},
 		{name: "nil hook", key: keysymReturn, hits: 1},
-		{name: "focus and hold next key", mode: "focus", key: 'f', calls: 1},
+		{name: "focus and hold next key", mode: "focus", key: 'f', calls: 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tg := newMocktarget(t)
@@ -751,6 +751,9 @@ func TestRendererIntercept(t *testing.T) {
 					case "rewrite":
 						ev.Button = pointerPrimary
 					case "focus":
+						if ev.Keysym != 'f' {
+							return false
+						}
 						if !rd.FocusWithin("first") || !rd.HitWithin(5, 5, "first") {
 							t.Error("hook must see the committed layout and current focus")
 						}

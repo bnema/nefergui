@@ -15,6 +15,8 @@ import (
 // platformInput is the UI-loop port. Coordinates and viewport dimensions are
 // logical pixels; the platform converts physical pointer coordinates once.
 type platformInput struct {
+	heldInput *Input // owned public event, only for replay interception
+
 	Kind                 string // motion, press, release, axis, leave, key, focus-in, focus-out, resize
 	X, Y, DX, DY         float64
 	Width, Height, Scale float64
@@ -460,13 +462,21 @@ func (r *runtime) applyHeld() bool {
 		if r.waits(t) {
 			break
 		}
-		r.transitions |= t
 		n++
-		r.mu.Unlock()
-		r.apply(in)
-		r.mu.Lock()
+		if in.heldInput != nil {
+			// Admission is against the current focus. Intercept without mu;
+			// only this event is admitted if the hook installs a barrier.
+			r.mu.Unlock()
+			r.replayInput(in)
+			r.mu.Lock()
+		} else {
+			r.transitions |= t
+			r.mu.Unlock()
+			r.apply(in)
+			r.mu.Lock()
+		}
 	}
-	rest := copy(r.held, r.held[n:])
+	rest := copy(r.held, r.held[min(n, len(r.held)):])
 	clear(r.held[rest:])
 	r.held = r.held[:rest]
 	if now := time.Now(); r.deadline.IsZero() || r.deadline.After(now) {

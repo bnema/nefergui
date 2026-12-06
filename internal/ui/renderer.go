@@ -59,12 +59,11 @@ type RendererConfig struct {
 	Clipboard   Clipboard
 	IME         IME
 
-	// Intercept runs on the owner goroutine before immediate input is applied,
+	// Intercept runs on the owner goroutine before input is applied (including replay after a commit),
 	// without the runtime lock. Return true to consume the event, or edit it
 	// in place before returning false. The callback may call Focus,
 	// FocusWithin, HitWithin, and Invalidate, but must not call Input or
-	// retain the event or its Text. Modifier-only keys and held events do
-	// not invoke the callback.
+	// retain the event or its Text. Modifier-only keys do not invoke it.
 	Intercept func(*Input) bool
 }
 
@@ -197,7 +196,11 @@ func newRenderer(cfg RendererConfig, t target, fonts text.FontSource) (*Renderer
 	if cfg.IME != nil {
 		rt.ime = cfg.IME
 	}
-	return &Renderer{rt: rt, target: t, scale: 1, intercept: cfg.Intercept}, nil
+	r := &Renderer{rt: rt, target: t, scale: 1, intercept: cfg.Intercept}
+	if cfg.Intercept != nil {
+		rt.replayInput = r.replayInput
+	}
+	return r, nil
 }
 
 // Wake returns a channel signaled when work arrives from another goroutine
@@ -324,36 +327,69 @@ func (r *Renderer) Input(ev *Input) bool {
 	if !ok {
 		return false
 	}
-	immediate := r.intercept != nil && !r.rt.inputWaits(in)
-	if immediate {
-		// Decide whether to hold before invoking the hook. An intercepted
-		// event goes straight to application, never back into the held queue
-		// (even if the callback calls Focus or rewrites the event).
-		if r.intercept(ev) {
-			return r.inputNeedsFrame()
-		}
-		in, ok = convertInput(ev)
-		if !ok {
-			return r.inputNeedsFrame()
-		}
-	}
-	switch in.Kind {
-	case "key":
-		in.Key.Text = string(ev.Text)
-	case "axis":
-		in.Time = r.eventTime(ev.Time, time.Now())
-	case "reset":
-		r.rt.route(platformInput{Kind: "leave"})
-		in.Kind = "focus-out"
-	}
-	if immediate {
-		r.rt.routeImmediate(in)
+	if r.intercept == nil {
+		r.routeInput(ev, in, false, time.Time{})
+	} else if r.rt.inputWaits(in) {
+		// Only unseen events enter the held queue. Copy the full event
+		// because the caller owns both the struct and its Text buffer.
+		saved := *ev
+		saved.Text = slices.Clone(ev.Text)
+		in.heldInput = &saved
+		r.routeInput(ev, in, false, time.Time{})
 	} else {
-		// With a hook configured, only events not yet intercepted can enter
-		// the held queue; replay is the future interception point for them.
-		r.rt.route(in)
+		r.interceptInput(ev, platformInput{})
 	}
 	return r.inputNeedsFrame()
+}
+
+func (r *Renderer) replayInput(in platformInput) {
+	r.interceptInput(in.heldInput, in)
+}
+
+func (r *Renderer) interceptInput(ev *Input, original platformInput) {
+	kind, timestamp := ev.Kind, ev.Time
+	if r.intercept(ev) {
+		return
+	}
+	in, ok := convertInput(ev)
+	if !ok {
+		return
+	}
+	if ev.Kind == kind && ev.Time == timestamp {
+		in.Time = original.Time
+	}
+	// Never route an intercepted event back into the held queue, even
+	// when its callback installs a barrier or changes the transition.
+	r.routeInput(ev, in, true, original.Time)
+}
+
+func (r *Renderer) routeInput(ev *Input, in platformInput, admitted bool, receipt time.Time) {
+	switch in.Kind {
+	case "key":
+		if in.heldInput == nil {
+			in.Key.Text = string(ev.Text)
+		}
+	case "axis":
+		if in.Time.IsZero() {
+			in.Time = r.eventTime(ev.Time, time.Now())
+		}
+	case "press", "release":
+		if in.Time.IsZero() {
+			in.Time = receipt
+		}
+	case "reset":
+		if admitted {
+			r.rt.routeImmediate(platformInput{Kind: "leave"})
+		} else {
+			r.rt.route(platformInput{Kind: "leave"})
+		}
+		in.Kind = "focus-out"
+	}
+	if admitted {
+		r.rt.routeImmediate(in)
+	} else {
+		r.rt.route(in)
+	}
 }
 
 func (r *Renderer) inputNeedsFrame() bool {

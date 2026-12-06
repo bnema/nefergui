@@ -34,6 +34,7 @@ type runtime struct {
 	buildMu              sync.Mutex
 	mu                   sync.Mutex
 	pending              []inputEvent
+	replayInput          func(platformInput)        // renderer applies an admitted public event
 	held                 []platformInput            // input waiting for the next build (see route)
 	transitions          uint8                      // down/up transitions and activation barrier since the last build
 	focusKeyRequest      string                     // last Renderer.Focus request, guarded by mu
