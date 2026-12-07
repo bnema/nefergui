@@ -523,12 +523,6 @@ func (r *runtime) rescalePointer(factor float64) {
 	for _, w := range r.widgets {
 		w.x, w.y = w.x*factor, w.y*factor // NaN still marks an element-anchored menu
 	}
-	for i := range r.pending {
-		e := &r.pending[i]
-		if e.Kind == "secondary" && e.Target != nil && e.Target.typ == "pressable" {
-			e.X, e.Y = e.X*factor, e.Y*factor
-		}
-	}
 	s := &r.state
 	for _, a := range s.motion {
 		a.x.rescaleFling(factor)
@@ -542,39 +536,45 @@ func (r *runtime) rescalePointer(factor float64) {
 		}
 		d.reanchor = true
 	}
-	if s.down && s.button == pointerPrimary && (s.pressList != nil || s.capture != nil && pressLike(s.capture.typ)) {
+	heldPress := s.down && s.button == pointerPrimary && (s.pressList != nil || s.capture != nil && pressLike(s.capture.typ))
+	// The frame clears these edges when it takes the gesture snapshot.
+	if heldPress || s.pressed != nil || s.released != nil || s.listPressed != nil || s.listReleased != nil {
 		s.pressX, s.pressY = s.pressX*factor, s.pressY*factor
+	}
+	if heldPress {
 		// Preserve the 4px threshold in the space where the press began.
 		s.dragSlop *= factor
 	}
-	if s.down && s.button == pointerPrimary && s.capture != nil && pressLike(s.capture.typ) {
-		resize := s.dragged && (s.capture.typ == "splitter" || s.capture.typ == "colresizer")
-		seq := s.pressSeq
-		if resize {
-			// Start from the host's next size, not the pre-zoom baseline
-			// plus the distance the pointer had already traveled.
-			s.pressX, s.pressY = s.x, s.y
-			s.pressSeq++
-			s.sampleResizeBaseline = true
-		}
-		n := 0
-		for _, e := range r.pending {
-			if e.Kind == "drag" && e.Seq == seq {
-				// The fresh resize baseline supersedes pre-zoom motion.
-				// Sample the app's size in the zoom build instead.
-				if resize {
-					continue
-				}
-				e.X, e.Y = e.X*factor, e.Y*factor
-			} else if e.Kind == "double-activate" && e.Target.same(s.capture) {
-				e.X, e.Y = e.X*factor, e.Y*factor
-			}
-			r.pending[n] = e
-			n++
-		}
-		clear(r.pending[n:])
-		r.pending = r.pending[:n]
+	if s.listReleased != nil {
+		s.listEndX, s.listEndY = s.listEndX*factor, s.listEndY*factor
 	}
+	if s.listSecondary != nil {
+		s.listSecondaryX, s.listSecondaryY = s.listSecondaryX*factor, s.listSecondaryY*factor
+	}
+	seq := s.pressSeq
+	resize := heldPress && s.dragged && s.capture != nil && (s.capture.typ == "splitter" || s.capture.typ == "colresizer")
+	if resize {
+		s.pressX, s.pressY = s.x, s.y
+		s.pressSeq++
+		s.sampleResizeBaseline = true
+	}
+	n := 0
+	for _, e := range r.pending {
+		switch e.Kind {
+		case "drag":
+			// The zoom build's fresh resize baseline supersedes this motion.
+			if resize && e.Seq == seq {
+				continue
+			}
+			e.X, e.Y = e.X*factor, e.Y*factor
+		case "drag-end", "double-activate", "secondary":
+			e.X, e.Y = e.X*factor, e.Y*factor
+		}
+		r.pending[n] = e
+		n++
+	}
+	clear(r.pending[n:])
+	r.pending = r.pending[:n]
 	s.clicks.x, s.clicks.y = s.clicks.x*factor, s.clicks.y*factor
 	s.textClicks.x, s.textClicks.y = s.textClicks.x*factor, s.textClicks.y*factor
 	r.rehitBar = true // the next commit hit-tests a resting pointer's scrollbar again

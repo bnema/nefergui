@@ -736,3 +736,86 @@ func TestPointerDeltaIgnoresZoomRounding(t *testing.T) {
 	require.Zero(t, pointerDelta(at, from))
 	require.InDelta(t, 1, pointerDelta(at+1, from), 1e-12)
 }
+
+func TestRendererRescaleUndeliveredPress(t *testing.T) {
+	for _, kind := range []string{"click", "drag", "row end", "row secondary", "double held", "double routed"} {
+		t.Run(kind, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newRowsPress()
+				r := h.r
+				rd := &Renderer{rt: r}
+				var ev PressEvent
+				view := h.view
+				if kind != "row end" && kind != "row secondary" {
+					view = func(f *Frame) { _, ev = f.Root().Pressable(Inline("width:300px;height:200px")) }
+					r.Redraw()
+					settle(r, view)
+				}
+				at := time.Now()
+				send := func(k string, x, y float64, button uint32) {
+					r.route(platformInput{Kind: k, X: x, Y: y, Button: button, Time: at})
+				}
+				const primary = pointerPrimary
+				x, y := 100.0, 30.0
+				switch kind {
+				case "row secondary":
+					send("press", x, y, pointerSecondary)
+					send("motion", x, y+20, 0) // the secondary point is not the current point
+				case "double held", "double routed":
+					send("press", x, y, primary)
+					settle(r, view)
+					send("release", x, y, primary)
+					settle(r, view)
+					if kind == "double held" {
+						rd.Focus("missing")
+					}
+					send("press", x, y, primary)
+					if kind == "double held" {
+						require.Len(t, r.held, 1)
+					} else {
+						require.NotEmpty(t, r.pending)
+					}
+				default:
+					send("press", x, y, primary)
+					settle(r, view)
+					if kind != "click" {
+						y += 40
+						send("motion", x, y, 0)
+					}
+					send("release", x, y, primary)
+					require.False(t, r.state.down)
+				}
+				rd.RescalePointer(0.5)
+				require.True(t, r.Build(view))
+				if kind == "double held" {
+					require.True(t, r.Build(view))
+				}
+				if kind == "row end" || kind == "row secondary" {
+					ev = h.press
+				}
+				px, py := ev.Pointer()
+				require.Equal(t, x/2, px)
+				require.Equal(t, y/2, py)
+				if kind == "row secondary" {
+					require.True(t, ev.SecondaryPressed())
+					return
+				}
+				ox, oy := ev.Origin()
+				require.Equal(t, 50.0, ox)
+				require.Equal(t, 15.0, oy)
+				switch kind {
+				case "double held", "double routed":
+					require.True(t, ev.Held())
+					require.Equal(t, 2, ev.Clicks())
+					require.True(t, ev.DoubleActivated())
+				default:
+					require.True(t, ev.Released())
+					require.Equal(t, kind != "click", ev.DragEnded())
+					rd.RescalePointer(0.5)
+					require.Equal(t, 50.0, r.state.pressX, "delivered origin must not rescale again")
+					require.Equal(t, 15.0, r.state.pressY)
+				}
+			})
+		})
+	}
+}
