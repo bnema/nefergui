@@ -306,7 +306,7 @@ func (r *Renderer) Focus(key string) {
 // does nothing. Focus-out and reset do not cancel an installed hold: input
 // after them waits for the next build too.
 func (r *Renderer) HoldInput() {
-	if r.closed || !r.rt.frame.active { // the view runs on the owner goroutine
+	if r.closed || !r.rt.viewing { // the view runs on the owner goroutine, without the lock
 		return
 	}
 	r.rt.mu.Lock()

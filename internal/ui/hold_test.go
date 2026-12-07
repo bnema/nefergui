@@ -3,6 +3,8 @@ package ui
 import (
 	"testing"
 	"testing/synctest"
+
+	"github.com/stretchr/testify/mock"
 )
 
 // A click on "Open" switches documents; its build still lays out the old
@@ -214,6 +216,57 @@ func TestRendererHoldInputLifetime(t *testing.T) {
 				settle(r, view)
 				if r.holdInput || r.transitions&transitionBarrier != 0 || len(r.held) != 0 {
 					t.Error("the hold outlived the next build")
+				}
+			})
+		})
+	}
+}
+
+// HoldInput from the commit (an IME port called with the runtime lock
+// held) or from a layout that fails does nothing.
+func TestRendererHoldInputOutsideTheView(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(t *testing.T, r *runtime, rd *Renderer)
+	}{
+		{"from an IME callback during the commit", func(t *testing.T, r *runtime, rd *Renderer) {
+			ime := NewMockIME(t)
+			called := false
+			ime.EXPECT().Enable().Run(func() { called = true; rd.HoldInput() }).Maybe()
+			ime.EXPECT().Disable().Maybe()
+			ime.EXPECT().Surrounding(mock.Anything, mock.Anything, mock.Anything).Maybe()
+			ime.EXPECT().CursorRect(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Maybe()
+			ime.EXPECT().ContentType(mock.Anything, mock.Anything).Maybe()
+			r.ime = ime
+			value := ""
+			view := func(f *Frame) { f.Root().Input("", &value, Key("in"), RequestFocus(true)) }
+			r.Build(view)
+			settle(r, view)
+			if !called {
+				t.Fatal("the IME was not enabled")
+			}
+		}},
+		{"from a view whose layout fails", func(t *testing.T, r *runtime, rd *Renderer) {
+			view := func(f *Frame) {
+				rd.HoldInput()
+				n := f.Root()
+				for range 300 { // deeper than layout allows
+					n = n.Box()
+				}
+			}
+			if r.Build(view) || r.layoutErr == nil {
+				t.Fatal("the deep layout committed")
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := dialogRuntime()
+				rd := &Renderer{rt: r}
+				tc.run(t, r, rd)
+				r.Build(func(f *Frame) { f.Root() })
+				if r.holdInput || r.transitions&transitionBarrier != 0 {
+					t.Fatal("a hold was installed")
 				}
 			})
 		})

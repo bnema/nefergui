@@ -42,6 +42,7 @@ type runtime struct {
 	focusKeyRequest      string                     // last Renderer.Focus request, guarded by mu
 	holdInput            bool                       // Renderer.HoldInput: this build's commit keeps input waiting; guarded by mu
 	rehitBar             bool                       // RescalePointer: the next commit recomputes a passive scrollbar hover; guarded by mu
+	viewing              bool                       // the view callback runs; owner goroutine only
 	layerScratch         []*element                 // visibleLayers storage, guarded by mu
 	paintCmds            []layout.Command           // paintIndicators: deferred commands
 	deferred             []deferredPaint            // paintIndicators: runs of paintCmds
@@ -229,7 +230,11 @@ func (r *runtime) Build(view func(*Frame)) bool {
 			panic(recovered)
 		}
 	}()
-	view(f)
+	func() {
+		r.viewing = true
+		defer func() { r.viewing = false }()
+		view(f)
+	}()
 	f.buildTooltip()
 	arena.layers = f.layers // keep the grown storage for reuse
 	r.menus = f.menus
