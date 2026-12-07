@@ -1258,17 +1258,28 @@ func flexBounds(s css.Style, main bool, basis, inset float64) (float64, float64)
 	return low, math.Max(low, high)
 }
 
+func (it flexItem) hypotheticalMain() float64 {
+	return math.Max(it.min, math.Min(it.base, it.max))
+}
+
 // resolveFlex freezes violating items, then redistributes the remaining free
 // space among unfrozen items. Shrink weights always use the original base.
 func resolveFlex(items []flexItem, available float64) {
 	total := 0.0
-	for i := range items {
-		it := &items[i]
-		it.size = it.base
-		it.frozen = false
-		total += it.base + it.marginMain
+	for _, it := range items {
+		total += it.hypotheticalMain() + it.marginMain
 	}
 	grow := available > total
+	for i := range items {
+		it := &items[i]
+		hypothetical := it.hypotheticalMain()
+		it.frozen = grow && (it.grow == 0 || it.base > hypothetical) ||
+			!grow && (it.shrink == 0 || it.base < hypothetical)
+		it.size = it.base
+		if it.frozen {
+			it.size = hypothetical
+		}
+	}
 	// Each pass freezes at least one violator, or all remaining items.
 	for range items {
 		free, weight, factors := available, 0.0, 0.0
@@ -1357,13 +1368,16 @@ func (c context) wrapCross(line []flexItem, crossSize float64, depth int) error 
 
 func (c context) flexLineEnds(items []flexItem, mainSize, gap float64, wrap bool) []int {
 	// Each line is a run of consecutive items; ends holds each line's end index.
+	if !wrap && len(items) > 0 {
+		return append(c.arena.flexEnds.take(1), len(items))
+	}
 	ends := c.arena.flexEnds.take(len(items))
 	start, used := 0, 0.0
 	for i, item := range items {
 		// Collect by hypothetical outer size; flex resolution still uses base.
-		outer := math.Max(item.min, math.Min(item.base, item.max)) + item.marginMain
+		outer := item.hypotheticalMain() + item.marginMain
 		if i > start {
-			if wrap && used+gap+outer > mainSize {
+			if used+gap+outer > mainSize {
 				ends = append(ends, i)
 				start, used = i, 0
 			} else {

@@ -61,13 +61,18 @@ func cappedWrappingRow() *Node {
 }
 
 func TestWrappingRowCollectsClampedItems(t *testing.T) {
-	out, err := Layout(cappedWrappingRow(), Options{Width: 200, Height: 800, TextEngine: naturalEngine(t)})
+	row := cappedWrappingRow()
+	row.Children[1].Style.FlexGrow = 1
+	out, err := Layout(row, Options{Width: 200, Height: 800, TextEngine: naturalEngine(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	a, b := out.Tree.Children[0], out.Tree.Children[1]
 	if a.Border.W != 100 || b.Border.Y != a.Border.Y || b.Border.X != a.Border.X+100 {
 		t.Fatalf("capped text and sibling must share a line: %v and %v", a.Border, b.Border)
+	}
+	if b.Border.W != 100 {
+		t.Fatalf("sibling width = %g, want 100", b.Border.W)
 	}
 }
 
@@ -84,5 +89,13 @@ func TestWrappingRowIntrinsicHeightIncludesCappedText(t *testing.T) {
 	text := a.Children[0]
 	if len(text.Lines) < 2 || b.Border.Y < text.Border.Y+text.Border.H {
 		t.Fatalf("next sibling at y=%v overlaps text %v (%d lines)", b.Border.Y, text.Border, len(text.Lines))
+	}
+}
+
+func TestUnwrappedFlexLineUsesConstantScratch(t *testing.T) {
+	c := newContext(Options{})
+	ends := c.flexLineEnds(make([]flexItem, 16), 200, 0, false)
+	if len(ends) != 1 || ends[0] != 16 || c.arena.flexEnds.need > 1 {
+		t.Fatalf("got line ends %v using %d scratch slots; want [16] using at most one slot", ends, c.arena.flexEnds.need)
 	}
 }
