@@ -466,3 +466,86 @@ func TestVirtualListRemapsTouchpadReleaseAtJoin(t *testing.T) {
 		require.InDelta(t, want, virtualOffset(h.count, h.rh, 200, m.Pos()), 1e-6)
 	})
 }
+
+func TestCappedWheelReversalUsesEventPosition(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newVirtual(1_000_000, 20)
+		id := idKey(h.list().identity)
+		vm := h.list().vm
+		h.r.setScroll(id, layout.Size{H: virtualScroll(h.count, h.rh, 200, 400)})
+		h.build()
+		h.r.route(wheel(120))
+		time.Sleep(10 * time.Millisecond)
+		h.r.route(wheel(120))
+		time.Sleep(30 * time.Millisecond)
+		h.r.route(wheel(-120))
+		m := h.r.state.motion[id].y
+		require.InDelta(t, 441.4, virtualOffset(vm.count, vm.row, vm.viewport, m.Pos()), 0.1)
+		require.InDelta(t, 401.4, virtualOffset(vm.count, vm.row, vm.viewport, m.Target()), 0.1)
+	})
+}
+
+func TestCappedViewportChangeReanchorsScrollbarDrag(t *testing.T) {
+	h := newVirtual(1_000_000, 20)
+	id := idKey(h.list().identity)
+	h.r.setScroll(id, layout.Size{H: virtualCap - 200})
+	h.build()
+	n := resultByID(h.r.output.Tree, id)
+	g, ok := h.r.barGeom(h.list(), n, true)
+	require.True(t, ok)
+	x, y := g.thumb.X+g.thumb.W/2, g.thumb.Y+g.thumb.H/2
+	h.r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary})
+	require.Equal(t, id, h.r.state.barDrag.bar.id)
+	// Shrinking the viewport leaves room for the old drag anchor to differ
+	// from the remapped offset without both clamping to the same edge.
+	h.listHeight = "height:100px"
+	h.build()
+	before := h.r.state.scroll[id].H
+	h.r.route(platformInput{Kind: "motion", X: x, Y: y})
+	require.Equal(t, before, h.r.state.scroll[id].H)
+}
+
+func TestCappedViewportChangeRemapsScrollByRequest(t *testing.T) {
+	h := newVirtual(1_000_000, 20)
+	id := idKey(h.list().identity)
+	h.r.setScroll(id, layout.Size{H: virtualScroll(h.count, h.rh, 200, 15_000_000)})
+	h.build()
+	h.r.Redraw()
+	require.True(t, h.r.Build(func(f *Frame) {
+		rows := f.Root().VirtualList(h.count, h.rh, nil, Key("vl"), Inline("height:400px"))
+		rows.ScrollBy(1000)
+		for i := rows.First(); i < rows.Last(); i++ {
+			rows.Row(i).Text("row")
+		}
+	}))
+	require.InDelta(t, 15_001_000, virtualOffset(h.count, h.rh, 400, h.r.frame.scrollReqs[0].target), 1e-6)
+}
+
+func TestCappedViewportSecondLayoutFailureRestoresInReverse(t *testing.T) {
+	h := newVirtual(1_000_000, 20)
+	id := idKey(h.list().identity)
+	original := layout.Size{H: virtualScroll(h.count, h.rh, 200, 1505)}
+	h.r.setScroll(id, original)
+	axes := h.r.scrollAxesFor(id)
+	motion := *axes
+	// Exercise the two commit stages directly so the test can inject a layout
+	// error on the second pass without adding a hook to the runtime.
+	list := &element{identity: h.list().identity, vm: virtualMapping{1_500_000, 20, 200}}
+	spacer := &element{}
+	list.children = []*element{{children: []*element{spacer}}}
+	f := &Frame{virtuals: []virtualRef{{scroll: list, remap: virtualRemap{h.list().vm, list.vm}}}}
+	undo := h.r.commitVirtualScrolls(f.virtuals)
+	input := &layout.Node{ID: id, Kind: layout.Scroll, HasFixedH: true, FixedH: 400}
+	opts := layout.Options{Width: 400, Height: 600}
+	out, err := layout.Layout(input, opts)
+	require.NoError(t, err)
+	undo, changed := h.r.remapVirtualViewports(f, &out, undo)
+	require.True(t, changed)
+	require.Len(t, undo, 2)
+	input.Kind = layout.Layer // a layer cannot be the layout root
+	_, err = layout.Layout(input, opts)
+	require.Error(t, err)
+	h.r.restoreVirtualScrolls(undo, scrollbarDrag{})
+	require.Equal(t, original, h.r.state.scroll[id])
+	require.Equal(t, motion, *axes)
+}
