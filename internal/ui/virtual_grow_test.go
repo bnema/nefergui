@@ -59,7 +59,7 @@ func TestVirtualListRemapsSettledScroll(t *testing.T) {
 func TestVirtualListRemapsWheelTarget(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		run := func(grow bool) int {
-			h := newVirtual(1_000_000, 20)
+			h := newVirtual(1_349_656, 20)
 			id := idKey(h.list().identity)
 			h.r.setScroll(id, layout.Size{H: 510})
 			var top int
@@ -69,18 +69,22 @@ func TestVirtualListRemapsWheelTarget(t *testing.T) {
 			h.r.route(wheel(600))
 			h.r.Build(view)
 			for i := 0; i < 30; i++ {
-				time.Sleep(16 * time.Millisecond)
-				if i == 2 && grow {
-					require.True(t, h.r.state.motion[id].y.Active())
-					h.count += 500_000
+				time.Sleep(40 * time.Millisecond)
+				// Partial model updates invalidate the view without sending input.
+				if i%3 == 1 && grow {
+					h.count += 9_234
 					h.r.Redraw()
 				}
 				h.r.Build(view)
-				if i == 2 && grow {
+				if i == 1 && grow {
 					require.True(t, h.r.state.motion[id].y.Active())
+					require.False(t, h.r.deadline.IsZero(), "count update must leave an animation frame scheduled")
 				}
 			}
 			require.False(t, h.r.state.motion[id].y.Active())
+			n := resultByID(h.r.output.Tree, id)
+			offset := virtualOffset(h.count, h.rh, n.Content.H, n.ScrollY)
+			require.InDelta(t, top, offset/h.rh, 1, "painted offset must reach the destination row")
 			return top
 		}
 		require.Equal(t, run(false), run(true))
