@@ -377,7 +377,7 @@ func expand(d Declaration) ([]Declaration, bool) {
 }
 func inherited(name string) bool {
 	switch name {
-	case "color", "font-family", "font-size", "font-weight", "font-style", "line-height", "text-align", "letter-spacing", "cursor", "accent-color", "scrollbar-color":
+	case "color", "font-family", "font-size", "font-weight", "font-style", "line-height", "text-align", "white-space", "letter-spacing", "cursor", "accent-color", "scrollbar-color":
 		return true
 	}
 	return false
@@ -418,7 +418,7 @@ func initial(name string) string {
 		return "16px"
 	case "font-weight":
 		return "400"
-	case "font-style", "letter-spacing", "line-height":
+	case "font-style", "letter-spacing", "line-height", "white-space":
 		return "normal"
 	case "text-align":
 		return "start"
@@ -592,7 +592,7 @@ func parseValue(name, s string, current Color, font, root float64) (Value, bool)
 		out.Length = resolveLen(l, font, root)
 		return out, ok && validLength(out.Length)
 	}
-	valid := map[string]string{"box-sizing": "content-box border-box", "display": "flex block none", "flex-direction": "row column", "flex-wrap": "nowrap wrap", "justify-content": "flex-start flex-end center space-between space-around space-evenly", "align-items": "stretch flex-start flex-end center", "align-self": "auto stretch flex-start flex-end center", "overflow-x": "visible hidden scroll auto", "overflow-y": "visible hidden scroll auto", "font-style": "normal italic oblique", "text-align": "start end left right center", "cursor": "auto default pointer text not-allowed col-resize row-resize", "scrollbar-width": "auto thin none"}
+	valid := map[string]string{"box-sizing": "content-box border-box", "display": "flex block none", "flex-direction": "row column", "flex-wrap": "nowrap wrap", "justify-content": "flex-start flex-end center space-between space-around space-evenly", "align-items": "stretch flex-start flex-end center", "align-self": "auto stretch flex-start flex-end center", "overflow-x": "visible hidden scroll auto", "overflow-y": "visible hidden scroll auto", "font-style": "normal italic oblique", "text-align": "start end left right center", "white-space": "normal nowrap", "cursor": "auto default pointer text not-allowed col-resize row-resize", "scrollbar-width": "auto thin none"}
 	if name == "outline-style" || strings.HasPrefix(name, "border-") && strings.HasSuffix(name, "-style") {
 		valid[name] = "none solid"
 	}

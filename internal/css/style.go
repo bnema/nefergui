@@ -88,7 +88,7 @@ type Style struct {
 	LineHeight                                                  Length
 	LineHeightNumber                                            float64
 	LineHeightKind                                              Keyword
-	TextAlign                                                   Keyword
+	TextAlign, WhiteSpace                                       Keyword
 	LetterSpacing                                               Length
 	LetterSpacingNormal                                         bool
 	Cursor                                                      Keyword
@@ -167,10 +167,11 @@ const (
 	p_accent_color
 	p_scrollbar_width
 	p_scrollbar_color
+	p_white_space
 	propertyCount
 )
 
-var propertyNames = [...]string{"color", "opacity", "background-color", "outline-width", "outline-style", "outline-color", "outline-offset", "box-shadow", "width", "height", "min-width", "min-height", "max-width", "max-height", "box-sizing", "display", "flex-direction", "flex-wrap", "flex-grow", "flex-shrink", "flex-basis", "row-gap", "column-gap", "justify-content", "align-items", "align-self", "overflow-x", "overflow-y", "font-family", "font-size", "font-weight", "font-style", "line-height", "text-align", "letter-spacing", "cursor", "margin-top", "padding-top", "border-top-width", "border-top-style", "border-top-color", "margin-right", "padding-right", "border-right-width", "border-right-style", "border-right-color", "margin-bottom", "padding-bottom", "border-bottom-width", "border-bottom-style", "border-bottom-color", "margin-left", "padding-left", "border-left-width", "border-left-style", "border-left-color", "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius", "accent-color", "scrollbar-width", "scrollbar-color"}
+var propertyNames = [...]string{"color", "opacity", "background-color", "outline-width", "outline-style", "outline-color", "outline-offset", "box-shadow", "width", "height", "min-width", "min-height", "max-width", "max-height", "box-sizing", "display", "flex-direction", "flex-wrap", "flex-grow", "flex-shrink", "flex-basis", "row-gap", "column-gap", "justify-content", "align-items", "align-self", "overflow-x", "overflow-y", "font-family", "font-size", "font-weight", "font-style", "line-height", "text-align", "letter-spacing", "cursor", "margin-top", "padding-top", "border-top-width", "border-top-style", "border-top-color", "margin-right", "padding-right", "border-right-width", "border-right-style", "border-right-color", "margin-bottom", "padding-bottom", "border-bottom-width", "border-bottom-style", "border-bottom-color", "margin-left", "padding-left", "border-left-width", "border-left-style", "border-left-color", "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius", "accent-color", "scrollbar-width", "scrollbar-color", "white-space"}
 
 func propertyIndex(n string) (propertyID, bool) {
 	switch n {
@@ -242,6 +243,8 @@ func propertyIndex(n string) (propertyID, bool) {
 		return p_line_height, true
 	case "text-align":
 		return p_text_align, true
+	case "white-space":
+		return p_white_space, true
 	case "letter-spacing":
 		return p_letter_spacing, true
 	case "cursor":
@@ -375,6 +378,8 @@ func (s *Style) set(n propertyID, v Value) {
 		s.LineHeightNumber = v.Number
 	case p_text_align:
 		s.TextAlign = keyword(v.Keyword)
+	case p_white_space:
+		s.WhiteSpace = keyword(v.Keyword)
 	case p_letter_spacing:
 		s.LetterSpacing = v.Length
 		s.LetterSpacingNormal = v.Keyword == "normal"
@@ -510,6 +515,8 @@ func (s *Style) value(n propertyID) Value {
 		v.Number = s.LineHeightNumber
 	case p_text_align:
 		v.Keyword = keywordNames[s.TextAlign]
+	case p_white_space:
+		v.Keyword = keywordNames[s.WhiteSpace]
 	case p_letter_spacing:
 		v.Length = s.LetterSpacing
 		if s.LetterSpacingNormal {

@@ -54,6 +54,7 @@ Notation: `L` = nonnegative length (`px|%|em|rem|0`), `S` = signed length, `C` =
 | font-style | normal, italic, oblique | normal | yes | text and descendants |
 | line-height | normal, nonnegative number, or L | normal | yes | text and descendants |
 | text-align | start, end, left, right, center | start | yes | text and descendants |
+| white-space | normal, nowrap (disables width-based wrapping) | normal | yes | text and descendants |
 | letter-spacing | normal or S (no %) | normal | yes | text and descendants |
 | cursor | auto, default, pointer, text, not-allowed, col-resize, row-resize | auto | yes | all |
 | accent-color | C | #3584e4 | yes | checkbox, radio, switch, slider and progress indicators |

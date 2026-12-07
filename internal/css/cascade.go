@@ -361,6 +361,7 @@ func (en *Engine) Compute(e *Element, parent *Computed) *Computed {
 		style.LineHeightNumber = p.style.LineHeightNumber
 		style.LineHeightKind = p.style.LineHeightKind
 		style.TextAlign = p.style.TextAlign
+		style.WhiteSpace = p.style.WhiteSpace
 		style.LetterSpacing = p.style.LetterSpacing
 		style.LetterSpacingNormal = p.style.LetterSpacingNormal
 		style.Cursor = p.style.Cursor
@@ -622,7 +623,7 @@ func isCurrentColorDefault(id propertyID) bool {
 
 func isInheritedID(id propertyID) bool {
 	switch id {
-	case p_color, p_font_family, p_font_size, p_font_weight, p_font_style, p_line_height, p_text_align, p_letter_spacing, p_cursor, p_accent_color, p_scrollbar_color:
+	case p_color, p_font_family, p_font_size, p_font_weight, p_font_style, p_line_height, p_text_align, p_white_space, p_letter_spacing, p_cursor, p_accent_color, p_scrollbar_color:
 		return true
 	}
 	return false

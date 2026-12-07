@@ -34,6 +34,7 @@ func TestDocumentedPropertyRows(t *testing.T) {
 		{"font-style", "italic", "solid"},
 		{"line-height", "1.5", "-1px"},
 		{"text-align", "center", "justify"},
+		{"white-space", "nowrap", "pre"},
 		{"letter-spacing", "-1px", "1%"},
 		{"cursor", "pointer", "grab"},
 		{"accent-color", "red", "notacolor"},
@@ -99,6 +100,30 @@ func TestDocumentedPropertyRows(t *testing.T) {
 			}
 			if !reflect.DeepEqual(*invalid, *initial) {
 				t.Errorf("invalid value %q changed style", r.invalid)
+			}
+		})
+	}
+}
+
+func TestWhiteSpaceInheritance(t *testing.T) {
+	for _, tc := range []struct {
+		name, parent, child string
+		want                Keyword
+	}{
+		{"default", "", "", KeywordNormal},
+		{"implicit inheritance", "white-space: NOWRAP", "", KeywordNowrap},
+		{"explicit inheritance", "white-space: nowrap", "white-space: inherit", KeywordNowrap},
+		{"unset inherits", "white-space: nowrap", "white-space: unset", KeywordNowrap},
+		{"normal overrides", "white-space: nowrap", "white-space: normal", KeywordNormal},
+		{"initial resets", "white-space: nowrap", "white-space: initial", KeywordNormal},
+		{"invalid value ignored", "white-space: nowrap", "white-space: pre", KeywordNowrap},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			engine := Compile(Sheet{}, Parse("box {"+tc.parent+"} text {"+tc.child+"}"))
+			parent := engine.Compute(&Element{Type: "box"}, nil)
+			got := engine.Compute(&Element{Type: "text"}, parent).Style.WhiteSpace
+			if got != tc.want {
+				t.Errorf("white-space = %s, want %s", keywordNames[got], keywordNames[tc.want])
 			}
 		})
 	}

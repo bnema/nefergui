@@ -161,6 +161,7 @@ func (r *runtime) layoutTree(e *element) *layout.Node {
 	*n = layout.Node{ID: idKey(e.identity), Kind: layoutKind(e), Content: e.text, ImageSize: e.imageSize, Image: e.image, NoWrap: e.typ == "input", Children: n.Children[:0], Spans: textSpans(n.Spans[:0], e)}
 	if e.computed != nil {
 		n.Style = e.computed.Style
+		n.NoWrap = n.NoWrap || n.Kind == layout.Text && n.Style.WhiteSpace == css.KeywordNowrap
 	}
 	n.Rect, n.HasRect = e.rect, e.hasRect
 	n.FixedW, n.FixedH, n.HasFixedW, n.HasFixedH = e.fixedW, e.fixedH, e.hasFixedW, e.hasFixedH

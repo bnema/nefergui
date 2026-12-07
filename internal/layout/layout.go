@@ -504,11 +504,7 @@ func (c context) natural(root *Node, availableW float64, definiteHeight bool) (S
 	if explicitW {
 		contentW = safe(w - insetW)
 	}
-	measureW := contentW
-	if root.Kind == Text && root.NoWrap {
-		measureW = 0
-	}
-	measured, _, err := c.intrinsicDepth(root, measureW, 1)
+	measured, _, err := c.intrinsicDepth(root, contentW, 1)
 	if err != nil {
 		return Size{}, err
 	}
@@ -632,6 +628,9 @@ func (c context) intrinsicDepth(n *Node, w float64, depth int) (Size, []text.Lin
 	st := style(n)
 	if err := validateStackRects(n, st); err != nil {
 		return Size{}, nil, err
+	}
+	if n.Kind == Text && n.NoWrap {
+		w = 0
 	}
 	if n.Measure != nil {
 		s, lines, err := n.Measure(w)
@@ -947,11 +946,7 @@ func (c context) place(n *Node, x, y, availableW, availableH float64, forcedW, f
 	}
 	w = safe(math.Max(w, insetW))
 	contentW := safe(w - insetW)
-	measureW := contentW
-	if n.Kind == Text && n.NoWrap {
-		measureW = 0
-	}
-	measured, lines, err := c.intrinsic(n, measureW)
+	measured, lines, err := c.intrinsic(n, contentW)
 	if err != nil {
 		return nil, err
 	}

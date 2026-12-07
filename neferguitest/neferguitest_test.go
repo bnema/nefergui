@@ -207,3 +207,22 @@ func TestFocusWithin(t *testing.T) {
 		})
 	}
 }
+
+func TestInheritedWhiteSpaceNoWrap(t *testing.T) {
+	r, err := neferguitest.NewRenderer(nefergui.RendererConfig{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, r.Close()) })
+	view := func(f *nefergui.Frame, whiteSpace *string) {
+		root := f.Root(nefergui.Inline("display:flex; flex-direction:column; margin:0; padding:0; white-space:" + *whiteSpace))
+		root.Text("alpha beta gamma delta epsilon zeta eta theta")
+	}
+	nowrap, normal := "nowrap", "normal"
+	_, wideHeight, err := r.Measure(&normal, view, 800)
+	require.NoError(t, err)
+	_, nowrapHeight, err := r.Measure(&nowrap, view, 85)
+	require.NoError(t, err)
+	_, wrappedHeight, err := r.Measure(&normal, view, 85)
+	require.NoError(t, err)
+	require.Equal(t, wideHeight, nowrapHeight, "inherited nowrap keeps the single-line height")
+	require.Greater(t, wrappedHeight, nowrapHeight, "normal wraps at the same width")
+}
