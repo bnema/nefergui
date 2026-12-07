@@ -54,7 +54,7 @@ type scrollMotion struct {
 	pos          float64
 	vel          float64
 	target       float64
-	flingMapped  bool           // settle at target after a virtual coordinate change
+	flingMapped  bool           // settle at an explicit mapped target
 	flingMapping virtualMapping // layout-to-virtual velocity conversion
 	mode         scrollMode
 	last         time.Time
@@ -174,15 +174,21 @@ func (m *scrollMotion) release(now time.Time, mapping virtualMapping) {
 	v := m.releaseVelocity(now)
 	m.count = 0
 	m.last = now
-	slope := mapping.slope(m.pos, v)
-	if math.Abs(v)*slope < scrollFlingMinVel {
+	virtualVel := v * mapping.slope(m.pos, v)
+	if math.Abs(virtualVel) < scrollFlingMinVel {
 		m.mode, m.vel = scrollIdle, 0
 		return
 	}
-	maxVel := scrollFlingMaxVel / slope
-	m.vel = math.Max(-maxVel, math.Min(maxVel, v))
+	virtualVel = math.Max(-scrollFlingMaxVel, math.Min(scrollFlingMaxVel, virtualVel))
+	m.vel = virtualVel
 	m.flingMapping = mapping
-	m.flingMapped = false
+	m.flingMapped = mapping.capped()
+	if m.flingMapped {
+		// The slope can change along the fling; map its destination, not
+		// just the release velocity, to preserve travel across the join.
+		m.target = mapping.addOffset(m.pos, virtualVel*scrollFlingTau)
+		m.vel = (m.target - m.pos) / scrollFlingTau
+	}
 	m.mode = scrollFling
 }
 

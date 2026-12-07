@@ -257,35 +257,47 @@ func TestVirtualListDirectTravelInVirtualPixels(t *testing.T) {
 		got := resultByID(h.r.output.Tree, id).ScrollY
 		require.InDelta(t, start+delta, virtualOffset(h.count, row, viewport, got), 2, "source %v", source)
 	}
-	t.Run("release", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			travel := func(count int) float64 {
-				const viewport = 200
-				h := newVirtual(count, 20)
-				id := idKey(h.list().identity)
-				h.r.setScroll(id, layout.Size{H: virtualScroll(count, h.rh, viewport, 400)})
-				h.build()
-				finger := platformInput{Kind: "axis", X: 10, Y: 10, Source: AxisSourceFinger, DY: 15}
-				h.r.route(finger)
-				time.Sleep(10 * time.Millisecond)
-				h.r.route(finger)
-				m := &h.r.state.motion[id].y
-				start := virtualOffset(count, h.rh, viewport, m.Pos())
-				finger.DY, finger.StopY = 0, true
-				h.r.route(finger)
-				require.Equal(t, scrollFling, m.mode, "count %d", count)
-				for range 150 {
-					time.Sleep(16 * time.Millisecond)
-					if !h.r.Build(h.view) {
-						break
+	for _, tc := range []struct {
+		name           string
+		release, delta float64
+		interval       time.Duration
+	}{
+		{"compressed release", 430, 15, 10 * time.Millisecond},
+		{"down across join", 30, 15, 10 * time.Millisecond},
+		{"up across join", 300, -15, 10 * time.Millisecond},
+		{"above speed cap", 30, 15, time.Millisecond},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				travel := func(count int) float64 {
+					const viewport = 200
+					h := newVirtual(count, 20)
+					id := idKey(h.list().identity)
+					h.r.setScroll(id, layout.Size{H: virtualScroll(count, h.rh, viewport, tc.release-2*tc.delta)})
+					h.build()
+					finger := platformInput{Kind: "axis", X: 10, Y: 10, Source: AxisSourceFinger, DY: tc.delta}
+					h.r.route(finger)
+					time.Sleep(tc.interval)
+					h.r.route(finger)
+					m := &h.r.state.motion[id].y
+					start := virtualOffset(count, h.rh, viewport, m.Pos())
+					finger.DY, finger.StopY = 0, true
+					h.r.route(finger)
+					require.Equal(t, scrollFling, m.mode, "count %d", count)
+					for range 150 {
+						time.Sleep(16 * time.Millisecond)
+						if !h.r.Build(h.view) {
+							break
+						}
 					}
+					require.False(t, m.Active())
+					return virtualOffset(count, h.rh, viewport, m.Pos()) - start
 				}
-				require.False(t, m.Active())
-				return virtualOffset(count, h.rh, viewport, m.Pos()) - start
-			}
-			require.InDelta(t, travel(1000), travel(10_000_000), 0.1)
+				// Ordinary flings discard up to stop speed × tau at settlement.
+				require.InDelta(t, travel(1000), travel(10_000_000), scrollFlingStopVel*scrollFlingTau+0.1)
+			})
 		})
-	})
+	}
 }
 
 func TestVirtualListFailedGrowthDoesNotRemapTwice(t *testing.T) {
@@ -480,6 +492,7 @@ func TestCappedWheelReversalUsesEventPosition(t *testing.T) {
 		time.Sleep(30 * time.Millisecond)
 		h.r.route(wheel(-120))
 		m := h.r.state.motion[id].y
+		// The spring reaches 441.4 at reversal; one 40px notch back targets 401.4.
 		require.InDelta(t, 441.4, virtualOffset(vm.count, vm.row, vm.viewport, m.Pos()), 0.1)
 		require.InDelta(t, 401.4, virtualOffset(vm.count, vm.row, vm.viewport, m.Target()), 0.1)
 	})
