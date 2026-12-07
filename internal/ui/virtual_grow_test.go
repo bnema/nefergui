@@ -269,3 +269,27 @@ func TestUncappedVirtualListDownAfterViewportShrink(t *testing.T) {
 	require.True(t, h.r.keyScrollOn(h.list(), n, "down", false, time.Now()))
 	require.Equal(t, float64(19840), h.r.state.motion[id].y.Target())
 }
+
+func TestVirtualListRemappedFlingSettlesAtOldEnd(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const row, viewport = 20, 200
+		h := newVirtual(1_000_000, row)
+		id := idKey(h.list().identity)
+		h.r.setScroll(id, layout.Size{H: virtualCap - viewport - 10})
+		m := &h.r.scrollAxesFor(id).y
+		m.mode, m.vel, m.last = scrollFling, 1000, time.Now()
+		h.count = 1_500_000
+		h.build()
+		require.True(t, m.Active())
+		for range 60 {
+			time.Sleep(16 * time.Millisecond)
+			if !h.r.Build(h.view) {
+				break
+			}
+		}
+		require.False(t, m.Active())
+		require.InDelta(t, 19_999_800, virtualOffset(h.count, row, viewport, m.Pos()), 1e-6)
+		n := resultByID(h.r.output.Tree, id)
+		require.InDelta(t, 19_999_800, virtualOffset(h.count, row, viewport, n.ScrollY), 2)
+	})
+}

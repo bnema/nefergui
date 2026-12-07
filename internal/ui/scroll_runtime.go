@@ -93,6 +93,7 @@ func (r *runtime) remapVirtualScroll(id string, remap virtualRemap) {
 			// A fling encodes its destination in its velocity. Preserve that
 			// destination even when the path crosses the exact-zone boundary.
 			m.vel = (target - pos) / scrollFlingTau
+			m.flingMapped = true
 		}
 		for i := 1; i <= m.count; i++ {
 			m.ring[(m.head-i+scrollVelSamples)%scrollVelSamples].d *= factor

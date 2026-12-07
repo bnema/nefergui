@@ -51,11 +51,12 @@ type velSample struct {
 // scrollMotion is the motion state of one scroll axis. The zero value is
 // idle at position 0. It never allocates.
 type scrollMotion struct {
-	pos    float64
-	vel    float64
-	target float64
-	mode   scrollMode
-	last   time.Time
+	pos         float64
+	vel         float64
+	target      float64
+	flingMapped bool // settle at target after a virtual coordinate change
+	mode        scrollMode
+	last        time.Time
 
 	ring  [scrollVelSamples]velSample
 	head  int // next write index
@@ -86,6 +87,9 @@ func (m *scrollMotion) Cancel() {
 func (m *scrollMotion) rescaleFling(factor float64) {
 	if m.mode == scrollFling {
 		m.vel *= factor
+		if m.flingMapped {
+			m.target = m.pos + m.vel*scrollFlingTau
+		}
 	}
 }
 
@@ -96,6 +100,9 @@ func (m *scrollMotion) Target() float64 {
 	case scrollAnimate:
 		return m.target
 	case scrollFling:
+		if m.flingMapped {
+			return m.target
+		}
 		return m.pos + m.vel*scrollFlingTau
 	}
 	return m.pos
@@ -167,6 +174,7 @@ func (m *scrollMotion) Release(now time.Time) {
 		return
 	}
 	m.vel = math.Max(-scrollFlingMaxVel, math.Min(scrollFlingMaxVel, v))
+	m.flingMapped = false
 	m.mode = scrollFling
 }
 
@@ -237,6 +245,9 @@ func (m *scrollMotion) advance(now time.Time, lo, hi float64) {
 		m.pos += m.vel * scrollFlingTau * (1 - e)
 		m.vel *= e
 		if math.Abs(m.vel) < scrollFlingStopVel {
+			if m.flingMapped {
+				m.pos = m.target
+			}
 			m.vel, m.mode = 0, scrollIdle
 		}
 	}
