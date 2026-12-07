@@ -37,6 +37,8 @@ Waiting input replays in order against the newly committed layout. If replay sta
 
 `Focus(key)` resolves against the layout being committed, including when called from a view. The last non-empty request takes precedence over `RequestFocus` if it resolves to an eligible target. It focuses the keyed element or its first laid-out focusable descendant in Tab order with `:focus-visible`. It drops requests with no eligible target or outside the active dialog trap. Focus-out and reset cancel pending requests.
 
+An activation applies its effect during the view, so the layout it commits can still show the old state, for example a document the next frame replaces. Call `HoldInput()` from the view: input waiting at that commit, and input that arrives after it, waits for the next build. Each call holds for one commit; focus-out and reset cancel it.
+
 `HitWithin(x, y, key)` checks the frontmost hit in the last committed layout, ignoring pointer capture and waiting input. For example, inside an `Intercept` callback, consume a press in a keyed region and move keyboard focus there:
 
 ```go

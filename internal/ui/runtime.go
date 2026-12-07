@@ -40,6 +40,7 @@ type runtime struct {
 	transitions          uint8                      // down/up transitions and activation barrier since the last build
 	buildingTransitions  uint8                      // snapshot being consumed; guarded by mu
 	focusKeyRequest      string                     // last Renderer.Focus request, guarded by mu
+	holdInput            bool                       // Renderer.HoldInput: the next commit keeps input waiting; guarded by mu
 	layerScratch         []*element                 // visibleLayers storage, guarded by mu
 	paintCmds            []layout.Command           // paintIndicators: deferred commands
 	deferred             []deferredPaint            // paintIndicators: runs of paintCmds
@@ -431,6 +432,12 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	r.applyScrollJumps(f.scrollReqs)
 	r.buildingTransitions = 0
 	restoreTransitions = false
+	if r.holdInput {
+		// The barrier waits for the next build, which consumes it.
+		r.holdInput = false
+		r.transitions |= transitionBarrier
+		r.redraw = true
+	}
 	follow := r.redraw
 	locked = false
 	r.mu.Unlock()

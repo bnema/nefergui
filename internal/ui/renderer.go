@@ -295,6 +295,22 @@ func (r *Renderer) Focus(key string) {
 	r.rt.Redraw()
 }
 
+// HoldInput keeps input waiting one commit longer: the input held when the
+// next build commits, and input that arrives after it, waits for the build
+// after that one, which the next Render runs. Call it from a view whose
+// commit is not the state later input expects, for example when an
+// activation switched documents and the new one is built only by the next
+// frame. Each call holds for one commit; a closed Renderer does nothing.
+func (r *Renderer) HoldInput() {
+	if r.closed {
+		return
+	}
+	r.rt.mu.Lock()
+	r.rt.holdInput = true
+	r.rt.mu.Unlock()
+	r.rt.Redraw()
+}
+
 // FocusWithin reports whether the keyboard focus is now on, or inside, an
 // element keyed key: one built with Key(key), the root or a layer included,
 // or one a control keys itself (a ListItem or TreeItem value, a TabPanel).
@@ -630,7 +646,7 @@ func (r *Renderer) Close() error {
 	}
 	r.closed = true
 	r.rt.mu.Lock()
-	r.rt.focusKeyRequest = ""
+	r.rt.focusKeyRequest, r.rt.holdInput = "", false
 	clear(r.rt.held)
 	r.rt.held = r.rt.held[:0]
 	r.rt.mu.Unlock()

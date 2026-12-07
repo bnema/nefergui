@@ -384,7 +384,7 @@ func (r *runtime) admit(e heldInput, behind bool) bool {
 	if e.intercepted {
 		r.transitions |= t
 		if e.in.Kind == "focus-out" || e.in.Kind == "reset" {
-			r.focusKeyRequest = ""
+			r.focusKeyRequest, r.holdInput = "", false
 			clear(r.held)
 			r.held = r.held[:0]
 		}
