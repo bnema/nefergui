@@ -1,0 +1,151 @@
+package ui
+
+import (
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"bnema.dev/nefergui/internal/layout"
+	"github.com/stretchr/testify/require"
+)
+
+func virtualTopView(h *virtualHarness, top *int) func(*Frame) {
+	return func(f *Frame) {
+		rows := f.Root().VirtualList(h.count, h.rh, nil, Key("vl"), Inline(h.listHeight))
+		*top = rows.TopRow()
+		h.first = rows.First()
+		for i := rows.First(); i < rows.Last(); i++ {
+			rows.Row(i).Text("row")
+		}
+	}
+}
+
+func TestVirtualListRemapsSettledScroll(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		before, after int
+		offset        float64
+	}{
+		{"exact zone", 1_000_000, 1_500_000, 40},
+		{"compressed zone", 1_000_000, 1_500_000, 1505},
+		{"near end", 1_000_000, 1_500_000, 19_999_700},
+		{"uncapped growth", 1000, 1500, 1505},
+		{"shrink clamps", 1_000_000, 500_000, 19_999_700},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const rh, view = 20, 200
+			h := newVirtual(tc.before, rh)
+			id := idKey(h.list().identity)
+			h.r.setScroll(id, layout.Size{H: virtualScroll(tc.before, rh, view, tc.offset)})
+			var top int
+			build := virtualTopView(h, &top)
+			h.r.Redraw()
+			h.r.Build(build)
+			first := h.first
+			h.count = tc.after
+			h.r.Redraw()
+			h.r.Build(build)
+			want := min(tc.offset, float64(tc.after)*rh-view)
+			require.Equal(t, int(want/rh), top)
+			got := resultByID(h.r.output.Tree, id).ScrollY
+			require.InDelta(t, want, virtualOffset(tc.after, rh, view, got), 1e-6)
+			if want == tc.offset {
+				require.Equal(t, first, h.first)
+			}
+		})
+	}
+}
+
+func TestVirtualListRemapsWheelTarget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		run := func(grow bool) int {
+			h := newVirtual(1_000_000, 20)
+			id := idKey(h.list().identity)
+			h.r.setScroll(id, layout.Size{H: 510})
+			var top int
+			view := virtualTopView(h, &top)
+			h.r.Redraw()
+			h.r.Build(view)
+			h.r.route(wheel(600))
+			h.r.Build(view)
+			for i := 0; i < 30; i++ {
+				time.Sleep(16 * time.Millisecond)
+				if i == 2 && grow {
+					require.True(t, h.r.state.motion[id].y.Active())
+					h.count += 500_000
+					h.r.Redraw()
+				}
+				h.r.Build(view)
+				if i == 2 && grow {
+					require.True(t, h.r.state.motion[id].y.Active())
+				}
+			}
+			require.False(t, h.r.state.motion[id].y.Active())
+			return top
+		}
+		require.Equal(t, run(false), run(true))
+	})
+}
+
+func TestVirtualListRemapsGeometry(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		row      float64
+		height   string
+		viewport float64
+	}{
+		{"row height", 25, "height:200px", 200},
+		{"viewport", 20, "height:400px", 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const offset = 12345678
+			h := newVirtual(1_000_000, 20)
+			id := idKey(h.list().identity)
+			h.r.setScroll(id, layout.Size{H: virtualScroll(h.count, h.rh, 200, offset)})
+			h.build()
+			h.rh, h.listHeight = tc.row, tc.height
+			h.build()
+			// The next build sees the viewport produced by layout.
+			h.r.Build(h.view)
+			n := resultByID(h.r.output.Tree, id)
+			require.Equal(t, tc.viewport, n.Content.H)
+			require.InDelta(t, offset, virtualOffset(h.count, h.rh, n.Content.H, n.ScrollY), 1e-6)
+		})
+	}
+}
+
+func TestVirtualListRemapsScrollbarDrag(t *testing.T) {
+	h := newVirtual(1_000_000, 20)
+	id := idKey(h.list().identity)
+	h.r.setScroll(id, layout.Size{H: virtualScroll(h.count, h.rh, 200, 10_000_005)})
+	h.build()
+	n := resultByID(h.r.output.Tree, id)
+	g, ok := h.r.barGeom(h.list(), n, true)
+	require.True(t, ok)
+	x, y := g.thumb.X+g.thumb.W/2, g.thumb.Y+g.thumb.H/2
+	h.r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary})
+	require.Equal(t, id, h.r.state.barDrag.bar.id)
+	h.count += 500_000
+	h.build()
+	before := h.r.state.scroll[id].H
+	h.r.route(platformInput{Kind: "motion", X: x, Y: y})
+	require.Equal(t, before, h.r.state.scroll[id].H, "stationary pointer must not restore the old offset")
+	n = resultByID(h.r.output.Tree, id)
+	g, ok = h.r.barGeom(h.list(), n, true)
+	require.True(t, ok)
+	h.r.route(platformInput{Kind: "motion", X: x, Y: y + 5})
+	require.Equal(t, h.r.snapScroll(before+5*g.span/g.travel), h.r.state.scroll[id].H)
+}
+
+func TestVirtualListRemapsFlingDestination(t *testing.T) {
+	h := newVirtual(1_000_000, 20)
+	id := idKey(h.list().identity)
+	h.r.setScroll(id, layout.Size{H: 40})
+	m := &h.r.scrollAxesFor(id).y
+	m.mode, m.vel, m.last = scrollFling, 1000, time.Now()
+	want := virtualOffset(h.count, h.rh, 200, m.Target())
+	h.count += 500_000
+	h.build()
+	require.Equal(t, scrollFling, m.mode)
+	require.InDelta(t, want, virtualOffset(h.count, h.rh, 200, m.Target()), 1e-6)
+}

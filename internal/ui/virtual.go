@@ -102,6 +102,40 @@ func virtualWindow(count int, rowHeight, viewport, s float64) (o float64, first,
 	return o, first, last, spacer
 }
 
+// virtualMapping describes the coordinate space used to build a virtual body.
+type virtualMapping struct {
+	count         int
+	row, viewport float64
+}
+
+func (m virtualMapping) capped() bool {
+	_, _, ok := virtualSlope(m.count, m.row, m.viewport)
+	return ok
+}
+
+// slope selects the segment in the direction of travel at the join.
+func (m virtualMapping) slope(s, direction float64) float64 {
+	a, c, ok := virtualSlope(m.count, m.row, m.viewport)
+	if ok && (s > a || s == a && direction > 0) {
+		return 1 + c
+	}
+	return 1
+}
+
+type virtualRemap struct{ old, next virtualMapping }
+
+func (m virtualRemap) changed() bool {
+	return m.old.row > 0 && m.old != m.next && (m.old.capped() || m.next.capped())
+}
+
+func (m virtualRemap) offset(s float64) float64 {
+	if !m.changed() {
+		return s
+	}
+	o := virtualOffset(m.old.count, m.old.row, m.old.viewport, s)
+	return virtualScroll(m.next.count, m.next.row, m.next.viewport, o)
+}
+
 // virtualRef records a virtual body built this frame, so the post-layout
 // pass can request a follow-up frame when the laid-out viewport needs rows
 // outside the built range.
@@ -110,19 +144,22 @@ type virtualRef struct {
 	count       int
 	rowHeight   float64
 	first, last int
+	remap       virtualRemap
 	offset      float64 // layout scroll to commit before layout, when moved
 	moved       bool
 }
 
-// commitVirtualScrolls stores the layout scroll of virtual bodies whose
-// build moved it (a key moved the lead out of view), so this frame's layout
-// shows the rows that were built. Call it with r.mu held, before layout.
+// commitVirtualScrolls applies mapping changes and keyboard reveals before
+// layout so it shows the rows that were built. Call it with r.mu held.
 func (r *runtime) commitVirtualScrolls(refs []virtualRef) {
 	for _, v := range refs {
+		id := idKey(v.scroll.identity)
 		if !v.moved {
+			if v.remap.changed() {
+				r.remapVirtualScroll(id, v.remap)
+			}
 			continue
 		}
-		id := idKey(v.scroll.identity)
 		next := r.state.scroll[id]
 		next.H = v.offset
 		r.setScroll(id, next)
@@ -139,7 +176,9 @@ func (r *runtime) virtualsShort(refs []virtualRef) bool {
 			continue
 		}
 		_, first, last, _ := virtualWindow(v.count, v.rowHeight, n.Content.H, r.state.scroll[id].H)
-		if first < v.first || last > v.last {
+		mapping := v.scroll.vm
+		actual := virtualMapping{v.count, v.rowHeight, n.Content.H}
+		if (virtualRemap{mapping, actual}).changed() || first < v.first || last > v.last {
 			return true
 		}
 	}
@@ -178,12 +217,13 @@ func virtualScrollTo(count int, rowHeight, viewport, s float64, i int) float64 {
 // and the row range for layout scroll s. moved asks the runtime to commit s
 // before layout. Rows are appended to content by the caller with
 // childIndexed. VirtualList uses it; Table reuses it for its body.
-func (n Node) virtualBody(scroll Node, count int, rowHeight, s float64, moved bool) (content Node, first, last int) {
+func (scroll Node) virtualBody(s float64, moved bool, remap virtualRemap) (content Node, first, last int) {
 	f := scroll.frame
-	_, first, last, gap := virtualWindow(count, rowHeight, virtualViewport(scroll), s)
+	count, rowHeight := remap.next.count, remap.next.row
+	_, first, last, gap := virtualWindow(count, rowHeight, remap.next.viewport, s)
 	total, height := virtualExtent(count, rowHeight)
 	scroll.element.virtualTotal = total
-	scroll.element.vcount, scroll.element.vrow = count, rowHeight
+	scroll.element.vm = remap.next
 	content = scroll.child("vlcontent", "", nil)
 	content.element.fixedH, content.element.hasFixedH = height, true
 	spacer := content.child("vlspacer", "", nil)
@@ -192,7 +232,7 @@ func (n Node) virtualBody(scroll Node, count int, rowHeight, s float64, moved bo
 	if debugDiagnostics && last-first > virtualRowsWarn && resultByID(f.layout.Tree, idKey(scroll.element.identity)) != nil {
 		f.diagnostics = append(f.diagnostics, fmt.Sprintf("virtual list viewport unbounded: %d rows built in one frame; give it a definite height", last-first))
 	}
-	f.virtuals = append(f.virtuals, virtualRef{scroll: scroll.element, count: count, rowHeight: rowHeight, first: first, last: last, offset: s, moved: moved})
+	f.virtuals = append(f.virtuals, virtualRef{scroll: scroll.element, count: count, rowHeight: rowHeight, first: first, last: last, offset: s, moved: moved, remap: remap})
 	return content, first, last
 }
 
@@ -282,6 +322,7 @@ func selectIndexKey(count, lead int, hasLead, multiple bool, name string, shift,
 // Rows is the visible row range of a VirtualList for one frame. Do not
 // retain it.
 type Rows struct {
+	remap        virtualRemap
 	content      Node
 	sel          *IndexSelection
 	rowHeight    float64
@@ -385,7 +426,7 @@ func (r Rows) TopRow() int {
 	if !r.box.valid() || r.count == 0 {
 		return 0
 	}
-	s := r.box.frame.scrollDest(idKey(r.box.element.identity))
+	s := r.box.frame.scrollDest(idKey(r.box.element.identity), r.remap)
 	o := virtualOffset(r.count, r.rowHeight, r.viewport, s)
 	return min(r.count-1, max(0, int(math.Floor(o/r.rowHeight+1e-6))))
 }
@@ -405,7 +446,7 @@ func (r Rows) ScrollBy(dy float64) {
 	if !r.box.valid() || math.IsNaN(dy) || math.IsInf(dy, 0) {
 		return
 	}
-	s := r.box.frame.scrollDest(idKey(r.box.element.identity))
+	s := r.box.frame.scrollDest(idKey(r.box.element.identity), r.remap)
 	o := virtualOffset(r.count, r.rowHeight, r.viewport, s) + dy
 	r.request(virtualScroll(r.count, r.rowHeight, r.viewport, o))
 }
@@ -455,7 +496,7 @@ func (r Rows) DragScroll(y float64) bool {
 		return false
 	}
 	id := idKey(e.identity)
-	s := f.scrollDest(id)
+	s := f.scrollDest(id, r.remap)
 	o := virtualOffset(r.count, r.rowHeight, r.viewport, s)
 	last, ok := rt.dragScrolls[id]
 	ok = ok && last.gen+1 >= f.generation // called in the previous frame (or this one)
@@ -580,7 +621,17 @@ func (box Node) indexRows(count int, rowHeight float64, sel *IndexSelection) Row
 	f := box.frame
 	viewport := virtualViewport(box)
 	rows.viewport = viewport
-	s := f.state.scroll[idKey(box.element.identity)].H
+	id := idKey(box.element.identity)
+	remap := virtualRemap{next: virtualMapping{count, rowHeight, viewport}}
+	prior := box.element.prev
+	if prior == nil && f.previous != nil {
+		prior = findIdentity(f.previous, box.element.identity)
+	}
+	if prior != nil {
+		remap.old = prior.vm
+	}
+	rows.remap = remap
+	s := remap.offset(f.state.scroll[id].H)
 	moved := false
 	for _, in := range box.element.events { // in arrival order
 		switch {
@@ -613,6 +664,6 @@ func (box Node) indexRows(count int, rowHeight float64, sel *IndexSelection) Row
 		}
 	}
 	rows.changed = sel != nil && sel.rev != rev
-	rows.content, rows.first, rows.last = box.virtualBody(box, count, rowHeight, s, moved)
+	rows.content, rows.first, rows.last = box.virtualBody(s, moved, remap)
 	return rows
 }

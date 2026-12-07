@@ -55,7 +55,7 @@ func (r *runtime) scrollAxesFor(id string) *scrollAxes {
 	if !a.x.Active() && a.x.mode != scrollDirect && r.snapScroll(a.x.Pos()) != cur.W {
 		a.x.SetPos(cur.W)
 	}
-	if !a.y.Active() && a.y.mode != scrollDirect && r.snapScroll(a.y.Pos()) != cur.H {
+	if !a.y.Active() && a.y.mode != scrollDirect && a.y.Pos() != cur.H && r.snapScroll(a.y.Pos()) != cur.H {
 		a.y.SetPos(cur.H)
 	}
 	return a
@@ -71,6 +71,35 @@ func (r *runtime) setScroll(id string, v layout.Size) {
 	if a := r.state.motion[id]; a != nil {
 		a.x.SetPos(v.W)
 		a.y.SetPos(v.H)
+	}
+}
+
+// remapVirtualScroll changes coordinates without restarting the motion clock.
+// The view remaps its snapshot separately; here we use the latest live state.
+func (r *runtime) remapVirtualScroll(id string, remap virtualRemap) {
+	cur, ok := r.state.scroll[id]
+	if !ok {
+		return
+	}
+	cur.H = remap.offset(cur.H)
+	r.state.scroll[id] = cur
+	if a := r.state.motion[id]; a != nil {
+		m := &a.y
+		pos, target := remap.offset(m.pos), remap.offset(m.Target())
+		factor := remap.old.slope(m.pos, m.vel) / remap.next.slope(pos, m.vel)
+		m.pos, m.target = pos, target
+		m.vel *= factor
+		if m.mode == scrollFling {
+			// A fling encodes its destination in its velocity. Preserve that
+			// destination even when the path crosses the exact-zone boundary.
+			m.vel = (target - pos) / scrollFlingTau
+		}
+		for i := 1; i <= m.count; i++ {
+			m.ring[(m.head-i+scrollVelSamples)%scrollVelSamples].d *= factor
+		}
+	}
+	if d := &r.state.barDrag; d.bar.id == id && d.bar.vertical {
+		d.from, d.scroll, d.rebased = r.state.y, cur.H, true
 	}
 }
 
@@ -317,9 +346,9 @@ func (r *runtime) keyScrollOn(e *element, n *layout.Result, name string, shift b
 		dest = 0
 	case name == "end":
 		dest = limit
-	case vertical && e.vcount > 0:
-		o := virtualOffset(e.vcount, e.vrow, view, cur) + d
-		dest = virtualScroll(e.vcount, e.vrow, view, o)
+	case vertical && e.vm.count > 0:
+		o := virtualOffset(e.vm.count, e.vm.row, e.vm.viewport, cur) + d
+		dest = virtualScroll(e.vm.count, e.vm.row, e.vm.viewport, o)
 	default:
 		dest = math.Max(0, math.Min(limit, cur+d))
 	}
@@ -340,7 +369,7 @@ type scrollRequest struct {
 
 // scrollDest returns the Y layout scroll scroller id will rest at: a request
 // of this frame, else the motion destination, else the committed offset.
-func (f *Frame) scrollDest(id string) float64 {
+func (f *Frame) scrollDest(id string, remap virtualRemap) float64 {
 	for i := len(f.scrollReqs) - 1; i >= 0; i-- {
 		if f.scrollReqs[i].id == id {
 			return f.scrollReqs[i].target
@@ -350,11 +379,11 @@ func (f *Frame) scrollDest(id string) float64 {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		// The motion keeps the sub-pixel destination behind a snapped offset.
-		if a := r.state.motion[id]; a != nil && (a.y.Active() || a.y.mode == scrollDirect || r.snapScroll(a.y.Pos()) == r.state.scroll[id].H) {
-			return a.y.Target()
+		if a := r.state.motion[id]; a != nil && (a.y.Active() || a.y.mode == scrollDirect || a.y.Pos() == r.state.scroll[id].H || r.snapScroll(a.y.Pos()) == r.state.scroll[id].H) {
+			return remap.offset(a.y.Target())
 		}
 	}
-	return f.state.scroll[id].H
+	return remap.offset(f.state.scroll[id].H)
 }
 
 // applyScrollRequests starts the motions the view asked for and reports

@@ -122,11 +122,10 @@ type element struct {
 	paintFirst    int    // paintIndicators: first display index of the subtree, or -1
 	branchToggle  string // tree: the branch a Right or Left key toggles this frame
 	hasToggle     bool
-	listSel       *Selection // list: the app selection, read by its items
-	indexSel      bool       // index container (VirtualList, Table body) with a selection
-	virtualTotal  float64    // virtual body scroller: count·rowHeight, sizes its scrollbar thumb
-	vcount        int        // virtual body scroller: row count (0 otherwise)
-	vrow          float64    // virtual body scroller: row height
+	listSel       *Selection     // list: the app selection, read by its items
+	indexSel      bool           // index container (VirtualList, Table body) with a selection
+	virtualTotal  float64        // virtual body scroller: count·rowHeight, sizes its scrollbar thumb
+	vm            virtualMapping // coordinates used to build a virtual body
 	// fixedW and fixedH, when hasFixedW or hasFixedH is set, are border-box
 	// sizes set by a component; see layout.Node.FixedW.
 	fixedW, fixedH       float64
