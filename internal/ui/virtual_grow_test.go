@@ -323,3 +323,93 @@ func TestVirtualListViewportGrowthRemapsBeforeClamp(t *testing.T) {
 		})
 	}
 }
+
+func TestVirtualListRemapsAfterKeyedSiblingReorder(t *testing.T) {
+	r := newRuntime()
+	count, reordered := 1_000_000, false
+	var id string
+	view := func(f *Frame) {
+		root := f.Root()
+		if reordered {
+			root.Box(Key("peer"))
+		}
+		rows := root.VirtualList(count, 20, nil, Key("list"), Inline("height:200px"))
+		if reordered {
+			require.Nil(t, rows.box.element.prev)
+		}
+		if !reordered {
+			root.Box(Key("peer"))
+		}
+		id = idKey(rows.box.element.identity)
+		for i := rows.First(); i < rows.Last(); i++ {
+			rows.Row(i).Text("row")
+		}
+	}
+	build := func() { r.Redraw(); require.True(t, r.Build(view)) }
+	build()
+	build()
+	oldID := id
+	r.setScroll(id, layout.Size{H: virtualScroll(count, 20, 200, 1505)})
+	build()
+	count, reordered = 1_500_000, true
+	build()
+	require.Equal(t, oldID, id)
+	n := resultByID(r.output.Tree, id)
+	require.InDelta(t, 1505, virtualOffset(count, 20, n.Content.H, n.ScrollY), 1e-6)
+}
+
+func TestVirtualTableBodyRemapsOnGrowth(t *testing.T) {
+	r := newRuntime()
+	columns := []TableColumn{{Title: "Name", Width: 100}}
+	count := 1_000_000
+	var id string
+	view := func(f *Frame) {
+		table := f.Root().Table(columns, nil, count, 20, nil, Inline("height:300px"))
+		id = idKey(table.rows.box.element.identity)
+		for i := table.First(); i < table.Last(); i++ {
+			table.Row(i).Cell().Text("row")
+		}
+	}
+	build := func() { r.Redraw(); require.True(t, r.Build(view)) }
+	build()
+	build()
+	n := resultByID(r.output.Tree, id)
+	r.setScroll(id, layout.Size{H: virtualScroll(count, 20, n.Content.H, 1505)})
+	build()
+	count = 1_500_000
+	build()
+	n = resultByID(r.output.Tree, id)
+	require.InDelta(t, 1505, virtualOffset(count, 20, n.Content.H, n.ScrollY), 1e-6)
+}
+
+func TestVirtualListRemapsTouchpadReleaseAtJoin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newVirtual(1_000_000, 20)
+		id := idKey(h.list().identity)
+		h.r.setScroll(id, layout.Size{H: 20})
+		h.build()
+		finger := platformInput{Kind: "axis", X: 10, Y: 10, Source: AxisSourceFinger, DY: 20}
+		h.r.route(finger)
+		time.Sleep(8 * time.Millisecond)
+		h.r.route(finger)
+		h.build()
+		require.Equal(t, float64(60), h.r.state.scroll[id].H)
+		finger.DY, finger.StopY = 0, true
+		h.r.route(finger)
+		m := &h.r.state.motion[id].y
+		require.Equal(t, scrollFling, m.mode)
+		want := virtualOffset(h.count, h.rh, 200, m.Target())
+		h.count = 1_500_000
+		h.build()
+		require.Equal(t, scrollFling, m.mode)
+		require.InDelta(t, want, virtualOffset(h.count, h.rh, 200, m.Target()), 1e-6)
+		for range 120 {
+			time.Sleep(16 * time.Millisecond)
+			if !h.r.Build(h.view) {
+				break
+			}
+		}
+		require.False(t, m.Active())
+		require.InDelta(t, want, virtualOffset(h.count, h.rh, 200, m.Pos()), 1e-6)
+	})
+}
