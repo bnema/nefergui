@@ -952,3 +952,40 @@ func TestRebasedDragThreshold(t *testing.T) {
 		})
 	}
 }
+
+func TestRendererRescaleElementAnchoredContextMenu(t *testing.T) {
+	r := selectRuntime()
+	tg := newMocktarget(t)
+	tg.EXPECT().Resize(int32(440), int32(330)).Return().Twice()
+	rd := &Renderer{rt: r, target: tg}
+	open := true
+	view := func(f *Frame) {
+		style := "margin-left:40px;width:50px;height:20px"
+		if f.width == 400 {
+			style = "margin-left:120px;width:50px;height:20px"
+		}
+		area, _ := f.Root().Pressable(Key("trigger"), Inline(style))
+		m, _ := area.ContextMenu(Open(&open), Inline("width:100px;height:50px"))
+		m.Item("Copy")
+	}
+	check := func(x float64) {
+		t.Helper()
+		trigger := r.committed.children[0]
+		b := resultByID(r.output.Tree, idKey(trigger.identity)).Border
+		require.Equal(t, x, b.X)
+		top := r.topLayer()
+		require.NotNil(t, top)
+		panel := top.children[0]
+		require.False(t, panel.anchor.Point)
+		p := resultByID(r.output.Tree, idKey(panel.identity)).Border
+		require.InDelta(t, b.X, p.X, 1e-6)
+		require.InDelta(t, b.Y+b.H, p.Y, 1e-6)
+	}
+	rd.Resize(440, 330, 1)
+	settle(r, view)
+	check(40)
+	rd.RescalePointer(1 / 1.1)
+	rd.Resize(400, 300, 1.1)
+	settle(r, view)
+	check(120)
+}
