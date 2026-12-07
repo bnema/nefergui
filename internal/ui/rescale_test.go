@@ -199,30 +199,148 @@ func TestRendererRescalePointerLeave(t *testing.T) {
 	})
 }
 
-// Applied input keeps the space it was resolved in: a row drag in progress
-// keeps its pointer and origin, and a scrollbar drag its anchor.
-func TestRendererRescalePointerKeepsApplied(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		h := newRowsPress()
-		rd := &Renderer{rt: h.r}
-		h.route(platformInput{Kind: "motion", X: 100, Y: 30})
-		h.route(platformInput{Kind: "press", X: 100, Y: 30})
-		h.frame()
-		h.route(platformInput{Kind: "motion", X: 100, Y: 90})
-		h.frame()
-		h.r.state.barDrag.from = 40
-		rd.RescalePointer(0.5)
-		h.frame()
-		if x, y := h.press.Pointer(); x != 100 || y != 90 {
-			t.Errorf("drag pointer %v,%v, want 100,90", x, y)
-		}
-		if x, y := h.press.Origin(); x != 100 || y != 30 {
-			t.Errorf("drag origin %v,%v, want 100,30", x, y)
-		}
-		if h.r.state.barDrag.from != 40 {
-			t.Errorf("scrollbar drag anchor %v, want 40", h.r.state.barDrag.from)
-		}
-	})
+func TestRendererRescalePointerRowDrag(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		y                float64
+		zoom             float64
+		dragging, queued bool
+	}{
+		{"active drag", 90, 1.1, true, false},
+		{"queued row pressable motion", 90, 1.1, true, true},
+		{"stationary below threshold after zoom out", 33, 0.5, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newRowsPress()
+				tg := newMocktarget(t)
+				tg.EXPECT().Resize(int32(440), int32(660)).Return().Twice()
+				rd := &Renderer{rt: h.r, target: tg}
+				rd.Resize(440, 660, 1)
+				h.frame()
+				h.route(platformInput{Kind: "press", X: 100, Y: 30})
+				h.frame()
+				h.route(platformInput{Kind: "motion", X: 100, Y: tc.y})
+				if tc.queued {
+					require.NotEmpty(t, h.r.pending)
+				} else {
+					h.frame()
+				}
+				factor := 1 / tc.zoom
+				rd.RescalePointer(factor)
+				rd.Resize(int(440*factor), int(660*factor), tc.zoom)
+				x, y := 100*factor, tc.y*factor
+				originY := 30 * factor
+				check := func(ev PressEvent, atY float64, dragging bool) {
+					require.True(t, ev.Held())
+					require.Equal(t, dragging, ev.Dragging())
+					px, py := ev.Pointer()
+					require.InDelta(t, x, px, 1e-6)
+					require.InDelta(t, atY, py, 1e-6)
+					ox, oy := ev.Origin()
+					require.InDelta(t, x, ox, 1e-6)
+					require.InDelta(t, originY, oy, 1e-6)
+				}
+				h.frame()
+				check(h.press, y, tc.dragging)
+				if tc.queued {
+					check(h.rowPress[1], y, true)
+				}
+				h.route(platformInput{Kind: "motion", X: x, Y: y})
+				h.frame()
+				check(h.press, y, tc.dragging)
+				check(h.rowPress[1], y, tc.dragging)
+				h.route(platformInput{Kind: "motion", X: x, Y: y + 1})
+				h.frame()
+				check(h.press, y+1, true)
+			})
+		})
+	}
+}
+
+func TestRendererRescalePointerThumbDrag(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		vertical, clamp bool
+	}{
+		{"vertical", true, false},
+		{"horizontal", false, false},
+		{"vertical with offset clamped by new layout", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRuntime()
+				tg := newMocktarget(t)
+				tg.EXPECT().Resize(int32(440), int32(440)).Return().Twice()
+				rd := &Renderer{rt: r, target: tg}
+				content := "width:4000px;height:4000px;flex-shrink:0"
+				view := func(f *Frame) {
+					style := "width:440px;height:440px;overflow:auto"
+					if f.width == 400 {
+						style = "width:400px;height:400px;overflow:auto"
+					}
+					f.Root().Box(Key("s"), Inline(style)).Box(Inline(content))
+				}
+				rd.Resize(440, 440, 1)
+				settle(r, view)
+				e := r.committed.children[0]
+				id := idKey(e.identity)
+				geom := func() scrollbarGeom {
+					g, ok := r.barGeom(r.lookup(id), resultByID(r.output.Tree, id), tc.vertical)
+					require.True(t, ok)
+					return g
+				}
+				old := geom()
+				x, y := old.thumb.X+old.thumb.W/2, old.thumb.Y+old.thumb.H/2
+				point := func(kind InputKind) { rd.Input(&Input{Kind: kind, X: x, Y: y, Button: pointerPrimary}) }
+				advance := func(delta float64) {
+					if tc.vertical {
+						y += delta
+					} else {
+						x += delta
+					}
+					point(InputPointerMotion)
+				}
+				offset := func() float64 {
+					if tc.vertical {
+						return r.state.scroll[id].H
+					}
+					return r.state.scroll[id].W
+				}
+				point(InputPointerPress)
+				require.Equal(t, scrollbarBar{id: id, vertical: tc.vertical}, r.state.barDrag.bar)
+				advance(80)
+				settle(r, view)
+				before := offset()
+				require.Positive(t, before)
+				const zoom = 1.1
+				factor := float64(1.0 / zoom)
+				rd.RescalePointer(factor)
+				rd.Resize(400, 400, zoom)
+				x, y = x*factor, y*factor
+				if tc.clamp {
+					content = "height:600px;flex-shrink:0"
+				} else {
+					content = "width:3000px;height:3000px;flex-shrink:0"
+				}
+				settle(r, view)
+				g := geom()
+				require.NotEqual(t, old.travel, g.travel)
+				base := offset()
+				if tc.clamp {
+					require.Equal(t, g.span, base)
+				} else {
+					require.Equal(t, before, base)
+				}
+				point(InputPointerMotion)
+				settle(r, view)
+				require.Equal(t, base, offset(), "stationary thumb must not scroll")
+				advance(-1)
+				settle(r, view)
+				require.InDelta(t, r.snapScroll(base-g.span/g.travel), offset(), 1e-6)
+			})
+		})
+	}
 }
 
 // A resting pointer's scrollbar hover follows the zoom at the next commit:

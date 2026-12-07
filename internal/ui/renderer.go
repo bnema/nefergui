@@ -268,8 +268,9 @@ func (r *Renderer) Invalidate() { r.rt.Redraw() }
 // that zoom: waiting events then hit the same surface spot in the new
 // layout. Wheel deltas count notches and stay. An active press moves into
 // the new space; pane and column resizes re-anchor at the current pointer
-// and use the size supplied on the next drag. List row and scrollbar thumb
-// drags, open context menus and flings are not rebased. The next commit hit-tests
+// and use the size supplied on the next drag. A scrollbar thumb drag
+// re-anchors there too, using the current scroll offset and track geometry.
+// Open context menus and flings are not rebased. The next commit hit-tests
 // a resting pointer's scrollbar again. A factor that is not positive and
 // finite, a call from Intercept, or a closed Renderer does nothing.
 func (r *Renderer) RescalePointer(factor float64) {

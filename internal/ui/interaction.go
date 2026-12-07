@@ -484,8 +484,8 @@ func (r *runtime) transitional(in platformInput) uint8 {
 }
 
 // rescalePointer moves held input, click anchors and the pointer into the
-// new logical space. It rebases active presses and re-anchors pane and
-// column resizes. List and thumb drags, context menus and flings stay put.
+// new logical space. It rebases active presses and row drags, and re-anchors
+// pane, column and thumb drags. Context menus and flings stay put.
 func (r *runtime) rescalePointer(factor float64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -508,37 +508,44 @@ func (r *runtime) rescalePointer(factor float64) {
 		}
 	}
 	s := &r.state
-	if s.pressList == nil && s.barDrag.bar.id == "" {
-		s.x, s.y = s.x*factor, s.y*factor
-		if s.down && s.button == pointerPrimary && s.capture != nil && pressLike(s.capture.typ) {
-			s.pressX, s.pressY = s.pressX*factor, s.pressY*factor
-			resize := s.capture.typ == "splitter" || s.capture.typ == "colresizer"
-			seq := s.pressSeq
-			if resize {
-				// Start from the host's next size, not the pre-zoom baseline
-				// plus the distance the pointer had already traveled.
-				s.pressX, s.pressY = s.x, s.y
-				s.pressSeq++
-				s.resizeReanchored = true
-			}
-			n := 0
-			for _, e := range r.pending {
-				if e.Kind == "drag" && e.Seq == seq {
-					// The fresh resize baseline supersedes pre-zoom motion.
-					// Wait for new motion before sampling the app's size.
-					if resize {
-						continue
-					}
-					e.X, e.Y = e.X*factor, e.Y*factor
-				} else if e.Kind == "double-activate" && e.Target.same(s.capture) {
-					e.X, e.Y = e.X*factor, e.Y*factor
-				}
-				r.pending[n] = e
-				n++
-			}
-			clear(r.pending[n:])
-			r.pending = r.pending[:n]
+	s.x, s.y = s.x*factor, s.y*factor
+	if d := &s.barDrag; d.bar.id != "" {
+		d.from = s.x
+		if d.bar.vertical {
+			d.from = s.y
 		}
+		d.reanchor = true
+	}
+	if s.down && s.button == pointerPrimary && (s.pressList != nil || s.capture != nil && pressLike(s.capture.typ)) {
+		s.pressX, s.pressY = s.pressX*factor, s.pressY*factor
+	}
+	if s.down && s.button == pointerPrimary && s.capture != nil && pressLike(s.capture.typ) {
+		resize := s.capture.typ == "splitter" || s.capture.typ == "colresizer"
+		seq := s.pressSeq
+		if resize {
+			// Start from the host's next size, not the pre-zoom baseline
+			// plus the distance the pointer had already traveled.
+			s.pressX, s.pressY = s.x, s.y
+			s.pressSeq++
+			s.resizeReanchored = true
+		}
+		n := 0
+		for _, e := range r.pending {
+			if e.Kind == "drag" && e.Seq == seq {
+				// The fresh resize baseline supersedes pre-zoom motion.
+				// Wait for new motion before sampling the app's size.
+				if resize {
+					continue
+				}
+				e.X, e.Y = e.X*factor, e.Y*factor
+			} else if e.Kind == "double-activate" && e.Target.same(s.capture) {
+				e.X, e.Y = e.X*factor, e.Y*factor
+			}
+			r.pending[n] = e
+			n++
+		}
+		clear(r.pending[n:])
+		r.pending = r.pending[:n]
 	}
 	s.clicks.x, s.clicks.y = s.clicks.x*factor, s.clicks.y*factor
 	s.textClicks.x, s.textClicks.y = s.textClicks.x*factor, s.textClicks.y*factor
@@ -680,6 +687,7 @@ func (r *runtime) apply(in platformInput) {
 		if !validPoint(in.X, in.Y) {
 			break
 		}
+		pointerMoved := in.X != s.x || in.Y != s.y
 		// A release after leave must not turn stale in-surface coordinates
 		// into a new hover or an activation.
 		if in.Kind != "release" || s.inside {
@@ -728,7 +736,7 @@ func (r *runtime) apply(in platformInput) {
 		target = interactive(target)
 		if s.down && s.button == pointerPrimary && in.Kind == "motion" {
 			if s.pressList != nil {
-				if !s.listDragged && math.Hypot(in.X-s.pressX, in.Y-s.pressY) > 4 {
+				if !s.listDragged && pointerMoved && math.Hypot(in.X-s.pressX, in.Y-s.pressY) > 4 {
 					s.listDragged = true
 					s.clicks.reset() // a drag is not part of a click run
 				}
@@ -738,7 +746,7 @@ func (r *runtime) apply(in platformInput) {
 			}
 			captured := r.lookup(idKey(s.capture))
 			if captured != nil && pressLike(captured.typ) && !captured.disabled {
-				if !s.dragged && (math.Hypot(in.X-s.pressX, in.Y-s.pressY) > 4 ||
+				if !s.dragged && (s.pressList == nil || pointerMoved) && (math.Hypot(in.X-s.pressX, in.Y-s.pressY) > 4 ||
 					s.resizeReanchored && (in.X != s.pressX || in.Y != s.pressY)) {
 					s.dragged = true
 					s.clicks.reset() // a drag is not part of a click run

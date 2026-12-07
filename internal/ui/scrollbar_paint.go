@@ -172,7 +172,8 @@ type scrollbarBar struct {
 // scrollbarDrag is a thumb drag in progress.
 type scrollbarDrag struct {
 	bar          scrollbarBar
-	from, scroll float64 // pointer coordinate on the axis and scroll at the press
+	from, scroll float64 // pointer coordinate and scroll offset at the drag anchor
+	reanchor     bool    // read the offset after layout on the next nonzero motion
 }
 
 // barAt returns the bar whose zone contains (x, y) among the scrollers
@@ -248,8 +249,20 @@ func (r *runtime) barPointer(in platformInput) (handled, changed bool) {
 			if d.bar.vertical {
 				at = in.Y
 			}
-			v := math.Max(0, math.Min(g.span, d.scroll+(at-d.from)*g.span/g.travel))
 			cur := s.scroll[d.bar.id]
+			if d.reanchor {
+				if at == d.from {
+					return true, false // no movement, including no rounding of the offset
+				}
+				// Use the latest offset: the new layout may have clamped it.
+				d.scroll = cur.W
+				if d.bar.vertical {
+					d.scroll = cur.H
+				}
+				d.reanchor = false
+				s.barDrag = d
+			}
+			v := math.Max(0, math.Min(g.span, d.scroll+(at-d.from)*g.span/g.travel))
 			if d.bar.vertical {
 				cur.H = r.snapScroll(v)
 			} else {
