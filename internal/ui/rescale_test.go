@@ -249,6 +249,9 @@ func TestRendererRescalePointerScrollbarHover(t *testing.T) {
 				if hot := h.r.state.barHover.id != ""; hot != tc.hot {
 					t.Fatalf("bar hot = %v, want %v (pointer %v)", hot, tc.hot, h.r.state.x)
 				}
+				if tc.hot && (h.r.state.hover != nil || h.r.state.pressHover != nil) {
+					t.Fatal("the widget under the bar is still hovered")
+				}
 			})
 		})
 	}

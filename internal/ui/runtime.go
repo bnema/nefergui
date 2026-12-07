@@ -396,6 +396,12 @@ func (r *runtime) Build(view func(*Frame)) bool {
 				s.barHover = bar
 				r.redraw = true
 			}
+			if bar.id != "" && (s.hover != nil || s.pressHover != nil) {
+				// The widget under the bar is not hovered, as after a motion.
+				s.hover, s.pressHover = nil, nil
+				r.hoverChanged(time.Now())
+				r.redraw = true
+			}
 		}
 	}
 	// A moving scroller would restyle its hover every frame; the frame it

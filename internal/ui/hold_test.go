@@ -108,32 +108,59 @@ func TestRendererHoldInputNextCommit(t *testing.T) {
 }
 
 // A build that fails drops its view's request: a later build does not hold.
+// A hold installed before the failure survives it until a build commits.
 func TestRendererHoldInputFailedBuild(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		r := dialogRuntime()
-		rd := &Renderer{rt: r}
-		boom := false
-		view := func(f *Frame) {
-			if boom {
-				rd.HoldInput()
-				panic("view")
-			}
-			f.Root().Button("A", Key("a"))
-		}
-		r.Build(view)
-		settle(r, view)
-		boom = true
-		rd.Invalidate()
-		func() {
-			defer func() { _ = recover() }()
-			r.Build(view)
-		}()
-		boom = false
-		r.Build(view)
-		if r.holdInput || r.transitions&transitionBarrier != 0 {
-			t.Fatal("the failed view's hold reached a later commit")
-		}
-	})
+	for _, tc := range []struct {
+		name      string
+		installed bool // a hold committed before the failing build
+	}{
+		{name: "the failed view's request is dropped"},
+		{name: "an installed hold survives the failure", installed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := dialogRuntime()
+				rd := &Renderer{rt: r}
+				hold, boom := false, false
+				view := func(f *Frame) {
+					if hold {
+						hold = false
+						rd.HoldInput()
+					}
+					if boom {
+						rd.HoldInput()
+						panic("view")
+					}
+					f.Root().Button("A", Key("a"))
+				}
+				r.Build(view)
+				settle(r, view)
+				if tc.installed {
+					hold = true
+					rd.Invalidate()
+					r.Build(view)
+				}
+				boom = true
+				rd.Invalidate()
+				func() {
+					defer func() {
+						if v := recover(); v != "view" {
+							t.Fatalf("recovered %v, want the view's panic", v)
+						}
+					}()
+					r.Build(view)
+				}()
+				boom = false
+				if got := r.transitions&transitionBarrier != 0; got != tc.installed {
+					t.Fatalf("barrier after the failure = %v, want %v", got, tc.installed)
+				}
+				r.Build(view)
+				if r.holdInput || r.transitions&transitionBarrier != 0 {
+					t.Fatal("a hold reached the commit after the failure")
+				}
+			})
+		})
+	}
 }
 
 // HoldInput outside a view does nothing; focus-out and reset keep a hold
@@ -166,10 +193,16 @@ func TestRendererHoldInputLifetime(t *testing.T) {
 				settle(r, view)
 				if tc.view {
 					hold = true
+					rd.Invalidate()
 				} else {
 					rd.HoldInput()
+					if r.holdInput {
+						t.Fatal("HoldInput outside a view set a request")
+					}
+					if r.Build(view) {
+						t.Fatal("HoldInput outside a view asked for a frame")
+					}
 				}
-				rd.Invalidate()
 				r.Build(view)
 				if tc.lose != 0 {
 					rd.Input(&Input{Kind: tc.lose})

@@ -306,13 +306,12 @@ func (r *Renderer) Focus(key string) {
 // does nothing. Focus-out and reset do not cancel an installed hold: input
 // after them waits for the next build too.
 func (r *Renderer) HoldInput() {
-	if r.closed {
+	if r.closed || !r.rt.frame.active { // the view runs on the owner goroutine
 		return
 	}
 	r.rt.mu.Lock()
 	r.rt.holdInput = true
 	r.rt.mu.Unlock()
-	r.rt.Redraw()
 }
 
 // FocusWithin reports whether the keyboard focus is now on, or inside, an
