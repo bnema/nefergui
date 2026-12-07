@@ -1,7 +1,7 @@
 bnema.dev/go-wayland-bindings v0.2.0 h1:I5NueVR/VD4N8r4k8sLu4ANNACFbs2eHwnM8JKCaAkE=
 bnema.dev/go-wayland-bindings v0.2.0/go.mod h1:asOWLoQgFHSorzsUrjZi20EA7FYnBOiquTNoOy98x3E=
-bnema.dev/neferclient v0.7.1 h1:EiDQ3zqizSSrIFUigV7WXXcsVLV72Y4Qi6pYl/T0Pjg=
-bnema.dev/neferclient v0.7.1/go.mod h1:VyENKlILnLgyO1aTHFQJzm4+1QYB10OlQ6/o8uDuCdE=
+bnema.dev/neferclient v0.8.0 h1:/cgTu4o3YhsLq0imS/DFkmIUo48o/8Rkl+ANsXnkrh4=
+bnema.dev/neferclient v0.8.0/go.mod h1:VyENKlILnLgyO1aTHFQJzm4+1QYB10OlQ6/o8uDuCdE=
 bnema.dev/purego v0.13.0-bnema.4 h1:ZWmKISmlcJfN2xpYHbPBqCfesNNtRctIBCT6SfWQtkk=
 bnema.dev/purego v0.13.0-bnema.4/go.mod h1:isZX4JISlvO21uwYXw3coKTo8RhwMpLpdro6jLIp++s=
 bnema.dev/purego-vulkan v0.8.0 h1:74ItsDUI/clwRSAawz7YfG6NmzN9t0mUYfPUxrSSNKo=
