@@ -946,7 +946,7 @@ func (r *runtime) apply(in platformInput) {
 					}
 					continue
 				}
-				if r.axisScroll(n, in) {
+				if r.axisScroll(e, n, in) {
 					changed = true
 				}
 				break

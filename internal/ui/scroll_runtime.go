@@ -115,7 +115,7 @@ func (r *runtime) cancelScrolls(e *element) {
 
 // axisScroll applies one axis event to scroller n and reports whether its
 // offset changed or a motion started. Call it with r.mu held.
-func (r *runtime) axisScroll(n *layout.Result, in platformInput) bool {
+func (r *runtime) axisScroll(e *element, n *layout.Result, in platformInput) bool {
 	at := in.Time
 	if at.IsZero() {
 		at = time.Now()
@@ -123,6 +123,8 @@ func (r *runtime) axisScroll(n *layout.Result, in platformInput) bool {
 	a := r.scrollAxesFor(n.ID)
 	max := scrollMax(n)
 	old := r.state.scroll[n.ID]
+	vm := e.vm
+	capped := vm.capped()
 	switch in.Source {
 	case AxisSourceWheel, AxisSourceWheelTilt:
 		dx, dy := float64(in.Value120X)/120, float64(in.Value120Y)/120
@@ -135,7 +137,21 @@ func (r *runtime) axisScroll(n *layout.Result, in platformInput) bool {
 			started = true
 		}
 		if dy != 0 {
-			a.y.ScrollBy(dy*wheelStep(n.Content.H), at)
+			delta := dy * wheelStep(n.Content.H)
+			if capped {
+				base := old.H
+				if a.y.mode != scrollIdle {
+					a.y.advance(at, 0, max.H)
+					base = a.y.Target()
+					if (base-a.y.Pos())*delta < 0 {
+						base = a.y.Pos() // restart from the position on reversal
+					}
+				}
+				a.y.later(at)
+				a.y.ScrollTo(vm.addOffset(base, delta), at)
+			} else {
+				a.y.ScrollBy(delta, at)
+			}
 			started = true
 		}
 		if !started {
@@ -149,7 +165,12 @@ func (r *runtime) axisScroll(n *layout.Result, in platformInput) bool {
 			a.x.MoveBy(in.DX, at)
 		}
 		if in.DY != 0 {
-			a.y.MoveBy(in.DY, at)
+			delta := in.DY
+			if capped {
+				pos := a.y.Pos()
+				delta = vm.addOffset(pos, delta) - pos
+			}
+			a.y.MoveBy(delta, at)
 		}
 		if in.Source == AxisSourceFinger {
 			if in.StopX {

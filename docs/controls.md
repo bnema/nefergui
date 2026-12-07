@@ -223,7 +223,7 @@ for i := rows.First(); i < rows.Last(); i++ {
 - The selection is clamped to `count` every frame. Ctrl+A stays one range, even for millions of rows.
 - When the viewport needs rows that were not built (a resize), the runtime builds one follow-up frame.
 - `Visible()` is the number of whole rows the viewport holds (at least 1 with rows, partial rows and overscan excluded, independent of the scroll). It is measured from the last layout, so read it every frame.
-- Content taller than 1<<23 logical pixels is capped: the first three rows scroll exactly, then the rest scrolls linearly with a steeper slope, so one wheel step covers more rows. Rows too tall for that leave the whole range proportional.
+- Content taller than 1<<23 logical pixels is capped: the first three rows scroll exactly, then the rest scrolls linearly with a steeper slope. Wheel and touchpad deltas apply in virtual pixels, independent of the row count. Rows too tall for that leave the whole range proportional.
 - Invalid `rowHeight` (≤ 0, NaN, Inf) or `count < 0` give an empty, inert list.
 - Give the list a bounded height; debug builds report a viewport that builds over 2000 rows.
 - The list itself is one Tab stop, even with a nil selection. Plain rows are not Tab stops; focusable controls inside them have their own stops.

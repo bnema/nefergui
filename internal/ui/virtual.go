@@ -113,6 +113,12 @@ func (m virtualMapping) capped() bool {
 	return ok
 }
 
+// addOffset applies a delta in virtual pixels, clamped to the virtual extent.
+func (m virtualMapping) addOffset(s, delta float64) float64 {
+	o := virtualOffset(m.count, m.row, m.viewport, s)
+	return virtualScroll(m.count, m.row, m.viewport, o+delta)
+}
+
 // slope selects the segment in the direction of travel at the join.
 func (m virtualMapping) slope(s, direction float64) float64 {
 	a, c, ok := virtualSlope(m.count, m.row, m.viewport)
@@ -593,7 +599,8 @@ func (r Rows) inert(i int) Node {
 // double click (Activated). A nil sel selects nothing, but a double click
 // still reports Activated. sel is clamped to count every build. Lists taller
 // than 1<<23 logical pixels are capped: the first rows scroll exactly, then
-// the rest with a steeper slope, so one wheel step covers more rows. Give the list a bounded height: debug builds report a viewport
+// the rest with a steeper slope. Wheel and direct input move in virtual
+// pixels. Give the list a bounded height: debug builds report a viewport
 // that builds more than 2000 rows in one frame. Invalid rowHeight (≤ 0, NaN, Inf) or count < 0 give an inert
 // empty list.
 func (n Node) VirtualList(count int, rowHeight float64, sel *IndexSelection, options ...ContainerOption) Rows {

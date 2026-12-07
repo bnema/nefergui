@@ -153,3 +153,58 @@ func TestVirtualListRemapsFlingDestination(t *testing.T) {
 	require.Equal(t, scrollFling, m.mode)
 	require.InDelta(t, want, virtualOffset(h.count, h.rh, 200, m.Target()), 1e-6)
 }
+
+func TestVirtualListWheelTravelIndependentOfCount(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		count, growTo int
+	}{
+		{"uncapped", 1000, 0},
+		{"smaller capped", 941_504, 0},
+		{"larger capped", 1_497_392, 0},
+		{"growing capped", 941_504, 1_497_392},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const row, viewport, start = 20, 200, 400
+				h := newVirtual(tc.count, row)
+				id := idKey(h.list().identity)
+				h.r.setScroll(id, layout.Size{H: virtualScroll(h.count, row, viewport, start)})
+				var top int
+				view := virtualTopView(h, &top)
+				h.r.Redraw()
+				h.r.Build(view)
+				h.r.route(wheel(600))
+				h.r.Build(view)
+				for i := range 30 {
+					time.Sleep(16 * time.Millisecond)
+					if i == 2 && tc.growTo > 0 {
+						require.True(t, h.r.state.motion[id].y.Active())
+						h.count = tc.growTo
+						h.r.Redraw()
+					}
+					h.r.Build(view)
+				}
+				want := 5 * wheelStep(viewport) / row
+				require.False(t, h.r.state.motion[id].y.Active())
+				require.Equal(t, int(want), top-start/row)
+				n := resultByID(h.r.output.Tree, id)
+				require.InDelta(t, want, (virtualOffset(h.count, row, viewport, n.ScrollY)-start)/row, 0.2)
+			})
+		})
+	}
+}
+
+func TestVirtualListDirectTravelInVirtualPixels(t *testing.T) {
+	for _, source := range []AxisSource{AxisSourceFinger, AxisSourceContinuous, AxisSourceUnknown} {
+		const row, viewport, start, delta = 20, 200, 400, 200
+		h := newVirtual(1_497_392, row)
+		id := idKey(h.list().identity)
+		h.r.setScroll(id, layout.Size{H: virtualScroll(h.count, row, viewport, start)})
+		h.build()
+		h.r.route(platformInput{Kind: "axis", X: 10, Y: 10, Source: source, DY: delta})
+		h.build()
+		got := resultByID(h.r.output.Tree, id).ScrollY
+		require.InDelta(t, start+delta, virtualOffset(h.count, row, viewport, got), 2, "source %v", source)
+	}
+}
