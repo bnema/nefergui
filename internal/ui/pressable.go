@@ -14,7 +14,7 @@ type PressEvent struct {
 func (e PressEvent) Held() bool { return e.held }
 
 // Dragging reports a held pressable whose pointer moved more than 4 logical
-// pixels from the press point.
+// pixels from the press point, measured in the space the press began in.
 func (e PressEvent) Dragging() bool { return e.dragging }
 
 // DragEnded reports the end of a drag: release, focus loss or input reset.
