@@ -173,6 +173,7 @@ type scrollbarBar struct {
 type scrollbarDrag struct {
 	bar          scrollbarBar
 	from, scroll float64 // pointer coordinate and scroll offset at the drag anchor
+	rebased      bool    // the anchor has crossed a zoom
 	reanchor     bool    // sample the offset at the zoom commit
 }
 
@@ -250,10 +251,11 @@ func (r *runtime) barPointer(in platformInput) (handled, changed bool) {
 				at = in.Y
 			}
 			cur := s.scroll[d.bar.id]
-			delta := pointerDelta(at, d.from)
-			v := math.Max(0, math.Min(g.span, d.scroll+delta*g.span/g.travel))
-			if delta != 0 {
+			v := math.Max(0, math.Min(g.span, d.scroll+(at-d.from)*g.span/g.travel))
+			if !d.rebased || pointerDelta(at, d.from) != 0 {
 				v = r.snapScroll(v)
+			} else {
+				v = math.Max(0, math.Min(g.span, d.scroll))
 			}
 			if d.bar.vertical {
 				cur.H = v

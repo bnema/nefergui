@@ -186,12 +186,16 @@ func resizeColumn(resizer Node, c *TableColumn) bool {
 				w.colStart, w.colSeq = columnWidth(*c), in.Seq
 				w.colAtZoomAnchor = false
 			}
-			delta := pointerDelta(in.X, st.pressX)
-			if delta == 0 && w.colAtZoomAnchor {
-				continue
+			v := w.colStart + in.X - st.pressX
+			if st.pressRebased {
+				delta := pointerDelta(in.X, st.pressX)
+				if delta == 0 && w.colAtZoomAnchor {
+					continue
+				}
+				v = w.colStart + delta
 			}
 			w.colAtZoomAnchor = false
-			if v := w.colStart + delta; v > low {
+			if v > low {
 				c.Width = v
 			} else {
 				c.Width = low

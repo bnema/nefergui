@@ -78,9 +78,15 @@ func (n Node) SplitPane(o Orientation, size *float64, min, max float64, options 
 					w.splitStart, w.splitSeq = clamp(*size), in.Seq
 					w.splitAtZoomAnchor = false
 				}
-				delta := pointerDelta(in.X, st.pressX)
+				delta := in.X - st.pressX
 				if o == Vertical {
-					delta = pointerDelta(in.Y, st.pressY)
+					delta = in.Y - st.pressY
+				}
+				if st.pressRebased {
+					delta = pointerDelta(in.X, st.pressX)
+					if o == Vertical {
+						delta = pointerDelta(in.Y, st.pressY)
+					}
 				}
 				if delta != 0 || !w.splitAtZoomAnchor {
 					w.splitAtZoomAnchor = false

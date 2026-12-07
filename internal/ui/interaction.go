@@ -53,6 +53,7 @@ type interactionState struct {
 	dragged                                               bool        // the captured pressable passed the drag threshold
 	pressSeq                                              uint64      // identifies a primary press or a re-anchored resize
 	sampleResizeBaseline                                  bool        // sample the active resize baseline in the zoom build
+	pressRebased                                          bool        // the active press has crossed a zoom
 	dragSlop                                              float64     // initial drag threshold in the press coordinate space
 	pressMods                                             Modifiers   // held modifiers at the last press (no lock bits)
 	pressed                                               *identity   // pressable pressed since the last frame; no event, so no allocation
@@ -358,6 +359,14 @@ func pointerDelta(at, from float64) float64 {
 	return delta
 }
 
+func (s *interactionState) pastDragSlop(x, y float64) bool {
+	distance := math.Hypot(x-s.pressX, y-s.pressY)
+	if s.pressRebased {
+		return pointerDelta(distance, s.dragSlop) > 0
+	}
+	return distance > 4
+}
+
 func validPoint(x, y float64) bool {
 	return !math.IsNaN(x) && !math.IsNaN(y) && !math.IsInf(x, 0) && !math.IsInf(y, 0)
 }
@@ -535,6 +544,7 @@ func (r *runtime) rescalePointer(factor float64) {
 			d.from = s.y
 		}
 		d.reanchor = true
+		d.rebased = true
 	}
 	heldPress := s.down && s.button == pointerPrimary && (s.pressList != nil || s.capture != nil && pressLike(s.capture.typ))
 	// The frame clears these edges when it takes the gesture snapshot.
@@ -544,6 +554,7 @@ func (r *runtime) rescalePointer(factor float64) {
 	if heldPress {
 		// Preserve the 4px threshold in the space where the press began.
 		s.dragSlop *= factor
+		s.pressRebased = true
 	}
 	if s.listReleased != nil {
 		s.listEndX, s.listEndY = s.listEndX*factor, s.listEndY*factor
@@ -770,7 +781,7 @@ func (r *runtime) apply(in platformInput) {
 		target = interactive(target)
 		if s.down && s.button == pointerPrimary && in.Kind == "motion" {
 			if s.pressList != nil {
-				if !s.listDragged && math.Hypot(in.X-s.pressX, in.Y-s.pressY) > s.dragSlop {
+				if !s.listDragged && s.pastDragSlop(in.X, in.Y) {
 					s.listDragged = true
 					s.clicks.reset() // a drag is not part of a click run
 				}
@@ -780,7 +791,7 @@ func (r *runtime) apply(in platformInput) {
 			}
 			captured := r.lookup(idKey(s.capture))
 			if captured != nil && pressLike(captured.typ) && !captured.disabled {
-				if !s.dragged && math.Hypot(in.X-s.pressX, in.Y-s.pressY) > s.dragSlop {
+				if !s.dragged && s.pastDragSlop(in.X, in.Y) {
 					s.dragged = true
 					s.clicks.reset() // a drag is not part of a click run
 				}
@@ -829,6 +840,7 @@ func (r *runtime) apply(in platformInput) {
 					s.pressX, s.pressY, s.dragged, s.sampleResizeBaseline = in.X, in.Y, false, false
 					s.pressSeq++
 					s.dragSlop = 4
+					s.pressRebased = false
 				} else {
 					s.clicks.reset()
 					if l := rowList(target); l != nil && in.Button == pointerSecondary {

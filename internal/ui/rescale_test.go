@@ -6,6 +6,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"bnema.dev/nefergui/internal/layout"
 	"bnema.dev/nefergui/internal/text"
 
 	"github.com/stretchr/testify/mock"
@@ -875,6 +876,79 @@ func TestRendererRescaleClampedSplitterBaseline(t *testing.T) {
 			require.True(t, ok)
 			settle(r, view)
 			require.InDelta(t, room-1, size, 1e-6)
+		})
+	}
+}
+
+func TestUnrebasedDragArithmetic(t *testing.T) {
+	for _, kind := range []string{"thumb snapping", "column addition order"} {
+		t.Run(kind, func(t *testing.T) {
+			if kind == "thumb snapping" {
+				h := newScrollHarness()
+				r := h.r
+				id := h.id()
+				r.setScroll(id, layout.Size{H: 0.25})
+				r.route(platformInput{Kind: "press", X: 195, Y: 10, Button: pointerPrimary})
+				require.Equal(t, 0.25, r.state.barDrag.scroll)
+				r.route(platformInput{Kind: "motion", X: 195, Y: 10})
+				require.Equal(t, r.snapScroll(0.25), h.y())
+				return
+			}
+			h := newTable(nil)
+			b := resultByID(h.r.output.Tree, idKey(h.resizer(0).identity)).Border
+			x, y := b.X+b.W/2, b.Y+b.H/2
+			h.r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary})
+			h.build()
+			start := h.columns[0].Width
+			// A neighboring float where the two addition orders disagree.
+			at := x + 5
+			for i := 0; i < 32 && start+at-x == start+(at-x); i++ {
+				at = math.Nextafter(at, math.Inf(1))
+			}
+			want := start + at - x
+			require.NotEqual(t, start+(at-x), want)
+			h.r.route(platformInput{Kind: "motion", X: at, Y: y})
+			h.build()
+			require.Equal(t, want, h.columns[0].Width)
+		})
+	}
+}
+
+func TestRebasedDragThreshold(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		row           bool
+		oldZoom, zoom float64
+	}{
+		{"pressable zoom in", false, 1, 1.1},
+		{"row zoom in", true, 1, 1.1},
+		{"pressable zoom out", false, 1.1, 1},
+		{"row zoom out", true, 1.1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newRowsPress()
+			r := h.r
+			view := h.view
+			if !tc.row {
+				view = func(f *Frame) { f.Root().Pressable(Inline("width:100px;height:100px")) }
+				r.Redraw()
+				settle(r, view)
+			}
+			rd := &Renderer{rt: r}
+			r.route(platformInput{Kind: "press", X: 5, Y: 30, Button: pointerPrimary})
+			settle(r, view)
+			rd.RescalePointer(tc.oldZoom / tc.zoom)
+			settle(r, view)
+			motion := func(x float64) {
+				r.route(platformInput{Kind: "motion", X: x * tc.oldZoom / tc.zoom, Y: 30 * tc.oldZoom / tc.zoom})
+			}
+			motion(9)
+			require.False(t, r.state.dragged)
+			require.False(t, r.state.listDragged)
+			require.Equal(t, 1, r.state.clicks.clicks())
+			motion(9.25)
+			require.True(t, r.state.dragged)
+			require.Equal(t, tc.row, r.state.listDragged)
 		})
 	}
 }
