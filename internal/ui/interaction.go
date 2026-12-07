@@ -482,6 +482,40 @@ func (r *runtime) transitional(in platformInput) uint8 {
 	return 0
 }
 
+// rescalePointer multiplies by factor the logical pointer coordinates that
+// no hit-test used yet: held events, the pointer position and the click run
+// anchors (see Renderer.RescalePointer). Applied input keeps the space it
+// was resolved in: queued events and the origins of gestures in progress.
+func (r *runtime) rescalePointer(factor float64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := range r.held {
+		e := &r.held[i]
+		switch e.in.Kind {
+		case "motion", "press", "release", "axis", "leave":
+			e.in.X, e.in.Y = e.in.X*factor, e.in.Y*factor
+			if !e.intercepted { // the hook sees pub on replay
+				e.pub.X, e.pub.Y = e.pub.X*factor, e.pub.Y*factor
+			}
+			// Wheel deltas count notches; the host divides finger and
+			// continuous deltas by its zoom.
+			if e.in.Kind == "axis" && e.in.Source != AxisSourceWheel && e.in.Source != AxisSourceWheelTilt {
+				e.in.DX, e.in.DY = e.in.DX*factor, e.in.DY*factor
+				if !e.intercepted {
+					e.pub.DX, e.pub.DY = e.pub.DX*factor, e.pub.DY*factor
+				}
+			}
+		}
+	}
+	s := &r.state
+	s.x, s.y = s.x*factor, s.y*factor
+	s.clicks.x, s.clicks.y = s.clicks.x*factor, s.clicks.y*factor
+	s.textClicks.x, s.textClicks.y = s.textClicks.x*factor, s.textClicks.y*factor
+	if s.barDrag.bar.id == "" {
+		s.barHover = scrollbarBar{} // the commit hit-tests the pointer again
+	}
+}
+
 // applyHeld routes held events after a build commits, against its tree,
 // until one must wait again; the next build sees them. When it applied or
 // still holds input, the deadline asks for that build now. Owner goroutine

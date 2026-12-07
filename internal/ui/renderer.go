@@ -261,6 +261,22 @@ func (r *Renderer) Resize(width, height int, scale float64) {
 // Invalidate requests a rebuild at the next Render.
 func (r *Renderer) Invalidate() { r.rt.Redraw() }
 
+// RescalePointer multiplies by factor the positions of waiting pointer
+// events, their finger and continuous scroll deltas, and the last pointer
+// position. Call it when the host changes the zoom it divides surface
+// coordinates by, with factor old zoom / new zoom, before the Resize for
+// that zoom: waiting events then hit the same surface spot in the new
+// layout. Wheel deltas count notches and stay. Input already applied keeps
+// its space: a drag in progress, an open context menu and a fling are not
+// rebased. A factor that is not positive and finite, a call from Intercept,
+// or a closed Renderer does nothing.
+func (r *Renderer) RescalePointer(factor float64) {
+	if r.closed || r.inHook || !(factor > 0) || math.IsInf(factor, 0) || factor == 1 {
+		return
+	}
+	r.rt.rescalePointer(factor)
+}
+
 // Focus requests keyboard focus at the next commit, including the current
 // build's commit when called from a view. The last non-empty key, if it
 // resolves, takes precedence over RequestFocus in the same commit. It matches keys as FocusWithin does and focuses the matched

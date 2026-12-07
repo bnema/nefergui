@@ -47,6 +47,8 @@ if ev.Kind == nefergui.InputPointerPress && r.HitWithin(ev.X, ev.Y, "region") {
 return false
 ```
 
+Input positions are logical pixels. A host that zooms divides surface coordinates by its zoom, so events waiting for a commit carry the old zoom's coordinates. When the zoom changes, call `RescalePointer(oldZoom / newZoom)` before the `Resize` for the new zoom: waiting pointer events, and the last pointer position, then hit the same surface spot in the new layout. Finger and continuous scroll deltas follow; wheel deltas count notches and stay. Input already applied keeps its space: a drag in progress, an open context menu and a fling are not rebased.
+
 ## Testing without a GPU
 
 `neferguitest.NewRenderer(cfg)` returns the same `*nefergui.Renderer` with a target that opens no GPU and draws nothing. Views are built, laid out with an embedded Noto Sans Regular face (system fonts are never read) and hit-tested by the normal code path, so `Resize`, `Input`, `Render`, `Measure` and `Close` behave as in the application. It honours `Styles`, `Clipboard` and `IME` and ignores `MainDevice`, `Formats` and `Transparent`. Each `Render` that builds a frame returns true with an `Output` holding only `Buffer`, `Width`, `Height`, `Damage`, `Cursor` and the input region: no planes and every file descriptor at -1, so never hand it to a transport. `Released` accepts any buffer until `Close` and `Pending` is always false. A test typically calls `Resize`, then routes events with `Input` and calls `Render` until it returns false (with a cap) before checking its model. Scroll animations and hover delays follow `Deadline`: advance time with `testing/synctest` instead of looping on `Render`. Only programs that import `neferguitest` embed the font.
