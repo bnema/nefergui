@@ -94,6 +94,7 @@ func (r *runtime) remapVirtualScroll(id string, remap virtualRemap) {
 			// destination even when the path crosses the exact-zone boundary.
 			m.vel = (target - pos) / scrollFlingTau
 			m.flingMapped = true
+			m.flingMapping = remap.next
 		}
 		for i := 1; i <= m.count; i++ {
 			m.ring[(m.head-i+scrollVelSamples)%scrollVelSamples].d *= factor
@@ -175,7 +176,7 @@ func (r *runtime) axisScroll(e *element, n *layout.Result, in platformInput) boo
 				a.x.Release(at)
 			}
 			if in.StopY {
-				a.y.Release(at)
+				a.y.release(at, vm)
 			}
 		} else {
 			// Without a lift event a direct axis never flings.

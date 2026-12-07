@@ -257,6 +257,35 @@ func TestVirtualListDirectTravelInVirtualPixels(t *testing.T) {
 		got := resultByID(h.r.output.Tree, id).ScrollY
 		require.InDelta(t, start+delta, virtualOffset(h.count, row, viewport, got), 2, "source %v", source)
 	}
+	t.Run("release", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			travel := func(count int) float64 {
+				const viewport = 200
+				h := newVirtual(count, 20)
+				id := idKey(h.list().identity)
+				h.r.setScroll(id, layout.Size{H: virtualScroll(count, h.rh, viewport, 400)})
+				h.build()
+				finger := platformInput{Kind: "axis", X: 10, Y: 10, Source: AxisSourceFinger, DY: 15}
+				h.r.route(finger)
+				time.Sleep(10 * time.Millisecond)
+				h.r.route(finger)
+				m := &h.r.state.motion[id].y
+				start := virtualOffset(count, h.rh, viewport, m.Pos())
+				finger.DY, finger.StopY = 0, true
+				h.r.route(finger)
+				require.Equal(t, scrollFling, m.mode, "count %d", count)
+				for range 150 {
+					time.Sleep(16 * time.Millisecond)
+					if !h.r.Build(h.view) {
+						break
+					}
+				}
+				require.False(t, m.Active())
+				return virtualOffset(count, h.rh, viewport, m.Pos()) - start
+			}
+			require.InDelta(t, travel(1000), travel(10_000_000), 0.1)
+		})
+	})
 }
 
 func TestVirtualListFailedGrowthDoesNotRemapTwice(t *testing.T) {

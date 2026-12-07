@@ -51,12 +51,13 @@ type velSample struct {
 // scrollMotion is the motion state of one scroll axis. The zero value is
 // idle at position 0. It never allocates.
 type scrollMotion struct {
-	pos         float64
-	vel         float64
-	target      float64
-	flingMapped bool // settle at target after a virtual coordinate change
-	mode        scrollMode
-	last        time.Time
+	pos          float64
+	vel          float64
+	target       float64
+	flingMapped  bool           // settle at target after a virtual coordinate change
+	flingMapping virtualMapping // layout-to-virtual velocity conversion
+	mode         scrollMode
+	last         time.Time
 
 	ring  [scrollVelSamples]velSample
 	head  int // next write index
@@ -163,17 +164,24 @@ func (m *scrollMotion) MoveBy(delta float64, now time.Time) {
 
 // Release ends direct motion and starts a fling if the finger was moving.
 func (m *scrollMotion) Release(now time.Time) {
+	m.release(now, virtualMapping{})
+}
+
+func (m *scrollMotion) release(now time.Time, mapping virtualMapping) {
 	if m.mode != scrollDirect {
 		return
 	}
 	v := m.releaseVelocity(now)
 	m.count = 0
 	m.last = now
-	if math.Abs(v) < scrollFlingMinVel {
+	slope := mapping.slope(m.pos, v)
+	if math.Abs(v)*slope < scrollFlingMinVel {
 		m.mode, m.vel = scrollIdle, 0
 		return
 	}
-	m.vel = math.Max(-scrollFlingMaxVel, math.Min(scrollFlingMaxVel, v))
+	maxVel := scrollFlingMaxVel / slope
+	m.vel = math.Max(-maxVel, math.Min(maxVel, v))
+	m.flingMapping = mapping
 	m.flingMapped = false
 	m.mode = scrollFling
 }
@@ -244,7 +252,7 @@ func (m *scrollMotion) advance(now time.Time, lo, hi float64) {
 		e := math.Exp(-dt / scrollFlingTau)
 		m.pos += m.vel * scrollFlingTau * (1 - e)
 		m.vel *= e
-		if math.Abs(m.vel) < scrollFlingStopVel {
+		if math.Abs(m.vel)*m.flingMapping.slope(m.pos, m.vel) < scrollFlingStopVel {
 			if m.flingMapped {
 				m.pos = m.target
 			}
