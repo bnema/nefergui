@@ -507,12 +507,12 @@ func (r *Renderer) Render[T any](out *Output, model *T, view func(*Frame, *T)) (
 	return true, nil
 }
 
-// Measure returns the logical size, in pixels rounded up, that view needs for
-// model: its natural width, at most maxWidth, and the height the content takes
-// at that width. maxWidth caps the surface, not the text: non-editable text
-// follows white-space, and an auto-width row text item with flex-shrink: 0
-// starts at max-content before width constraints apply. Use Measure to size
-// a surface before creating it. The size includes the root's margins.
+// Measure returns the logical surface size, in pixels rounded up. It caps the
+// natural width at maxWidth before rounding and measures height at that capped
+// width. Non-editable text follows white-space; a non-editable, auto-width row
+// text item with flex-shrink: 0 starts at max-content before width constraints
+// apply. Use Measure to size a surface before creating it. The size includes
+// the root's margins.
 //
 // The view is built in a temporary runtime that shares only this Renderer's
 // styles and text engine. Those caches only grow during Measure: it does not
