@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"bnema.dev/nefergui/internal/text"
 
@@ -484,4 +485,115 @@ func TestRendererRescalePressableDrag(t *testing.T) {
 		require.Equal(t, 10.0, x)
 		require.Equal(t, 15.0, y)
 	})
+}
+
+func TestRendererRescaleContextMenu(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		x, y          float64
+		queued, clamp bool
+	}{
+		{"open at pointer", 100, 80, false, false},
+		{"queued opening press", 100, 80, true, false},
+		{"open near viewport edge", 430, 320, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := selectRuntime()
+			tg := newMocktarget(t)
+			tg.EXPECT().Resize(int32(440), int32(330)).Return().Twice()
+			rd := &Renderer{rt: r, target: tg}
+			view := func(f *Frame) {
+				area, _ := f.Root().Pressable(Inline("width:440px;height:330px"))
+				m, _ := area.ContextMenu(Inline("width:100px;height:50px"))
+				m.Item("Copy")
+			}
+			rd.Resize(440, 330, 1)
+			settle(r, view)
+			if tc.queued {
+				rd.Input(&Input{Kind: InputPointerPress, X: tc.x, Y: tc.y, Button: pointerSecondary})
+				require.NotEmpty(t, r.pending)
+			} else {
+				rightClick(r, view, tc.x, tc.y)
+				require.NotNil(t, r.topLayer())
+			}
+			const zoom = 1.1
+			rd.RescalePointer(1 / zoom)
+			rd.Resize(400, 300, zoom)
+			settle(r, view)
+			top := r.topLayer()
+			require.NotNil(t, top)
+			panel := top.children[0]
+			require.InDelta(t, tc.x/zoom, panel.anchor.X, 1e-6)
+			require.InDelta(t, tc.y/zoom, panel.anchor.Y, 1e-6)
+			b := resultByID(r.output.Tree, idKey(panel.identity)).Border
+			require.GreaterOrEqual(t, b.X, 0.0)
+			require.GreaterOrEqual(t, b.Y, 0.0)
+			require.LessOrEqual(t, b.X+b.W, 400.000001)
+			require.LessOrEqual(t, b.Y+b.H, 300.000001)
+			if tc.clamp {
+				require.Less(t, b.X, panel.anchor.X)
+			} else {
+				require.InDelta(t, panel.anchor.X, b.X, 1/zoom)
+				require.InDelta(t, panel.anchor.Y, b.Y, 1/zoom)
+			}
+		})
+	}
+}
+
+func TestRendererRescaleFling(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		vertical bool
+		zoom     float64
+	}{
+		{"vertical zoom in", true, 1.1},
+		{"horizontal zoom out", false, 0.5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRuntime()
+				tg := newMocktarget(t)
+				tg.EXPECT().Resize(int32(440), int32(440)).Return().Twice()
+				rd := &Renderer{rt: r, target: tg}
+				view := func(f *Frame) {
+					f.Root().Box(Key("s"), Inline("width:300px;height:300px;overflow:auto")).Box(Inline("width:4000px;height:4000px;flex-shrink:0"))
+				}
+				rd.Resize(440, 440, 1)
+				settle(r, view)
+				for range 4 {
+					ev := Input{Kind: InputPointerAxis, X: 10, Y: 10, Source: AxisSourceFinger}
+					if tc.vertical {
+						ev.DY = 20
+					} else {
+						ev.DX = 20
+					}
+					rd.Input(&ev)
+					time.Sleep(10 * time.Millisecond)
+				}
+				rd.Input(&Input{Kind: InputPointerAxis, X: 10, Y: 10, Source: AxisSourceFinger, StopY: tc.vertical, StopX: !tc.vertical})
+				id := idKey(r.committed.children[0].identity)
+				axes := r.state.motion[id]
+				require.NotNil(t, axes)
+				m := &axes.x
+				if tc.vertical {
+					m = &axes.y
+				}
+				require.Equal(t, scrollFling, m.mode)
+				base, speed := m.pos, m.vel
+				offset := r.state.scroll[id]
+				rd.RescalePointer(1 / tc.zoom)
+				size := int(math.Round(440 / tc.zoom))
+				rd.Resize(size, size, tc.zoom)
+				settle(r, view)
+				require.Equal(t, base, m.pos)
+				require.Equal(t, offset, r.state.scroll[id])
+				require.InDelta(t, speed, m.vel*tc.zoom, 1e-6)
+				const dt = 16 * time.Millisecond
+				time.Sleep(dt)
+				r.Build(view)
+				want := base + speed/tc.zoom*scrollFlingTau*(1-math.Exp(-dt.Seconds()/scrollFlingTau))
+				require.InDelta(t, want, m.pos, 1e-6)
+			})
+		})
+	}
 }

@@ -82,6 +82,13 @@ func (m *scrollMotion) Cancel() {
 	m.count = 0
 }
 
+// rescaleFling preserves surface speed without moving the content offset.
+func (m *scrollMotion) rescaleFling(factor float64) {
+	if m.mode == scrollFling {
+		m.vel *= factor
+	}
+}
+
 // Target returns where the current motion will come to rest. It is not
 // clamped; Step clamps against the live range.
 func (m *scrollMotion) Target() float64 {

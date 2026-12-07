@@ -270,7 +270,8 @@ func (r *Renderer) Invalidate() { r.rt.Redraw() }
 // the new space; pane and column resizes re-anchor at the current pointer
 // and use the size supplied on the next drag. A scrollbar thumb drag
 // re-anchors there too, using the current scroll offset and track geometry.
-// Open context menus and flings are not rebased. The next commit hit-tests
+// Context menus keep their surface anchor, and flings keep their surface
+// speed without changing the scroll offset. The next commit hit-tests
 // a resting pointer's scrollbar again. A factor that is not positive and
 // finite, a call from Intercept, or a closed Renderer does nothing.
 func (r *Renderer) RescalePointer(factor float64) {

@@ -485,7 +485,8 @@ func (r *runtime) transitional(in platformInput) uint8 {
 
 // rescalePointer moves held input, click anchors and the pointer into the
 // new logical space. It rebases active presses and row drags, and re-anchors
-// pane, column and thumb drags. Context menus and flings stay put.
+// pane, column and thumb drags. Context menu anchors and fling velocities
+// follow the new space without resetting the menu or jumping the scroll offset.
 func (r *runtime) rescalePointer(factor float64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -507,7 +508,21 @@ func (r *runtime) rescalePointer(factor float64) {
 			}
 		}
 	}
+	// Context menu points live in widget state, on the renderer's owner goroutine.
+	for _, w := range r.widgets {
+		w.x, w.y = w.x*factor, w.y*factor // NaN still marks an element-anchored menu
+	}
+	for i := range r.pending {
+		e := &r.pending[i]
+		if e.Kind == "secondary" && e.Target != nil && e.Target.typ == "pressable" {
+			e.X, e.Y = e.X*factor, e.Y*factor
+		}
+	}
 	s := &r.state
+	for _, a := range s.motion {
+		a.x.rescaleFling(factor)
+		a.y.rescaleFling(factor)
+	}
 	s.x, s.y = s.x*factor, s.y*factor
 	if d := &s.barDrag; d.bar.id != "" {
 		d.from = s.x
@@ -687,6 +702,7 @@ func (r *runtime) apply(in platformInput) {
 		if !validPoint(in.X, in.Y) {
 			break
 		}
+		// Redelivering the rescaled point must not start a row drag after zooming out.
 		pointerMoved := in.X != s.x || in.Y != s.y
 		// A release after leave must not turn stale in-surface coordinates
 		// into a new hover or an activation.
