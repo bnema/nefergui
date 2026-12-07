@@ -375,13 +375,6 @@ func expand(d Declaration) ([]Declaration, bool) {
 	}
 	return []Declaration{d}, true
 }
-func inherited(name string) bool {
-	switch name {
-	case "color", "font-family", "font-size", "font-weight", "font-style", "line-height", "text-align", "white-space", "letter-spacing", "cursor", "accent-color", "scrollbar-color":
-		return true
-	}
-	return false
-}
 func initial(name string) string {
 	switch name {
 	case "color":

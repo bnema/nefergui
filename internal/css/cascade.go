@@ -421,7 +421,7 @@ func (en *Engine) Compute(e *Element, parent *Computed) *Computed {
 			}
 
 			if !ok {
-				if inherited(name) && p != nil {
+				if isInheritedID(id) && p != nil {
 					return p.style.value(id)
 				}
 				text = initial(name)
@@ -454,7 +454,7 @@ func (en *Engine) Compute(e *Element, parent *Computed) *Computed {
 		}
 		v, ok := parseValue(name, text, current, font, root)
 		if !ok {
-			if inherited(name) && p != nil {
+			if isInheritedID(id) && p != nil {
 				return p.style.value(id)
 			}
 			if isCurrentColorDefault(id) {
