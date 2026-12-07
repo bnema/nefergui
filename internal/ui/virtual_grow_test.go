@@ -219,6 +219,30 @@ func TestVirtualListWheelTravelIndependentOfCount(t *testing.T) {
 			})
 		})
 	}
+	t.Run("10M settled notches", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			const viewport, start = 200, 400
+			h := newVirtual(10_000_000, 20)
+			id := idKey(h.list().identity)
+			h.r.setScroll(id, layout.Size{H: virtualScroll(h.count, h.rh, viewport, start)})
+			h.build()
+			previous := float64(start)
+			for notch := 1; notch <= 5; notch++ {
+				h.r.route(wheel(120))
+				for range 30 {
+					time.Sleep(16 * time.Millisecond)
+					if !h.r.Build(h.view) {
+						break
+					}
+				}
+				m := &h.r.state.motion[id].y
+				require.False(t, m.Active())
+				offset := virtualOffset(h.count, h.rh, viewport, m.Pos())
+				require.InDelta(t, wheelStep(viewport), offset-previous, 0.1, "notch %d", notch)
+				previous = offset
+			}
+		})
+	})
 }
 
 func TestVirtualListDirectTravelInVirtualPixels(t *testing.T) {

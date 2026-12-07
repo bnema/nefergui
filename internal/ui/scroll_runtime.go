@@ -137,7 +137,7 @@ func (r *runtime) axisScroll(e *element, n *layout.Result, in platformInput) boo
 		if dy != 0 {
 			delta := dy * wheelStep(n.Content.H)
 			if capped {
-				base := old.H
+				base := a.y.Pos()
 				if a.y.mode != scrollIdle {
 					a.y.advance(at, 0, max.H)
 					base = a.y.Target()
