@@ -65,17 +65,25 @@ func (n Node) SplitPane(o Orientation, size *float64, min, max float64, options 
 	if !splitter.element.disabled {
 		w := box.frame.widget(splitter.element)
 		st := &box.frame.state
+		if st.sampleResizeBaseline && st.capture.same(splitter.element.identity) {
+			w.splitStart, w.splitSeq = *size, st.pressSeq
+			w.splitAtZoomAnchor = true
+		}
 		for _, in := range splitter.element.events {
 			switch in.Kind {
 			case "drag":
-				if in.Seq != w.splitSeq { // start fresh after a press or zoom
+				if in.Seq != w.splitSeq { // first drag of a press
 					w.splitStart, w.splitSeq = clamp(*size), in.Seq
+					w.splitAtZoomAnchor = false
 				}
-				delta := in.X - st.pressX
+				delta := pointerDelta(in.X, st.pressX)
 				if o == Vertical {
-					delta = in.Y - st.pressY
+					delta = pointerDelta(in.Y, st.pressY)
 				}
-				*size = clamp(w.splitStart + delta)
+				if delta != 0 || !w.splitAtZoomAnchor {
+					w.splitAtZoomAnchor = false
+					*size = clamp(w.splitStart + delta)
+				}
 			case "split-key":
 				if !splitter.element.focusable {
 					continue // queued before this build took it out of the focus

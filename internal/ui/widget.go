@@ -5,30 +5,32 @@ import "time"
 // widgetState is the runtime state of one component, keyed by the idKey of
 // the element that owns it. It lives while the owner is built every frame.
 type widgetState struct {
-	open            bool
-	highlight       int // highlighted item index, -1 none
-	count           int // items built this frame at this level
-	sub             int // index of the item whose submenu is open, -1 none
-	hoverItem       int // last item highlighted by the pointer, -1 none
-	hoverAt         time.Time
-	x, y            float64 // context menu point
-	keyOpened       bool    // highlight the first or current item on open
-	scrollHighlight bool    // scroll the highlighted item into view after layout
-	layerKey        string  // internal layer key, allocated once
-	restore         *identity
-	shown           bool    // dialog panel laid out and focused
-	restoreSet      bool    // restore was captured on the first show
-	seen            uint64  // last frame generation that used the state
-	numDraft        string  // Number: text bound to the editor
-	numText         string  // Number: formatted committed value, cached
-	numShown        uint64  // Number: float bits numText was formatted from
-	numStep         uint64  // Number: step bits numText was formatted with
-	numFormatted    bool    // Number: numText is valid
-	numEditing      bool    // Number: the input had focus last frame
-	splitStart      float64 // SplitPane: first pane size when the splitter press began
-	colStart        float64 // Table: column width when the resizer press began
-	splitSeq        uint64  // SplitPane: drag sequence splitStart was saved for
-	colSeq          uint64  // Table: drag sequence colStart was saved for
+	open              bool
+	highlight         int // highlighted item index, -1 none
+	count             int // items built this frame at this level
+	sub               int // index of the item whose submenu is open, -1 none
+	hoverItem         int // last item highlighted by the pointer, -1 none
+	hoverAt           time.Time
+	x, y              float64 // context menu point
+	keyOpened         bool    // highlight the first or current item on open
+	scrollHighlight   bool    // scroll the highlighted item into view after layout
+	layerKey          string  // internal layer key, allocated once
+	restore           *identity
+	shown             bool   // dialog panel laid out and focused
+	restoreSet        bool   // restore was captured on the first show
+	seen              uint64 // last frame generation that used the state
+	numDraft          string // Number: text bound to the editor
+	numText           string // Number: formatted committed value, cached
+	numShown          uint64 // Number: float bits numText was formatted from
+	numStep           uint64 // Number: step bits numText was formatted with
+	numFormatted      bool   // Number: numText is valid
+	numEditing        bool   // Number: the input had focus last frame
+	splitAtZoomAnchor bool   // ignore stationary input until the first post-zoom resize
+	colAtZoomAnchor   bool
+	splitStart        float64 // SplitPane: first pane size when the splitter press began
+	colStart          float64 // Table: column width when the resizer press began
+	splitSeq          uint64  // SplitPane: drag sequence splitStart was saved for
+	colSeq            uint64  // Table: drag sequence colStart was saved for
 }
 
 // widget returns the state owned by owner, creating it on first use, and

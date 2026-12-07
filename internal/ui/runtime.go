@@ -457,6 +457,16 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		}
 	}
 	r.applyScrollJumps(f.scrollReqs)
+	r.state.sampleResizeBaseline = false
+	if d := &r.state.barDrag; d.reanchor {
+		// The committed layout may have clamped the offset. Replay uses it.
+		pos := r.state.scroll[d.bar.id]
+		d.scroll = pos.W
+		if d.bar.vertical {
+			d.scroll = pos.H
+		}
+		d.reanchor = false
+	}
 	r.buildingTransitions = 0
 	restoreTransitions = false
 	if r.holdInput {

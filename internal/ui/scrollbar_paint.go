@@ -173,7 +173,7 @@ type scrollbarBar struct {
 type scrollbarDrag struct {
 	bar          scrollbarBar
 	from, scroll float64 // pointer coordinate and scroll offset at the drag anchor
-	reanchor     bool    // read the offset after layout on the next nonzero motion
+	reanchor     bool    // sample the offset at the zoom commit
 }
 
 // barAt returns the bar whose zone contains (x, y) among the scrollers
@@ -250,23 +250,15 @@ func (r *runtime) barPointer(in platformInput) (handled, changed bool) {
 				at = in.Y
 			}
 			cur := s.scroll[d.bar.id]
-			if d.reanchor {
-				if at == d.from {
-					return true, false // no movement, including no rounding of the offset
-				}
-				// Use the latest offset: the new layout may have clamped it.
-				d.scroll = cur.W
-				if d.bar.vertical {
-					d.scroll = cur.H
-				}
-				d.reanchor = false
-				s.barDrag = d
+			delta := pointerDelta(at, d.from)
+			v := math.Max(0, math.Min(g.span, d.scroll+delta*g.span/g.travel))
+			if delta != 0 {
+				v = r.snapScroll(v)
 			}
-			v := math.Max(0, math.Min(g.span, d.scroll+(at-d.from)*g.span/g.travel))
 			if d.bar.vertical {
-				cur.H = r.snapScroll(v)
+				cur.H = v
 			} else {
-				cur.W = r.snapScroll(v)
+				cur.W = v
 			}
 			if cur != s.scroll[d.bar.id] {
 				r.setScroll(d.bar.id, cur)

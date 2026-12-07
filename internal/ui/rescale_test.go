@@ -204,20 +204,20 @@ func TestRendererRescalePointerRowDrag(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
 		y                float64
-		zoom             float64
+		oldZoom, zoom    float64
 		dragging, queued bool
 	}{
-		{"active drag", 90, 1.1, true, false},
-		{"queued row pressable motion", 90, 1.1, true, true},
-		{"stationary below threshold after zoom out", 33, 0.5, false, false},
+		{"active drag", 90, 1, 1.1, true, false},
+		{"queued row pressable motion", 90, 1, 1.1, true, true},
+		{"stationary below threshold after zoom out", 33.8, 1.1, 1, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				h := newRowsPress()
 				tg := newMocktarget(t)
-				tg.EXPECT().Resize(int32(440), int32(660)).Return().Twice()
+				tg.EXPECT().Resize(mock.Anything, mock.Anything).Return().Twice()
 				rd := &Renderer{rt: h.r, target: tg}
-				rd.Resize(440, 660, 1)
+				rd.Resize(int(math.Round(440/tc.oldZoom)), int(math.Round(660/tc.oldZoom)), tc.oldZoom)
 				h.frame()
 				h.route(platformInput{Kind: "press", X: 100, Y: 30})
 				h.frame()
@@ -227,10 +227,10 @@ func TestRendererRescalePointerRowDrag(t *testing.T) {
 				} else {
 					h.frame()
 				}
-				factor := 1 / tc.zoom
+				factor := tc.oldZoom / tc.zoom
 				rd.RescalePointer(factor)
-				rd.Resize(int(440*factor), int(660*factor), tc.zoom)
-				x, y := 100*factor, tc.y*factor
+				rd.Resize(int(math.Round(440/tc.zoom)), int(math.Round(660/tc.zoom)), tc.zoom)
+				x, y := 100*tc.oldZoom/tc.zoom, tc.y*tc.oldZoom/tc.zoom
 				originY := 30 * factor
 				check := func(ev PressEvent, atY float64, dragging bool) {
 					require.True(t, ev.Held())
@@ -251,9 +251,12 @@ func TestRendererRescalePointerRowDrag(t *testing.T) {
 				h.frame()
 				check(h.press, y, tc.dragging)
 				check(h.rowPress[1], y, tc.dragging)
+				if !tc.dragging {
+					require.Equal(t, 1, h.r.state.clicks.clicks())
+				}
 				h.route(platformInput{Kind: "motion", X: x, Y: y + 1})
 				h.frame()
-				check(h.press, y+1, true)
+				check(h.press, y+1, tc.dragging || (tc.y-30)*factor+1 > 4*factor)
 			})
 		})
 	}
@@ -261,13 +264,14 @@ func TestRendererRescalePointerRowDrag(t *testing.T) {
 
 func TestRendererRescalePointerThumbDrag(t *testing.T) {
 	for _, tc := range []struct {
-		name                          string
-		vertical, clamp, beforeCommit bool
+		name                                   string
+		vertical, clamp, beforeCommit, zoomOut bool
 	}{
-		{"vertical", true, false, false},
-		{"horizontal", false, false, false},
-		{"vertical with offset clamped by new layout", true, true, false},
-		{"motion and release before clamping commit", true, true, true},
+		{"vertical", true, false, false, false},
+		{"horizontal", false, false, false, false},
+		{"horizontal zoom out", false, false, false, true},
+		{"vertical with offset clamped by new layout", true, true, false, false},
+		{"motion and release before clamping commit", true, true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -283,7 +287,13 @@ func TestRendererRescalePointerThumbDrag(t *testing.T) {
 					}
 					f.Root().Box(Key("s"), Inline(style)).Box(Inline(content))
 				}
-				rd.Resize(440, 440, 1)
+				oldZoom, zoom := 1.0, 1.1
+				oldSize, newSize := 440, 400
+				if tc.zoomOut {
+					oldZoom, zoom = zoom, oldZoom
+					oldSize, newSize = newSize, oldSize
+				}
+				rd.Resize(oldSize, oldSize, oldZoom)
 				settle(r, view)
 				e := r.committed.children[0]
 				id := idKey(e.identity)
@@ -315,11 +325,10 @@ func TestRendererRescalePointerThumbDrag(t *testing.T) {
 				settle(r, view)
 				before := offset()
 				require.Positive(t, before)
-				const zoom = 1.1
-				factor := float64(1.0 / zoom)
+				factor := oldZoom / zoom
 				rd.RescalePointer(factor)
-				rd.Resize(400, 400, zoom)
-				x, y = x/zoom, y/zoom
+				rd.Resize(newSize, newSize, zoom)
+				x, y = (x*oldZoom)/zoom, (y*oldZoom)/zoom
 				if tc.clamp {
 					content = "height:600px;flex-shrink:0"
 				} else {
@@ -344,7 +353,7 @@ func TestRendererRescalePointerThumbDrag(t *testing.T) {
 				if tc.clamp {
 					require.Equal(t, g.span, base)
 				} else {
-					require.Equal(t, before, base)
+					require.InDelta(t, before, base, 1)
 				}
 				point(InputPointerMotion)
 				settle(r, view)
@@ -392,11 +401,13 @@ func TestRendererRescalePointerScrollbarHover(t *testing.T) {
 
 func TestRendererRescaleResizeDrag(t *testing.T) {
 	for _, tc := range []struct {
-		name                                     string
-		table, held, moved, queued, beforeCommit bool
+		name                                              string
+		table, held, moved, queued, beforeCommit, zoomOut bool
 	}{
 		{name: "vertical splitter", held: true, moved: true},
 		{name: "splitter motion and release before commit", held: true, moved: true, beforeCommit: true},
+		{name: "splitter zoom out", held: true, moved: true, zoomOut: true},
+		{name: "table column zoom out", table: true, held: true, moved: true, zoomOut: true},
 		{name: "table column", table: true, held: true, moved: true},
 		{name: "vertical splitter with queued old motion", held: true, moved: true, queued: true},
 		{name: "table column with queued old motion", table: true, held: true, moved: true, queued: true},
@@ -420,7 +431,13 @@ func TestRendererRescaleResizeDrag(t *testing.T) {
 				tg := newMocktarget(t)
 				tg.EXPECT().Resize(int32(440), int32(330)).Return().Twice()
 				rd := &Renderer{rt: r, target: tg}
-				rd.Resize(440, 330, 1)
+				oldZoom, zoom := 1.0, 1.1
+				w, h := 440, 330
+				if tc.zoomOut {
+					oldZoom, zoom = zoom, oldZoom
+					w, h = 400, 300
+				}
+				rd.Resize(w, h, oldZoom)
 				settle(r, view)
 				b := resultByID(r.output.Tree, idKey(handle().identity)).Border
 				x, y := b.X+b.W/2, b.Y+b.H/2
@@ -448,11 +465,10 @@ func TestRendererRescaleResizeDrag(t *testing.T) {
 					advance(7)
 					require.NotEmpty(t, r.pending, "motion should already be routed, but not built")
 				}
-				const zoom = 1.1
-				factor := float64(1.0 / zoom)
+				factor := oldZoom / zoom
 				rd.RescalePointer(factor)
-				rd.Resize(400, 300, zoom)
-				x, y = x/zoom, y/zoom
+				rd.Resize(int(math.Round(440/zoom)), int(math.Round(330/zoom)), zoom)
+				x, y = (x*oldZoom)/zoom, (y*oldZoom)/zoom
 				require.InDelta(t, x, r.state.x, 1e-6)
 				require.InDelta(t, y, r.state.y, 1e-6)
 				if tc.held {
@@ -473,13 +489,16 @@ func TestRendererRescaleResizeDrag(t *testing.T) {
 				}
 				settle(r, view)
 				require.InDelta(t, want, *size, 1e-6, "queued old-space motion must not change the new size")
+				*size += 3 // The zoom commit, not the next motion, owns the baseline.
 				point(InputPointerMotion)
 				settle(r, view)
-				require.InDelta(t, want, *size, 1e-6, "stationary pointer must not resize")
+				require.Equal(t, want+3, *size, "stationary pointer must not resize")
 				advance(1)
 				settle(r, view)
-				if tc.held {
+				if tc.moved {
 					want++
+				} else {
+					want += 3
 				}
 				require.InDelta(t, want, *size, 1e-6, "one logical pixel of motion")
 			})
@@ -694,4 +713,26 @@ func TestRendererRescaleCommitBarrier(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestRowsDragStartsAfterAxisAtSamePoint(t *testing.T) {
+	h := newRowsPress()
+	h.route(platformInput{Kind: "press", X: 100, Y: 30})
+	h.frame()
+	h.route(platformInput{Kind: "axis", X: 100, Y: 36})
+	h.frame()
+	require.False(t, h.press.Dragging())
+	h.route(platformInput{Kind: "motion", X: 100, Y: 36})
+	h.frame()
+	require.True(t, h.press.Dragging())
+	require.True(t, h.rowPress[1].Dragging())
+}
+
+func TestPointerDeltaIgnoresZoomRounding(t *testing.T) {
+	surface, zoom := 13.0, 1.1
+	from := surface * (1 / zoom)
+	at := surface / zoom
+	require.NotEqual(t, from, at)
+	require.Zero(t, pointerDelta(at, from))
+	require.InDelta(t, 1, pointerDelta(at+1, from), 1e-12)
 }

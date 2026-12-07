@@ -270,7 +270,7 @@ func (r *Renderer) Invalidate() { r.rt.Redraw() }
 // apply immediately). Waiting pointer events hit the same surface spot
 // in the new layout. Wheel deltas count notches and stay. An active press moves into
 // the new space; pane and column resizes re-anchor at the current pointer
-// and use the size supplied on the next drag. A scrollbar thumb drag
+// and use the size supplied by the zoom commit. A scrollbar thumb drag
 // re-anchors there too, using the current scroll offset and track geometry.
 // Context menus keep their surface anchor, and flings keep their surface
 // speed without changing the scroll offset. The next commit hit-tests
