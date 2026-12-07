@@ -232,7 +232,13 @@ func TestRendererHoldInputOutsideTheView(t *testing.T) {
 		{"from an IME callback during the commit", func(t *testing.T, r *runtime, rd *Renderer) {
 			ime := NewMockIME(t)
 			called := false
-			ime.EXPECT().Enable().Run(func() { called = true; rd.HoldInput() }).Maybe()
+			ime.EXPECT().Enable().Run(func() {
+				called = true
+				rd.HoldInput()
+				if r.holdInput {
+					t.Error("HoldInput from the commit set a request")
+				}
+			}).Maybe()
 			ime.EXPECT().Disable().Maybe()
 			ime.EXPECT().Surrounding(mock.Anything, mock.Anything, mock.Anything).Maybe()
 			ime.EXPECT().CursorRect(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Maybe()
@@ -240,10 +246,39 @@ func TestRendererHoldInputOutsideTheView(t *testing.T) {
 			r.ime = ime
 			value := ""
 			view := func(f *Frame) { f.Root().Input("", &value, Key("in"), RequestFocus(true)) }
-			r.Build(view)
-			settle(r, view)
+			for i := 0; i < 4 && !called; i++ {
+				r.Redraw()
+				r.Build(view)
+			}
 			if !called {
 				t.Fatal("the IME was not enabled")
+			}
+			if r.holdInput || r.transitions&transitionBarrier != 0 {
+				t.Fatal("the build that enabled the IME installed a hold")
+			}
+		}},
+		{"an installed hold survives a layout error", func(t *testing.T, r *runtime, rd *Renderer) {
+			hold, deep := true, false
+			view := func(f *Frame) {
+				if hold {
+					hold = false
+					rd.HoldInput()
+				}
+				n := f.Root()
+				if deep {
+					for range 300 {
+						n = n.Box()
+					}
+				}
+			}
+			r.Build(view)
+			deep = true
+			r.Redraw()
+			if r.Build(view) || r.layoutErr == nil {
+				t.Fatal("the deep layout committed")
+			}
+			if r.transitions&transitionBarrier == 0 {
+				t.Fatal("the installed hold did not survive the layout error")
 			}
 		}},
 		{"from a view whose layout fails", func(t *testing.T, r *runtime, rd *Renderer) {
