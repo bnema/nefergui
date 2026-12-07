@@ -265,8 +265,10 @@ func (r *Renderer) Invalidate() { r.rt.Redraw() }
 // events, their finger and continuous scroll deltas, and the last pointer
 // position. Call it when the host changes the zoom it divides surface
 // coordinates by, with factor old zoom / new zoom, before the Resize for
-// that zoom: waiting events then hit the same surface spot in the new
-// layout. Wheel deltas count notches and stay. An active press moves into
+// that zoom, between renders on the renderer owner goroutine. Input after
+// the call waits for the next layout commit (focus-out and reset still
+// apply immediately). Waiting pointer events hit the same surface spot
+// in the new layout. Wheel deltas count notches and stay. An active press moves into
 // the new space; pane and column resizes re-anchor at the current pointer
 // and use the size supplied on the next drag. A scrollbar thumb drag
 // re-anchors there too, using the current scroll offset and track geometry.

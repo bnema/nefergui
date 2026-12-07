@@ -261,12 +261,13 @@ func TestRendererRescalePointerRowDrag(t *testing.T) {
 
 func TestRendererRescalePointerThumbDrag(t *testing.T) {
 	for _, tc := range []struct {
-		name            string
-		vertical, clamp bool
+		name                          string
+		vertical, clamp, beforeCommit bool
 	}{
-		{"vertical", true, false},
-		{"horizontal", false, false},
-		{"vertical with offset clamped by new layout", true, true},
+		{"vertical", true, false, false},
+		{"horizontal", false, false, false},
+		{"vertical with offset clamped by new layout", true, true, false},
+		{"motion and release before clamping commit", true, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -318,11 +319,23 @@ func TestRendererRescalePointerThumbDrag(t *testing.T) {
 				factor := float64(1.0 / zoom)
 				rd.RescalePointer(factor)
 				rd.Resize(400, 400, zoom)
-				x, y = x*factor, y*factor
+				x, y = x/zoom, y/zoom
 				if tc.clamp {
 					content = "height:600px;flex-shrink:0"
 				} else {
 					content = "width:3000px;height:3000px;flex-shrink:0"
+				}
+				if tc.beforeCommit {
+					advance(-1)
+					point(InputPointerRelease)
+					require.Len(t, r.held, 2)
+					require.Equal(t, before, offset())
+					settle(r, view)
+					g := geom()
+					require.Empty(t, r.held)
+					require.Empty(t, r.state.barDrag.bar.id)
+					require.InDelta(t, r.snapScroll(g.span-g.span/g.travel), offset(), 1e-6)
+					return
 				}
 				settle(r, view)
 				g := geom()
@@ -379,10 +392,11 @@ func TestRendererRescalePointerScrollbarHover(t *testing.T) {
 
 func TestRendererRescaleResizeDrag(t *testing.T) {
 	for _, tc := range []struct {
-		name                       string
-		table, held, moved, queued bool
+		name                                     string
+		table, held, moved, queued, beforeCommit bool
 	}{
 		{name: "vertical splitter", held: true, moved: true},
+		{name: "splitter motion and release before commit", held: true, moved: true, beforeCommit: true},
 		{name: "table column", table: true, held: true, moved: true},
 		{name: "vertical splitter with queued old motion", held: true, moved: true, queued: true},
 		{name: "table column with queued old motion", table: true, held: true, moved: true, queued: true},
@@ -438,7 +452,7 @@ func TestRendererRescaleResizeDrag(t *testing.T) {
 				factor := float64(1.0 / zoom)
 				rd.RescalePointer(factor)
 				rd.Resize(400, 300, zoom)
-				x, y = x*factor, y*factor
+				x, y = x/zoom, y/zoom
 				require.InDelta(t, x, r.state.x, 1e-6)
 				require.InDelta(t, y, r.state.y, 1e-6)
 				if tc.held {
@@ -446,6 +460,17 @@ func TestRendererRescaleResizeDrag(t *testing.T) {
 					*size = r.height / 3
 				}
 				want := *size
+				if tc.beforeCommit {
+					advance(1)
+					point(InputPointerRelease)
+					require.Len(t, r.held, 2)
+					require.True(t, r.state.down)
+					settle(r, view)
+					require.Empty(t, r.held)
+					require.False(t, r.state.down)
+					require.InDelta(t, want+1, *size, 1e-6)
+					return
+				}
 				settle(r, view)
 				require.InDelta(t, want, *size, 1e-6, "queued old-space motion must not change the new size")
 				point(InputPointerMotion)
@@ -593,6 +618,79 @@ func TestRendererRescaleFling(t *testing.T) {
 				r.Build(view)
 				want := base + speed/tc.zoom*scrollFlingTau*(1-math.Exp(-dt.Seconds()/scrollFlingTau))
 				require.InDelta(t, want, m.pos, 1e-6)
+			})
+		})
+	}
+}
+
+func TestRendererRescaleCommitBarrier(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		cleanup     InputKind
+		failedBuild bool
+	}{
+		{name: "below-threshold click"},
+		{name: "focus-out", cleanup: InputFocusOut},
+		{name: "reset", cleanup: InputReset},
+		{name: "failed build", failedBuild: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := pressRuntime("")
+				tg := newMocktarget(t)
+				tg.EXPECT().Resize(int32(440), int32(330)).Return().Twice()
+				rd := &Renderer{rt: r, target: tg}
+				clicks := 0
+				view := func(f *Frame) {
+					style := "margin-left:200px;width:10px;height:20px"
+					if f.width == 400 {
+						style = "margin-left:181px;width:10px;height:20px"
+					}
+					_, ev := f.Root().Pressable(Inline(style))
+					if ev.Activated() {
+						clicks++
+					}
+				}
+				rd.Resize(440, 330, 1)
+				settle(r, view)
+				rd.Input(&Input{Kind: InputPointerPress, X: 203, Y: 10, Button: pointerPrimary})
+				settle(r, view)
+				require.True(t, r.state.down)
+				select {
+				case <-r.wake:
+				default:
+				}
+				const zoom float64 = 1.1
+				rd.RescalePointer(1 / zoom)
+				select {
+				case <-r.wake:
+				default:
+					t.Fatal("RescalePointer did not wake the loop")
+				}
+				rd.Resize(400, 300, zoom)
+				rd.Input(&Input{Kind: InputPointerMotion, X: 204 / zoom, Y: 10 / zoom})
+				rd.Input(&Input{Kind: InputPointerRelease, X: 204 / zoom, Y: 10 / zoom, Button: pointerPrimary})
+				require.Len(t, r.held, 2)
+				require.True(t, r.state.down)
+				if tc.cleanup != 0 {
+					rd.Input(&Input{Kind: tc.cleanup})
+					require.Empty(t, r.held)
+					require.False(t, r.state.down)
+					require.Nil(t, r.state.capture)
+					settle(r, view)
+					require.Zero(t, clicks)
+					return
+				}
+				if tc.failedBuild {
+					require.Panics(t, func() { r.Build(func(*Frame) { panic("failed view") }) })
+					require.NotZero(t, r.transitions&transitionBarrier)
+					require.Len(t, r.held, 2)
+					require.True(t, r.state.down)
+				}
+				settle(r, view)
+				require.Empty(t, r.held)
+				require.False(t, r.state.down)
+				require.Equal(t, 1, clicks)
 			})
 		})
 	}

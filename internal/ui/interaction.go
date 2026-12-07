@@ -440,7 +440,7 @@ func (r *runtime) applyEvent(e heldInput) {
 const (
 	transitionDown uint8 = 1 << iota
 	transitionUp
-	transitionBarrier // an app-visible activation: everything after waits
+	transitionBarrier // subsequent input waits for a commit
 )
 
 // waits reports whether an event adding t must wait for the next build.
@@ -565,6 +565,13 @@ func (r *runtime) rescalePointer(factor float64) {
 	s.clicks.x, s.clicks.y = s.clicks.x*factor, s.clicks.y*factor
 	s.textClicks.x, s.textClicks.y = s.textClicks.x*factor, s.textClicks.y*factor
 	r.rehitBar = true // the next commit hit-tests a resting pointer's scrollbar again
+	// Input in the new space must not hit-test the old layout.
+	r.transitions |= transitionBarrier
+	r.redraw = true
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
 }
 
 // applyHeld routes held events after a build commits, against its tree,
