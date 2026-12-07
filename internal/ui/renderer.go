@@ -268,12 +268,14 @@ func (r *Renderer) Invalidate() { r.rt.Redraw() }
 // that zoom, between renders on the renderer owner goroutine. Input after
 // the call waits for the next layout commit (focus-out and reset still
 // apply immediately). Waiting pointer events hit the same surface spot
-// in the new layout. Wheel deltas count notches and stay. An active press moves into
-// the new space; pane and column resizes re-anchor at the current pointer
-// and use the size supplied by the zoom commit. A scrollbar thumb drag
-// re-anchors there too, using the current scroll offset and track geometry.
-// Context menus keep their surface anchor, and flings keep their surface
-// speed without changing the scroll offset. The next commit hit-tests
+// in the new layout. Wheel deltas count notches and stay. Press origins
+// rescale; a press below the drag threshold keeps its four-pixel threshold
+// in press space. Pane and column drags already in progress re-anchor at
+// the current pointer and use the size supplied by the zoom commit. A
+// scrollbar thumb drag re-anchors there too, using the committed scroll
+// offset and track geometry. Point-anchored context menus keep their
+// surface point; element-anchored menus follow their element. Flings keep
+// their surface speed without changing the scroll offset. The next commit hit-tests
 // a resting pointer's scrollbar again. A factor that is not positive and
 // finite, a call from Intercept, or a closed Renderer does nothing.
 func (r *Renderer) RescalePointer(factor float64) {

@@ -504,9 +504,11 @@ func (r *runtime) transitional(in platformInput) uint8 {
 }
 
 // rescalePointer moves held input, click anchors and the pointer into the
-// new logical space. It rebases active presses and row drags, and re-anchors
-// pane, column and thumb drags. Context menu anchors and fling velocities
-// follow the new space without resetting the menu or jumping the scroll offset.
+// new logical space. It scales press origins and preserves the four-pixel
+// drag threshold in press space. Only pane and column drags already in
+// progress re-anchor; thumb drags re-anchor too. Point-anchored context menus
+// keep their surface point; element-anchored menus follow their element.
+// Flings keep their surface speed without jumping the scroll offset.
 func (r *runtime) rescalePointer(factor float64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
