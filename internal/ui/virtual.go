@@ -165,7 +165,8 @@ type virtualScrollUndo struct {
 }
 
 func (r *runtime) restoreVirtualScrolls(undo []virtualScrollUndo, drag scrollbarDrag) {
-	for _, u := range undo {
+	for i := len(undo) - 1; i >= 0; i-- {
+		u := undo[i]
 		if u.hadOffset {
 			r.state.scroll[u.id] = u.offset
 		} else {
@@ -204,6 +205,47 @@ func (r *runtime) commitVirtualScrolls(refs []virtualRef) (undo []virtualScrollU
 		}
 	}
 	return undo
+}
+
+// remapVirtualViewports uses the measured viewport before layout's provisional
+// clamp can replace the offset and stop its motion. The existing follow-up
+// build fills in any rows outside the range built with the previous viewport.
+func (r *runtime) remapVirtualViewports(f *Frame, out *layout.Output, undo []virtualScrollUndo) ([]virtualScrollUndo, bool) {
+	changed := false
+	for _, v := range f.virtuals {
+		id := idKey(v.scroll.identity)
+		n := resultByID(out.Tree, id)
+		if n == nil {
+			continue
+		}
+		next := v.scroll.vm
+		next.viewport = n.Content.H
+		remap := virtualRemap{v.scroll.vm, next}
+		if !remap.changed() {
+			continue
+		}
+		changed = true
+		prev, ok := r.state.scroll[id]
+		u := virtualScrollUndo{id: id, offset: prev, hadOffset: ok, axes: r.state.motion[id]}
+		if u.axes != nil {
+			u.motion = *u.axes
+		}
+		undo = append(undo, u)
+		r.remapVirtualScroll(id, remap)
+		v.scroll.vm = next
+		s := r.state.scroll[id].H
+		o := virtualOffset(next.count, next.row, next.viewport, s)
+		v.scroll.children[0].children[0].fixedH = math.Max(0, s+float64(v.first)*next.row-o)
+		for i := range f.scrollReqs {
+			if q := &f.scrollReqs[i]; q.id == id {
+				q.target = remap.offset(q.target)
+			}
+		}
+		if d := &r.state.barDrag; d.bar.id == id && d.bar.vertical {
+			d.from, d.reanchor, d.rebased = r.state.y, true, true
+		}
+	}
+	return undo, changed
 }
 
 // virtualsShort reports whether any virtual body built this frame lacks rows

@@ -272,9 +272,14 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		// Re-layout at most once after moving a focused caret into its editor
 		// viewport; the offset is per frame identity and bounded by measured extent.
 		// Reusing the arena is safe: out is not read after scrollCaret returns.
+		var viewportChanged bool
+		undo, viewportChanged = r.remapVirtualViewports(f, &out, undo)
+		if viewportChanged {
+			f.wake = f.now
+		}
 		caret := r.scrollCaret(f.root, &out)
 		highlight := r.scrollHighlights(f.menus, &out)
-		if revealed := r.scrollReveals(f.reveals, &out); caret || highlight || revealed {
+		if revealed := r.scrollReveals(f.reveals, &out); caret || highlight || revealed || viewportChanged {
 			input = r.layoutTree(f.root)
 			out, err = layout.Layout(input, opts)
 			if err != nil {

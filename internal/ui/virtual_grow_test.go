@@ -293,3 +293,33 @@ func TestVirtualListRemappedFlingSettlesAtOldEnd(t *testing.T) {
 		require.InDelta(t, 19_999_800, virtualOffset(h.count, row, viewport, n.ScrollY), 2)
 	})
 }
+
+func TestVirtualListViewportGrowthRemapsBeforeClamp(t *testing.T) {
+	for _, moving := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			h := newVirtual(1_000_000, 20)
+			id := idKey(h.list().identity)
+			offset := float64(virtualCap - 200)
+			if moving {
+				offset -= 100
+			}
+			h.r.setScroll(id, layout.Size{H: offset})
+			h.build()
+			if moving {
+				h.r.scrollAxesFor(id).y.ScrollTo(virtualCap-200, time.Now())
+			}
+			h.listHeight = "height:400px"
+			h.build()
+			require.True(t, h.r.Build(h.view))
+			if moving {
+				require.True(t, h.r.state.motion[id].y.Active())
+				for range 40 {
+					time.Sleep(16 * time.Millisecond)
+					h.r.Build(h.view)
+				}
+			}
+			n := resultByID(h.r.output.Tree, id)
+			require.InDelta(t, 19_999_600, virtualOffset(h.count, h.rh, n.Content.H, n.ScrollY), 1e-6)
+		})
+	}
+}
