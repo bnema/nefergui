@@ -727,7 +727,7 @@ func (c context) measureChildren(n *Node, st css.Style, w float64, depth int) (S
 		cs := style(child)
 		inW, inH := flexInsets(cs, w)
 		margin := edges(cs.Margin, w)
-		measured, _, err := c.intrinsicDepth(child, contentWidth(child, cs, w, margin.horizontal(), inW), depth+1)
+		measured, _, err := c.intrinsicDepth(child, itemMeasureWidth(child, cs, w, margin.horizontal(), inW, row), depth+1)
 		if err != nil {
 			return Size{}, err
 		}
@@ -812,6 +812,16 @@ func (c context) measureChildren(n *Node, st css.Style, w float64, depth int) (S
 func isLength(l css.Length) bool {
 	_, ok := length(l, 0)
 	return ok
+}
+
+// A nonshrinking row text item with auto width starts at max-content,
+// not at a width already wrapped to fit the row. Explicit constraints can
+// still narrow its resolved width and trigger a remeasure in wrapCross.
+func itemMeasureWidth(n *Node, st css.Style, available, margins, inW float64, row bool) float64 {
+	if row && n.Kind == Text && st.FlexShrink == 0 && !n.HasFixedW && !isLength(st.Width) {
+		return 0
+	}
+	return contentWidth(n, st, available, margins, inW)
 }
 
 // contentWidth returns the width a child's content is measured at: its
@@ -1374,7 +1384,7 @@ func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int
 		}
 		// Measure at the width the item's content gets, as measureChildren
 		// does, so both paths size a nested row the same way.
-		measured, _, err := c.intrinsicDepth(ch, contentWidth(ch, st, r.Content.W, m.horizontal(), inW), 1)
+		measured, _, err := c.intrinsicDepth(ch, itemMeasureWidth(ch, st, r.Content.W, m.horizontal(), inW, row), 1)
 		if err != nil {
 			return err
 		}

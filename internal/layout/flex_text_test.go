@@ -1,0 +1,59 @@
+package layout
+
+import (
+	"strings"
+	"testing"
+
+	"bnema.dev/nefergui/internal/css"
+	"bnema.dev/nefergui/internal/text"
+)
+
+func TestRowFlexTextWrapping(t *testing.T) {
+	catalog, err := text.Load(text.DirectorySource("../../testdata/fonts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := text.NewEngine(catalog)
+	const rowWidth = 100
+	for _, tc := range []struct {
+		name, content string
+		shrink        float64
+		width         css.Length
+		oneLine       bool
+	}{
+		{"nonshrinking long token", "var c=3;" + strings.Repeat("x", 80), 0, css.Length{Unit: "auto"}, true},
+		{"nonshrinking spaced text", strings.Repeat("var c=3; ", 10) + "end", 0, css.Length{}, true},
+		{"shrinkable text", strings.Repeat("var c=3; ", 10) + "end", 1, css.Length{}, false},
+		{"nonshrinking definite width", strings.Repeat("var c=3; ", 10) + "end", 0, px(rowWidth), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			item := node("code", Text, css.Style{Display: css.KeywordBlock, FlexShrink: tc.shrink, Width: tc.width, FontSize: px(16)})
+			item.Content = tc.content
+			row := node("row", Box, css.Style{Display: css.KeywordFlex, Width: px(rowWidth), Height: px(20), OverflowX: css.KeywordHidden, OverflowY: css.KeywordHidden}, item)
+			opts := Options{Width: rowWidth, Height: 20, TextEngine: engine}
+			naturalItem := *item
+			naturalStyle := *item.Style
+			naturalStyle.Width = css.Length{}
+			naturalItem.Style = &naturalStyle
+			natural, err := Natural(&naturalItem, Options{TextEngine: engine})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if natural.W <= rowWidth {
+				t.Fatalf("fixture does not overflow: %v", natural.W)
+			}
+			out, err := Layout(row, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := out.Tree.Children[0]
+			if tc.oneLine {
+				if len(got.Lines) != 1 || got.Content.W != natural.W {
+					t.Errorf("got %d lines at width %v; want one line at max-content width %v", len(got.Lines), got.Content.W, natural.W)
+				}
+			} else if len(got.Lines) < 2 || got.Content.W > rowWidth {
+				t.Errorf("got %d lines at width %v; want wrapping within %v", len(got.Lines), got.Content.W, rowWidth)
+			}
+		})
+	}
+}
