@@ -367,9 +367,8 @@ func (r *runtime) keyScrollOn(e *element, n *layout.Result, name string, shift b
 		dest = 0
 	case name == "end":
 		dest = limit
-	case vertical && e.vm.count > 0:
-		o := virtualOffset(e.vm.count, e.vm.row, e.vm.viewport, cur) + d
-		dest = virtualScroll(e.vm.count, e.vm.row, e.vm.viewport, o)
+	case vertical && e.vm.capped():
+		dest = e.vm.addOffset(cur, d)
 	default:
 		dest = math.Max(0, math.Min(limit, cur+d))
 	}

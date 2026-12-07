@@ -230,3 +230,16 @@ func TestVirtualListFailedGrowthDoesNotRemapTwice(t *testing.T) {
 	n := resultByID(h.r.output.Tree, id)
 	require.InDelta(t, offset, virtualOffset(h.count, row, viewport, n.ScrollY), 1e-6)
 }
+
+func TestUncappedVirtualListDownAfterViewportShrink(t *testing.T) {
+	h := newVirtual(1000, 20)
+	id := idKey(h.list().identity)
+	h.r.setScroll(id, layout.Size{H: 19800})
+	h.build()
+	h.listHeight = "height:100px"
+	h.build()
+	n := resultByID(h.r.output.Tree, id)
+	require.Equal(t, float64(100), n.Content.H)
+	require.True(t, h.r.keyScrollOn(h.list(), n, "down", false, time.Now()))
+	require.Equal(t, float64(19840), h.r.state.motion[id].y.Target())
+}
