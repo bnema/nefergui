@@ -1,12 +1,22 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
 
 func TestAutoWidthInputScrollsWithinColumn(t *testing.T) {
-	r := geometryRuntime(t, `app {display:flex;flex-direction:column;align-items:flex-start;width:100px;padding:0} input {width:auto;white-space:normal}`)
+	assertAutoWidthInputScroll(t, "column", 1)
+}
+
+func TestAutoWidthInputScrollsWithinRow(t *testing.T) {
+	assertAutoWidthInputScroll(t, "row", 0)
+}
+
+func assertAutoWidthInputScroll(t *testing.T, direction string, shrink int) {
+	t.Helper()
+	r := geometryRuntime(t, fmt.Sprintf(`app {display:flex;flex-direction:%s;align-items:flex-start;width:100px;padding:0} input {width:auto;white-space:normal;flex-shrink:%d}`, direction, shrink))
 	value := strings.Repeat("one two three ", 12)
 	view := func(f *Frame) { f.Root().Input("single", &value) }
 	r.Build(view)
@@ -15,7 +25,7 @@ func TestAutoWidthInputScrollsWithinColumn(t *testing.T) {
 	root := r.output.Tree
 	input := root.Children[0]
 	if input.Border.W > root.Content.W {
-		t.Fatalf("input width %g exceeds column width %g", input.Border.W, root.Content.W)
+		t.Fatalf("input width %g exceeds flex container width %g", input.Border.W, root.Content.W)
 	}
 	if len(input.Lines) != 1 || input.ScrollX <= 0 || input.ScrollY != 0 {
 		t.Fatalf("want one line and horizontal caret scroll; got %d lines, scroll (%g, %g)", len(input.Lines), input.ScrollX, input.ScrollY)

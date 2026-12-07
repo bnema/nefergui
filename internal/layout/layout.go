@@ -829,11 +829,11 @@ func isLength(l css.Length) bool {
 	return ok
 }
 
-// A nonshrinking row text item with auto width starts at max-content,
+// A nonshrinking, non-editable row text item with auto width starts at max-content,
 // not at a width already wrapped to fit the row. Explicit constraints can
 // still narrow its resolved width and trigger a remeasure in wrapCross.
 func itemMeasureWidth(n *Node, st css.Style, available, margins, inW float64, row bool) float64 {
-	if row && n.Kind == Text && st.FlexShrink == 0 && !n.HasFixedW && !isLength(st.Width) {
+	if row && n.Kind == Text && !n.EditorScroll && st.FlexShrink == 0 && !n.HasFixedW && !isLength(st.Width) {
 		return 0
 	}
 	return contentWidth(n, st, available, margins, inW)
