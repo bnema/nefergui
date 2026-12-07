@@ -68,7 +68,7 @@ func (n Node) SplitPane(o Orientation, size *float64, min, max float64, options 
 		for _, in := range splitter.element.events {
 			switch in.Kind {
 			case "drag":
-				if in.Seq != w.splitSeq { // the first drag of a press starts from the size before it
+				if in.Seq != w.splitSeq { // start fresh after a press or zoom
 					w.splitStart, w.splitSeq = clamp(*size), in.Seq
 				}
 				delta := in.X - st.pressX

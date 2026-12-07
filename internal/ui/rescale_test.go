@@ -8,6 +8,7 @@ import (
 	"bnema.dev/nefergui/internal/text"
 
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 // rescaleView stacks two 40x20 buttons: A at y 0-20, B at y 20-40.
@@ -255,4 +256,114 @@ func TestRendererRescalePointerScrollbarHover(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestRendererRescaleResizeDrag(t *testing.T) {
+	for _, tc := range []struct {
+		name                       string
+		table, held, moved, queued bool
+	}{
+		{name: "vertical splitter", held: true, moved: true},
+		{name: "table column", table: true, held: true, moved: true},
+		{name: "vertical splitter with queued old motion", held: true, moved: true, queued: true},
+		{name: "table column with queued old motion", table: true, held: true, moved: true, queued: true},
+		{name: "splitter held before the drag threshold", held: true},
+		{name: "no button down"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var r *runtime
+				var view func(*Frame)
+				var handle func() *element
+				var size *float64
+				if tc.table {
+					h := newTable(nil)
+					r, view, size = h.r, h.view, &h.columns[0].Width
+					handle = func() *element { return h.resizer(0) }
+				} else {
+					h := newSplit(Vertical, 120, 0, 400)
+					r, view, size, handle = h.r, h.view, h.size, h.splitter
+				}
+				tg := newMocktarget(t)
+				tg.EXPECT().Resize(int32(440), int32(330)).Return().Twice()
+				rd := &Renderer{rt: r, target: tg}
+				rd.Resize(440, 330, 1)
+				settle(r, view)
+				b := resultByID(r.output.Tree, idKey(handle().identity)).Border
+				x, y := b.X+b.W/2, b.Y+b.H/2
+				point := func(kind InputKind) { rd.Input(&Input{Kind: kind, X: x, Y: y, Button: pointerPrimary}) }
+				advance := func(delta float64) {
+					if tc.table {
+						x += delta
+					} else {
+						y += delta
+					}
+					point(InputPointerMotion)
+				}
+				point(InputPointerMotion)
+				if tc.held {
+					point(InputPointerPress)
+					settle(r, view)
+					require.True(t, handle().identity.same(r.state.capture))
+				}
+				if tc.moved {
+					advance(20)
+					settle(r, view)
+					require.InDelta(t, 140, *size, 1e-6)
+				}
+				if tc.queued {
+					advance(7)
+					require.NotEmpty(t, r.pending, "motion should already be routed, but not built")
+				}
+				const zoom = 1.1
+				factor := float64(1.0 / zoom)
+				rd.RescalePointer(factor)
+				rd.Resize(400, 300, zoom)
+				x, y = x*factor, y*factor
+				require.InDelta(t, x, r.state.x, 1e-6)
+				require.InDelta(t, y, r.state.y, 1e-6)
+				if tc.held {
+					// Simulate the app deriving a fresh size from the room after Resize.
+					*size = r.height / 3
+				}
+				want := *size
+				settle(r, view)
+				require.InDelta(t, want, *size, 1e-6, "queued old-space motion must not change the new size")
+				point(InputPointerMotion)
+				settle(r, view)
+				require.InDelta(t, want, *size, 1e-6, "stationary pointer must not resize")
+				advance(1)
+				settle(r, view)
+				if tc.held {
+					want++
+				}
+				require.InDelta(t, want, *size, 1e-6, "one logical pixel of motion")
+			})
+		})
+	}
+}
+
+func TestRendererRescalePressableDrag(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := pressRuntime("")
+		rd := &Renderer{rt: r}
+		var ev PressEvent
+		view := func(f *Frame) {
+			_, ev = f.Root().Pressable(Inline("width:100px;height:100px"))
+		}
+		settle(r, view)
+		rd.Input(&Input{Kind: InputPointerPress, X: 20, Y: 30, Button: pointerPrimary})
+		settle(r, view)
+		rd.Input(&Input{Kind: InputPointerMotion, X: 40, Y: 60})
+		require.NotEmpty(t, r.pending)
+		rd.RescalePointer(0.5)
+		settle(r, view)
+		require.True(t, ev.Dragging())
+		x, y := ev.Pointer()
+		require.Equal(t, 20.0, x)
+		require.Equal(t, 30.0, y)
+		x, y = ev.Origin()
+		require.Equal(t, 10.0, x)
+		require.Equal(t, 15.0, y)
+	})
 }

@@ -51,7 +51,8 @@ type interactionState struct {
 	clicks                                                clickRun    // primary presses on a pressable: Clicks and DoubleActivated
 	pressX, pressY                                        float64     // primary press point on a pressable
 	dragged                                               bool        // the captured pressable passed the drag threshold
-	pressSeq                                              uint64      // counts primary presses on pressables
+	pressSeq                                              uint64      // identifies a primary press or a re-anchored resize
+	resizeReanchored                                      bool        // this resize continues without the initial drag threshold
 	pressMods                                             Modifiers   // held modifiers at the last press (no lock bits)
 	pressed                                               *identity   // pressable pressed since the last frame; no event, so no allocation
 	released                                              *identity   // pressable whose primary press ended since the last frame
@@ -482,10 +483,9 @@ func (r *runtime) transitional(in platformInput) uint8 {
 	return 0
 }
 
-// rescalePointer multiplies by factor the logical pointer coordinates that
-// no hit-test used yet: held events, the pointer position and the click run
-// anchors (see Renderer.RescalePointer). Applied input keeps the space it
-// was resolved in: queued events and the origins of gestures in progress.
+// rescalePointer moves held input, click anchors and the pointer into the
+// new logical space. It rebases active presses and re-anchors pane and
+// column resizes. List and thumb drags, context menus and flings stay put.
 func (r *runtime) rescalePointer(factor float64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -508,10 +508,37 @@ func (r *runtime) rescalePointer(factor float64) {
 		}
 	}
 	s := &r.state
-	if !s.down {
-		// A press in progress reads the point against its own origin and
-		// the layout it started in: it keeps the applied point.
+	if s.pressList == nil && s.barDrag.bar.id == "" {
 		s.x, s.y = s.x*factor, s.y*factor
+		if s.down && s.button == pointerPrimary && s.capture != nil && pressLike(s.capture.typ) {
+			s.pressX, s.pressY = s.pressX*factor, s.pressY*factor
+			resize := s.capture.typ == "splitter" || s.capture.typ == "colresizer"
+			seq := s.pressSeq
+			if resize {
+				// Start from the host's next size, not the pre-zoom baseline
+				// plus the distance the pointer had already traveled.
+				s.pressX, s.pressY = s.x, s.y
+				s.pressSeq++
+				s.resizeReanchored = true
+			}
+			n := 0
+			for _, e := range r.pending {
+				if e.Kind == "drag" && e.Seq == seq {
+					// The fresh resize baseline supersedes pre-zoom motion.
+					// Wait for new motion before sampling the app's size.
+					if resize {
+						continue
+					}
+					e.X, e.Y = e.X*factor, e.Y*factor
+				} else if e.Kind == "double-activate" && e.Target.same(s.capture) {
+					e.X, e.Y = e.X*factor, e.Y*factor
+				}
+				r.pending[n] = e
+				n++
+			}
+			clear(r.pending[n:])
+			r.pending = r.pending[:n]
+		}
 	}
 	s.clicks.x, s.clicks.y = s.clicks.x*factor, s.clicks.y*factor
 	s.textClicks.x, s.textClicks.y = s.textClicks.x*factor, s.textClicks.y*factor
@@ -711,7 +738,8 @@ func (r *runtime) apply(in platformInput) {
 			}
 			captured := r.lookup(idKey(s.capture))
 			if captured != nil && pressLike(captured.typ) && !captured.disabled {
-				if !s.dragged && math.Hypot(in.X-s.pressX, in.Y-s.pressY) > 4 {
+				if !s.dragged && (math.Hypot(in.X-s.pressX, in.Y-s.pressY) > 4 ||
+					s.resizeReanchored && (in.X != s.pressX || in.Y != s.pressY)) {
 					s.dragged = true
 					s.clicks.reset() // a drag is not part of a click run
 				}
@@ -757,7 +785,7 @@ func (r *runtime) apply(in platformInput) {
 					if l := rowList(target); l != nil {
 						s.pressList, s.listPressed, s.listDragged = l.identity, l.identity, false // its origin is pressX, pressY
 					}
-					s.pressX, s.pressY, s.dragged = in.X, in.Y, false
+					s.pressX, s.pressY, s.dragged, s.resizeReanchored = in.X, in.Y, false, false
 					s.pressSeq++
 				} else {
 					s.clicks.reset()

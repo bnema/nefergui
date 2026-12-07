@@ -24,7 +24,7 @@ type inputEvent struct {
 	Track       layout.Rect // committed slider content box
 	Index       int         // "select": row of an index container; "select-key": page rows of a list or tree
 	Op          selectOp    // "select": the selection operation
-	Seq         uint64      // "drag": press sequence the drag belongs to
+	Seq         uint64      // "drag": press or resize re-anchor sequence
 }
 
 // runtime serializes frame construction; Queue and Redraw may be called concurrently.
