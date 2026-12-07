@@ -5,15 +5,10 @@ import (
 	"testing"
 
 	"bnema.dev/nefergui/internal/css"
-	"bnema.dev/nefergui/internal/text"
 )
 
 func TestRowFlexTextWrapping(t *testing.T) {
-	catalog, err := text.Load(text.DirectorySource("../../testdata/fonts"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	engine := text.NewEngine(catalog)
+	engine := naturalEngine(t)
 	const rowWidth = 100
 	for _, tc := range []struct {
 		name, content string
@@ -55,5 +50,39 @@ func TestRowFlexTextWrapping(t *testing.T) {
 				t.Errorf("got %d lines at width %v; want wrapping within %v", len(got.Lines), got.Content.W, rowWidth)
 			}
 		})
+	}
+}
+
+func cappedWrappingRow() *Node {
+	item := textNode("code", strings.Repeat("long token ", 20))
+	item.Style.MaxWidth = px(100)
+	sibling := node("peer", Box, css.Style{Display: css.KeywordBlock, Width: px(80), Height: px(10)})
+	return node("row", Box, css.Style{Display: css.KeywordFlex, FlexWrap: css.KeywordWrap, Width: px(200)}, item, sibling)
+}
+
+func TestWrappingRowCollectsClampedItems(t *testing.T) {
+	out, err := Layout(cappedWrappingRow(), Options{Width: 200, Height: 800, TextEngine: naturalEngine(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := out.Tree.Children[0], out.Tree.Children[1]
+	if a.Border.W != 100 || b.Border.Y != a.Border.Y || b.Border.X != a.Border.X+100 {
+		t.Fatalf("capped text and sibling must share a line: %v and %v", a.Border, b.Border)
+	}
+}
+
+func TestWrappingRowIntrinsicHeightIncludesCappedText(t *testing.T) {
+	row := cappedWrappingRow()
+	row.Children = row.Children[:1]
+	next := node("next", Box, css.Style{Display: css.KeywordBlock, Height: px(20)})
+	col := node("column", Box, css.Style{Display: css.KeywordFlex, FlexDirection: css.KeywordColumn}, row, next)
+	out, err := Layout(col, Options{Width: 200, Height: 800, TextEngine: naturalEngine(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := out.Tree.Children[0], out.Tree.Children[1]
+	text := a.Children[0]
+	if len(text.Lines) < 2 || b.Border.Y < text.Border.Y+text.Border.H {
+		t.Fatalf("next sibling at y=%v overlaps text %v (%d lines)", b.Border.Y, text.Border, len(text.Lines))
 	}
 }

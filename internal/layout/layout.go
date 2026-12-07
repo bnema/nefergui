@@ -706,11 +706,10 @@ func (c context) measureChildren(n *Node, st css.Style, w float64, depth int) (S
 	}
 	var size Size
 	count := 0
-	// A single-line row resolves its items' widths like flex(); an item
-	// resolved narrower than its content wraps to more lines: keep the items
-	// to measure that below.
+	// Keep row items so intrinsic height follows the same lines and resolved
+	// widths as placement.
 	var items []flexItem
-	if row && st.FlexWrap != css.KeywordWrap {
+	if row && w > 0 {
 		items = c.arena.flexItems.take(len(n.Children))
 	}
 	for _, child := range n.Children {
@@ -792,16 +791,28 @@ func (c context) measureChildren(n *Node, st css.Style, w float64, depth int) (S
 		}
 		count++
 	}
-	if len(items) > 0 && w > 0 {
+	if len(items) > 0 {
 		// The natural width stays the unwrapped envelope; only the height
-		// follows the resolved widths.
-		resolveFlex(items, w-gap*float64(len(items)-1))
-		if err := c.wrapCross(items, 0, depth); err != nil {
-			return Size{}, err
-		}
+		// follows the resolved widths and line breaks.
+		ends := c.flexLineEnds(items, w, gap, st.FlexWrap == css.KeywordWrap)
+		crossGap := positive(st.RowGap, w)
 		size.H = 0
-		for _, it := range items {
-			size.H = math.Max(size.H, it.cross+it.marginCross)
+		start := 0
+		for _, end := range ends {
+			line := items[start:end]
+			resolveFlex(line, w-gap*float64(len(line)-1))
+			if err := c.wrapCross(line, 0, depth); err != nil {
+				return Size{}, err
+			}
+			var cross float64
+			for _, it := range line {
+				cross = math.Max(cross, it.cross+it.marginCross)
+			}
+			if start > 0 {
+				size.H += crossGap
+			}
+			size.H += cross
+			start = end
 		}
 	}
 	return size, nil
@@ -1335,6 +1346,29 @@ func (c context) wrapCross(line []flexItem, crossSize float64, depth int) error 
 	return nil
 }
 
+func (c context) flexLineEnds(items []flexItem, mainSize, gap float64, wrap bool) []int {
+	// Each line is a run of consecutive items; ends holds each line's end index.
+	ends := c.arena.flexEnds.take(len(items))
+	start, used := 0, 0.0
+	for i, item := range items {
+		// Collect by hypothetical outer size; flex resolution still uses base.
+		outer := math.Max(item.min, math.Min(item.base, item.max)) + item.marginMain
+		if i > start {
+			if wrap && used+gap+outer > mainSize {
+				ends = append(ends, i)
+				start, used = i, 0
+			} else {
+				used += gap
+			}
+		}
+		used += outer
+	}
+	if len(items) > start {
+		ends = append(ends, len(items))
+	}
+	return ends
+}
+
 // flex lays out a flex container. definiteH reports an authored or forced
 // height; a column's content width is always definite.
 func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int) error {
@@ -1431,24 +1465,7 @@ func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int
 		}
 		items = append(items, it)
 	}
-	// Each line is a run of consecutive items; ends holds each line's end index.
-	ends := c.arena.flexEnds.take(len(items))
-	start, used := 0, 0.0
-	for i, item := range items {
-		need := item.base + item.marginMain
-		if i > start {
-			need += gap
-		}
-		if s.FlexWrap == css.KeywordWrap && i > start && used+need > mainSize {
-			ends = append(ends, i)
-			start, used = i, 0
-			need = item.base + item.marginMain
-		}
-		used += need
-	}
-	if len(items) > start {
-		ends = append(ends, len(items))
-	}
+	ends := c.flexLineEnds(items, mainSize, gap, s.FlexWrap == css.KeywordWrap)
 	crossPos := 0.0
 	lineStart := 0
 	for _, end := range ends {
