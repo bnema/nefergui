@@ -208,3 +208,25 @@ func TestVirtualListDirectTravelInVirtualPixels(t *testing.T) {
 		require.InDelta(t, start+delta, virtualOffset(h.count, row, viewport, got), 2, "source %v", source)
 	}
 }
+
+func TestVirtualListFailedGrowthDoesNotRemapTwice(t *testing.T) {
+	const row, viewport, offset = 20, 200, 1505
+	h := newVirtual(1_000_000, row)
+	id := idKey(h.list().identity)
+	old := layout.Size{H: virtualScroll(h.count, row, viewport, offset)}
+	h.r.setScroll(id, old)
+	h.build()
+	h.count = 1_500_000
+	h.r.Redraw()
+	require.False(t, h.r.Build(func(f *Frame) {
+		h.view(f)
+		n := Node{frame: f, element: f.root, generation: f.generation}
+		for range 300 {
+			n = n.Box()
+		}
+	}))
+	require.ErrorIs(t, h.r.layoutErr, layout.ErrDepth)
+	h.build()
+	n := resultByID(h.r.output.Tree, id)
+	require.InDelta(t, offset, virtualOffset(h.count, row, viewport, n.ScrollY), 1e-6)
+}

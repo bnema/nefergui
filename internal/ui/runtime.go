@@ -253,7 +253,8 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	r.layoutErr = nil
 	if f.root != nil {
 		f.refresh(f.root)
-		r.commitVirtualScrolls(f.virtuals)
+		drag := r.state.barDrag
+		undo := r.commitVirtualScrolls(f.virtuals)
 		input := r.layoutTree(f.root)
 		// Lay out in the arena that does not hold r.output, which the view and
 		// scrollCaret still read as the committed layout.
@@ -261,6 +262,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		opts := layout.Options{Width: r.width, Height: r.height, TextEngine: r.textEngine, Arena: &r.layouts[nextLayout]}
 		out, err := layout.Layout(input, opts)
 		if err != nil {
+			r.restoreVirtualScrolls(undo, drag)
 			r.layoutErr = err
 			locked = false
 			r.mu.Unlock()
@@ -276,6 +278,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 			input = r.layoutTree(f.root)
 			out, err = layout.Layout(input, opts)
 			if err != nil {
+				r.restoreVirtualScrolls(undo, drag)
 				r.layoutErr = err
 				locked = false
 				r.mu.Unlock()

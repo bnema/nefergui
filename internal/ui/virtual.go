@@ -155,21 +155,51 @@ type virtualRef struct {
 	moved       bool
 }
 
+// virtualScrollUndo keeps the state tied to the committed mapping if layout fails.
+type virtualScrollUndo struct {
+	id        string
+	offset    layout.Size
+	hadOffset bool
+	axes      *scrollAxes
+	motion    scrollAxes
+}
+
+func (r *runtime) restoreVirtualScrolls(undo []virtualScrollUndo, drag scrollbarDrag) {
+	for _, u := range undo {
+		if u.hadOffset {
+			r.state.scroll[u.id] = u.offset
+		} else {
+			delete(r.state.scroll, u.id)
+		}
+		if u.axes != nil {
+			*u.axes = u.motion
+		}
+	}
+	r.state.barDrag = drag
+}
+
 // commitVirtualScrolls applies mapping changes and keyboard reveals before
 // layout so it shows the rows that were built. Call it with r.mu held.
-func (r *runtime) commitVirtualScrolls(refs []virtualRef) {
+func (r *runtime) commitVirtualScrolls(refs []virtualRef) (undo []virtualScrollUndo) {
 	for _, v := range refs {
-		id := idKey(v.scroll.identity)
-		if !v.moved {
-			if v.remap.changed() {
-				r.remapVirtualScroll(id, v.remap)
-			}
+		if !v.moved && !v.remap.changed() {
 			continue
 		}
-		next := r.state.scroll[id]
-		next.H = v.offset
-		r.setScroll(id, next)
+		id := idKey(v.scroll.identity)
+		prev, ok := r.state.scroll[id]
+		u := virtualScrollUndo{id: id, offset: prev, hadOffset: ok, axes: r.state.motion[id]}
+		if u.axes != nil {
+			u.motion = *u.axes
+		}
+		undo = append(undo, u)
+		if v.moved {
+			prev.H = v.offset
+			r.setScroll(id, prev)
+		} else {
+			r.remapVirtualScroll(id, v.remap)
+		}
 	}
+	return undo
 }
 
 // virtualsShort reports whether any virtual body built this frame lacks rows
