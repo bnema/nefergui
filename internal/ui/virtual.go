@@ -198,6 +198,10 @@ func (r *runtime) commitVirtualScrolls(refs []virtualRef) (undo []virtualScrollU
 		} else {
 			r.remapVirtualScroll(id, v.remap)
 		}
+		if d := &r.state.barDrag; d.bar.id == id && d.bar.vertical {
+			// Sample the final offset after layout clamps it.
+			d.from, d.reanchor, d.rebased = r.state.y, true, true
+		}
 	}
 	return undo
 }

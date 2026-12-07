@@ -98,9 +98,6 @@ func (r *runtime) remapVirtualScroll(id string, remap virtualRemap) {
 			m.ring[(m.head-i+scrollVelSamples)%scrollVelSamples].d *= factor
 		}
 	}
-	if d := &r.state.barDrag; d.bar.id == id && d.bar.vertical {
-		d.from, d.scroll, d.rebased = r.state.y, cur.H, true
-	}
 }
 
 // cancelScrolls stops the motion of every scroller containing e.

@@ -173,8 +173,8 @@ type scrollbarBar struct {
 type scrollbarDrag struct {
 	bar          scrollbarBar
 	from, scroll float64 // pointer coordinate and scroll offset at the drag anchor
-	rebased      bool    // the anchor has crossed a zoom
-	reanchor     bool    // sample the offset at the zoom commit
+	rebased      bool    // the anchor has been rebased
+	reanchor     bool    // sample the final offset at commit
 }
 
 // barAt returns the bar whose zone contains (x, y) among the scrollers

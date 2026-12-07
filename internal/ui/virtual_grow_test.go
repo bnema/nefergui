@@ -121,7 +121,9 @@ func TestVirtualListRemapsGeometry(t *testing.T) {
 func TestVirtualListRemapsScrollbarDrag(t *testing.T) {
 	h := newVirtual(1_000_000, 20)
 	id := idKey(h.list().identity)
-	h.r.setScroll(id, layout.Size{H: virtualScroll(h.count, h.rh, 200, 10_000_005)})
+	seed := h.r.snapScroll(virtualScroll(h.count, h.rh, 200, 10_000_005))
+	want := virtualOffset(h.count, h.rh, 200, seed)
+	h.r.setScroll(id, layout.Size{H: seed})
 	h.build()
 	n := resultByID(h.r.output.Tree, id)
 	g, ok := h.r.barGeom(h.list(), n, true)
@@ -132,6 +134,7 @@ func TestVirtualListRemapsScrollbarDrag(t *testing.T) {
 	h.count += 500_000
 	h.build()
 	before := h.r.state.scroll[id].H
+	require.InDelta(t, want, virtualOffset(h.count, h.rh, 200, before), 1e-6)
 	h.r.route(platformInput{Kind: "motion", X: x, Y: y})
 	require.Equal(t, before, h.r.state.scroll[id].H, "stationary pointer must not restore the old offset")
 	n = resultByID(h.r.output.Tree, id)
@@ -139,6 +142,29 @@ func TestVirtualListRemapsScrollbarDrag(t *testing.T) {
 	require.True(t, ok)
 	h.r.route(platformInput{Kind: "motion", X: x, Y: y + 5})
 	require.Equal(t, h.r.snapScroll(before+5*g.span/g.travel), h.r.state.scroll[id].H)
+}
+
+func TestVirtualListGrowthAndHomeReanchorScrollbarDrag(t *testing.T) {
+	h := newVirtual(1_000_000, 20)
+	h.sel = &IndexSelection{}
+	h.sel.Set(500_000)
+	h.build()
+	h.r.setFocus(h.list(), true)
+	id := idKey(h.list().identity)
+	seed := h.r.snapScroll(virtualScroll(h.count, h.rh, 200, 10_000_005))
+	h.r.setScroll(id, layout.Size{H: seed})
+	h.build()
+	n := resultByID(h.r.output.Tree, id)
+	g, ok := h.r.barGeom(h.list(), n, true)
+	require.True(t, ok)
+	x, y := g.thumb.X+g.thumb.W/2, g.thumb.Y+g.thumb.H/2
+	h.r.route(platformInput{Kind: "press", X: x, Y: y, Button: pointerPrimary})
+	require.Equal(t, id, h.r.state.barDrag.bar.id)
+	h.count += 500_000
+	h.key("home", false, false)
+	require.Zero(t, h.r.state.scroll[id].H)
+	h.r.route(platformInput{Kind: "motion", X: x, Y: y})
+	require.Zero(t, h.r.state.scroll[id].H, "stationary pointer must not undo Home")
 }
 
 func TestVirtualListRemapsFlingDestination(t *testing.T) {
