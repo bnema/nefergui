@@ -14,8 +14,8 @@ func TestRendererHoldInput(t *testing.T) {
 		name    string
 		hold    bool
 		closed  bool
-		typed   bool   // the key reached the new document's field
-		waiting bool   // the key still waits after the activation's build
+		typed   bool // the key reached the new document's field
+		waiting bool // the key still waits after the activation's build
 	}{
 		{name: "held: the key reaches the new document", hold: true, typed: true, waiting: true},
 		{name: "not held: the key replays against the old one", typed: false},
@@ -68,26 +68,119 @@ func TestRendererHoldInput(t *testing.T) {
 	}
 }
 
-// Focus-out, reset and Close drop a hold not yet committed.
-func TestRendererHoldInputDropped(t *testing.T) {
+// With nothing held at the activation's commit, input sent before the next
+// build waits for it and applies at that exact commit.
+func TestRendererHoldInputNextCommit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := dialogRuntime()
+		rd := &Renderer{rt: r}
+		hold, value := false, ""
+		view := func(f *Frame) {
+			if hold {
+				hold = false
+				rd.HoldInput()
+			}
+			f.Root().Input("", &value, Key("in"), RequestFocus(true))
+		}
+		r.Build(view)
+		settle(r, view)
+		hold = true
+		rd.Invalidate()
+		r.Build(view) // commits the hold
+		select {
+		case <-r.wake:
+		default:
+			t.Fatal("no wake for the follow-up build")
+		}
+		rd.Input(&Input{Kind: InputKey, Keysym: 'x', Text: []byte("x"), Pressed: true})
+		if len(r.held) != 1 {
+			t.Fatalf("held = %d, want the key", len(r.held))
+		}
+		r.Build(view) // consumes the hold and replays the key after its commit
+		if len(r.held) != 0 || value != "" {
+			t.Fatalf("after the follow-up commit: held %d, value %q; want the key applied, not yet built", len(r.held), value)
+		}
+		r.Build(view)
+		if value != "x" {
+			t.Fatalf("value %q, want x", value)
+		}
+	})
+}
+
+// A build that fails drops its view's request: a later build does not hold.
+func TestRendererHoldInputFailedBuild(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := dialogRuntime()
+		rd := &Renderer{rt: r}
+		boom := false
+		view := func(f *Frame) {
+			if boom {
+				rd.HoldInput()
+				panic("view")
+			}
+			f.Root().Button("A", Key("a"))
+		}
+		r.Build(view)
+		settle(r, view)
+		boom = true
+		rd.Invalidate()
+		func() {
+			defer func() { _ = recover() }()
+			r.Build(view)
+		}()
+		boom = false
+		r.Build(view)
+		if r.holdInput || r.transitions&transitionBarrier != 0 {
+			t.Fatal("the failed view's hold reached a later commit")
+		}
+	})
+}
+
+// HoldInput outside a view does nothing; focus-out and reset keep a hold
+// already installed until the next build consumes it.
+func TestRendererHoldInputLifetime(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		lose func(rd *Renderer)
+		lose InputKind // 0: none
+		view bool      // HoldInput from the view rather than before the build
+		held bool      // the key sent after the commit waits
 	}{
-		{"focus-out", func(rd *Renderer) { rd.Input(&Input{Kind: InputFocusOut}) }},
-		{"reset", func(rd *Renderer) { rd.Input(&Input{Kind: InputReset}) }},
+		{name: "outside a view", held: false},
+		{name: "from a view", view: true, held: true},
+		{name: "from a view, then focus-out", view: true, lose: InputFocusOut, held: true},
+		{name: "from a view, then reset", view: true, lose: InputReset, held: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				r := dialogRuntime()
 				rd := &Renderer{rt: r}
-				rd.HoldInput()
-				if !r.holdInput {
-					t.Fatal("HoldInput did not set the hold")
+				hold, value := false, ""
+				view := func(f *Frame) {
+					if hold {
+						hold = false
+						rd.HoldInput()
+					}
+					f.Root().Input("", &value, Key("in"), RequestFocus(true))
 				}
-				tc.lose(rd)
-				if r.holdInput {
-					t.Error("the hold survived")
+				r.Build(view)
+				settle(r, view)
+				if tc.view {
+					hold = true
+				} else {
+					rd.HoldInput()
+				}
+				rd.Invalidate()
+				r.Build(view)
+				if tc.lose != 0 {
+					rd.Input(&Input{Kind: tc.lose})
+				}
+				rd.Input(&Input{Kind: InputKey, Keysym: 'x', Text: []byte("x"), Pressed: true})
+				if held := len(r.held) != 0; held != tc.held {
+					t.Fatalf("the key waits = %v, want %v", held, tc.held)
+				}
+				settle(r, view)
+				if r.holdInput || r.transitions&transitionBarrier != 0 || len(r.held) != 0 {
+					t.Error("the hold outlived the next build")
 				}
 			})
 		})

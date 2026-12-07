@@ -384,7 +384,7 @@ func (r *runtime) admit(e heldInput, behind bool) bool {
 	if e.intercepted {
 		r.transitions |= t
 		if e.in.Kind == "focus-out" || e.in.Kind == "reset" {
-			r.focusKeyRequest, r.holdInput = "", false
+			r.focusKeyRequest = ""
 			clear(r.held)
 			r.held = r.held[:0]
 		}
@@ -508,12 +508,14 @@ func (r *runtime) rescalePointer(factor float64) {
 		}
 	}
 	s := &r.state
-	s.x, s.y = s.x*factor, s.y*factor
+	if !s.down {
+		// A press in progress reads the point against its own origin and
+		// the layout it started in: it keeps the applied point.
+		s.x, s.y = s.x*factor, s.y*factor
+	}
 	s.clicks.x, s.clicks.y = s.clicks.x*factor, s.clicks.y*factor
 	s.textClicks.x, s.textClicks.y = s.textClicks.x*factor, s.textClicks.y*factor
-	if s.barDrag.bar.id == "" {
-		s.barHover = scrollbarBar{} // the commit hit-tests the pointer again
-	}
+	r.rehitBar = true // the next commit hit-tests a resting pointer's scrollbar again
 }
 
 // applyHeld routes held events after a build commits, against its tree,

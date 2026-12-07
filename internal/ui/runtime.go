@@ -40,7 +40,8 @@ type runtime struct {
 	transitions          uint8                      // down/up transitions and activation barrier since the last build
 	buildingTransitions  uint8                      // snapshot being consumed; guarded by mu
 	focusKeyRequest      string                     // last Renderer.Focus request, guarded by mu
-	holdInput            bool                       // Renderer.HoldInput: the next commit keeps input waiting; guarded by mu
+	holdInput            bool                       // Renderer.HoldInput: this build's commit keeps input waiting; guarded by mu
+	rehitBar             bool                       // RescalePointer: the next commit recomputes a passive scrollbar hover; guarded by mu
 	layerScratch         []*element                 // visibleLayers storage, guarded by mu
 	paintCmds            []layout.Command           // paintIndicators: deferred commands
 	deferred             []deferredPaint            // paintIndicators: runs of paintCmds
@@ -160,6 +161,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	events := r.pending
 	r.pending = nil
 	r.buildingTransitions, r.transitions = r.transitions, 0
+	r.holdInput = false // only the view of the build that commits holds
 	restoreTransitions := r.buildingTransitions != 0
 	defer func() {
 		if !restoreTransitions {
@@ -381,6 +383,20 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	if r.state.space != nil && (resultByID(r.output.Tree, idKey(r.state.space)) == nil || !focusable(r.lookup(idKey(r.state.space)))) {
 		r.state.space = nil
 		r.redraw = true
+	}
+	if r.rehitBar {
+		r.rehitBar = false
+		s := &r.state
+		if s.barDrag.bar.id == "" {
+			var bar scrollbarBar
+			if s.inside && (!s.down || s.capture == nil && s.pressList == nil) {
+				bar, _, _ = r.barAt(s.x, s.y)
+			}
+			if s.barHover != bar {
+				s.barHover = bar
+				r.redraw = true
+			}
+		}
 	}
 	// A moving scroller would restyle its hover every frame; the frame it
 	// settles re-hits once.

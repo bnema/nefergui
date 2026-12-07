@@ -37,7 +37,7 @@ Waiting input replays in order against the newly committed layout. If replay sta
 
 `Focus(key)` resolves against the layout being committed, including when called from a view. The last non-empty request takes precedence over `RequestFocus` if it resolves to an eligible target. It focuses the keyed element or its first laid-out focusable descendant in Tab order with `:focus-visible`. It drops requests with no eligible target or outside the active dialog trap. Focus-out and reset cancel pending requests.
 
-An activation applies its effect during the view, so the layout it commits can still show the old state, for example a document the next frame replaces. Call `HoldInput()` from the view: input waiting at that commit, and input that arrives after it, waits for the next build. Each call holds for one commit; focus-out and reset cancel it.
+An activation applies its effect during the view, so the layout it commits can still show the old state, for example a document the next frame replaces. Call `HoldInput()` from the view: input waiting at that commit, and input that arrives after it, waits for the next build. Each call holds for one commit; a build that fails drops its view's request. Outside a view it does nothing. Focus-out and reset do not cancel an installed hold.
 
 `HitWithin(x, y, key)` checks the frontmost hit in the last committed layout, ignoring pointer capture and waiting input. For example, inside an `Intercept` callback, consume a press in a keyed region and move keyboard focus there:
 
@@ -49,7 +49,7 @@ if ev.Kind == nefergui.InputPointerPress && r.HitWithin(ev.X, ev.Y, "region") {
 return false
 ```
 
-Input positions are logical pixels. A host that zooms divides surface coordinates by its zoom, so events waiting for a commit carry the old zoom's coordinates. When the zoom changes, call `RescalePointer(oldZoom / newZoom)` before the `Resize` for the new zoom: waiting pointer events, and the last pointer position, then hit the same surface spot in the new layout. Finger and continuous scroll deltas follow; wheel deltas count notches and stay. Input already applied keeps its space: a drag in progress, an open context menu and a fling are not rebased.
+Input positions are logical pixels. A host that zooms divides surface coordinates by its zoom, so events waiting for a commit carry the old zoom's coordinates. When the zoom changes, call `RescalePointer(oldZoom / newZoom)` before the `Resize` for the new zoom: waiting pointer events, and the last pointer position, then hit the same surface spot in the new layout. Finger and continuous scroll deltas follow; wheel deltas count notches and stay. Input already applied keeps its space: a press or drag in progress keeps its pointer position, and an open context menu and a fling are not rebased.
 
 ## Testing without a GPU
 

@@ -267,9 +267,10 @@ func (r *Renderer) Invalidate() { r.rt.Redraw() }
 // coordinates by, with factor old zoom / new zoom, before the Resize for
 // that zoom: waiting events then hit the same surface spot in the new
 // layout. Wheel deltas count notches and stay. Input already applied keeps
-// its space: a drag in progress, an open context menu and a fling are not
-// rebased. A factor that is not positive and finite, a call from Intercept,
-// or a closed Renderer does nothing.
+// its space: a press or drag in progress keeps its pointer position, and an
+// open context menu and a fling are not rebased. The next commit hit-tests
+// a resting pointer's scrollbar again. A factor that is not positive and
+// finite, a call from Intercept, or a closed Renderer does nothing.
 func (r *Renderer) RescalePointer(factor float64) {
 	if r.closed || r.inHook || !(factor > 0) || math.IsInf(factor, 0) || factor == 1 {
 		return
@@ -296,11 +297,14 @@ func (r *Renderer) Focus(key string) {
 }
 
 // HoldInput keeps input waiting one commit longer: the input held when the
-// next build commits, and input that arrives after it, waits for the build
-// after that one, which the next Render runs. Call it from a view whose
-// commit is not the state later input expects, for example when an
+// build running the view commits, and input that arrives after it, waits for
+// the build after that one, which the next Render runs. Call it from a view
+// whose commit is not the state later input expects, for example when an
 // activation switched documents and the new one is built only by the next
-// frame. Each call holds for one commit; a closed Renderer does nothing.
+// frame. Each call holds for one commit; a build that fails or panics
+// drops its view's request. Outside a view, or on a closed Renderer, it
+// does nothing. Focus-out and reset do not cancel an installed hold: input
+// after them waits for the next build too.
 func (r *Renderer) HoldInput() {
 	if r.closed {
 		return
@@ -646,7 +650,7 @@ func (r *Renderer) Close() error {
 	}
 	r.closed = true
 	r.rt.mu.Lock()
-	r.rt.focusKeyRequest, r.rt.holdInput = "", false
+	r.rt.focusKeyRequest = ""
 	clear(r.rt.held)
 	r.rt.held = r.rt.held[:0]
 	r.rt.mu.Unlock()

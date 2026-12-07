@@ -128,7 +128,7 @@ func TestRendererRescalePointer(t *testing.T) {
 // Waiting scroll events keep their spot; finger and continuous deltas
 // follow the zoom, wheel deltas count notches and stay. The pointer
 // position follows too: the next commit's hover hit-test uses it, and a
-// passive scrollbar hover is hit-tested again.
+// leave keeps its spot too.
 func TestRendererRescalePointerAxis(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -155,15 +155,11 @@ func TestRendererRescalePointerAxis(t *testing.T) {
 				r.Build(view)
 				settle(r, view)
 				rd.Input(&Input{Kind: InputPointerMotion, X: 5, Y: 25})
-				r.state.barHover = scrollbarBar{id: "stale", vertical: true}
 				rd.Focus("a")
 				rd.Input(&Input{Kind: InputPointerAxis, X: 5, Y: 25, DY: tc.dy, Value120Y: tc.n120, Source: tc.source})
 				rd.RescalePointer(0.5)
 				if r.state.x != 2.5 || r.state.y != 12.5 {
 					t.Fatalf("pointer = %v,%v, want 2.5,12.5", r.state.x, r.state.y)
-				}
-				if r.state.barHover.id != "" {
-					t.Fatal("a passive scrollbar hover survived")
 				}
 				if e := r.held[0].in; e.Y != 12.5 || e.DY != tc.wantDY || e.Value120Y != tc.n120 {
 					t.Fatalf("held axis: y %v dy %v notches %v; want y 12.5, dy %v, notches %v", e.Y, e.DY, e.Value120Y, tc.wantDY, tc.n120)
@@ -177,18 +173,83 @@ func TestRendererRescalePointerAxis(t *testing.T) {
 	}
 }
 
-// Applied input keeps the space it was resolved in: the origin of a press
-// and a scrollbar drag in progress are not rebased.
-func TestRendererRescalePointerKeepsApplied(t *testing.T) {
+// A held leave keeps its spot for the hook too.
+func TestRendererRescalePointerLeave(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		r := dialogRuntime()
-		rd := &Renderer{rt: r}
-		r.state.pressX, r.state.pressY = 10, 30
-		r.state.barDrag = scrollbarDrag{bar: scrollbarBar{id: "s", vertical: true}, from: 40}
-		r.state.barHover = r.state.barDrag.bar
+		var leaveX, leaveY float64
+		rd := &Renderer{rt: dialogRuntime()}
+		rd.intercept = func(ev *Input) bool {
+			if ev.Kind == InputPointerLeave {
+				leaveX, leaveY = ev.X, ev.Y
+			}
+			return false
+		}
+		rd.rt.interceptInput = rd.interceptEvent
+		view := func(f *Frame) { f.Root().Button("A", Key("a")) }
+		rd.rt.Build(view)
+		settle(rd.rt, view)
+		rd.Focus("a")
+		rd.Input(&Input{Kind: InputPointerLeave, X: 10, Y: 30})
 		rd.RescalePointer(0.5)
-		if r.state.pressX != 10 || r.state.pressY != 30 || r.state.barDrag.from != 40 || r.state.barHover.id != "s" {
-			t.Fatalf("applied state changed: press %v,%v drag from %v hover %q", r.state.pressX, r.state.pressY, r.state.barDrag.from, r.state.barHover.id)
+		settle(rd.rt, view)
+		if leaveX != 5 || leaveY != 15 {
+			t.Fatalf("hook saw the leave at %v,%v, want 5,15", leaveX, leaveY)
 		}
 	})
+}
+
+// Applied input keeps the space it was resolved in: a row drag in progress
+// keeps its pointer and origin, and a scrollbar drag its anchor.
+func TestRendererRescalePointerKeepsApplied(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newRowsPress()
+		rd := &Renderer{rt: h.r}
+		h.route(platformInput{Kind: "motion", X: 100, Y: 30})
+		h.route(platformInput{Kind: "press", X: 100, Y: 30})
+		h.frame()
+		h.route(platformInput{Kind: "motion", X: 100, Y: 90})
+		h.frame()
+		h.r.state.barDrag.from = 40
+		rd.RescalePointer(0.5)
+		h.frame()
+		if x, y := h.press.Pointer(); x != 100 || y != 90 {
+			t.Errorf("drag pointer %v,%v, want 100,90", x, y)
+		}
+		if x, y := h.press.Origin(); x != 100 || y != 30 {
+			t.Errorf("drag origin %v,%v, want 100,30", x, y)
+		}
+		if h.r.state.barDrag.from != 40 {
+			t.Errorf("scrollbar drag anchor %v, want 40", h.r.state.barDrag.from)
+		}
+	})
+}
+
+// A resting pointer's scrollbar hover follows the zoom at the next commit:
+// the scroller's bar is at x 192-200 of a 200px scroller.
+func TestRendererRescalePointerScrollbarHover(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		x      float64
+		factor float64
+		hot    bool
+	}{
+		{name: "the pointer leaves the bar", x: 196, factor: 0.5, hot: false},
+		{name: "the pointer stays over the bar", x: 196, factor: 1.01, hot: true},
+		{name: "the pointer reaches the bar", x: 98, factor: 2, hot: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newScrollHarness()
+				rd := &Renderer{rt: h.r}
+				h.r.route(platformInput{Kind: "motion", X: tc.x, Y: 10})
+				h.r.Build(h.view)
+				rd.RescalePointer(tc.factor)
+				h.r.Redraw()
+				h.r.Build(h.view)
+				if hot := h.r.state.barHover.id != ""; hot != tc.hot {
+					t.Fatalf("bar hot = %v, want %v (pointer %v)", hot, tc.hot, h.r.state.x)
+				}
+			})
+		})
+	}
 }
