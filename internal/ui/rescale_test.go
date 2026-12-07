@@ -819,3 +819,62 @@ func TestRendererRescaleUndeliveredPress(t *testing.T) {
 		})
 	}
 }
+
+func TestRendererRescaleClampedSplitterBaseline(t *testing.T) {
+	for _, tc := range []struct {
+		name, oldStyle, newStyle string
+		o                        Orientation
+	}{
+		{"vertical", "width:300px;height:330px", "width:300px;height:300px", Vertical},
+		{"horizontal", "width:440px;height:200px", "width:400px;height:200px", Horizontal},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRuntime()
+			tg := newMocktarget(t)
+			tg.EXPECT().Resize(int32(440), int32(330)).Return().Twice()
+			rd := &Renderer{rt: r, target: tg}
+			size := 120.0
+			view := func(f *Frame) {
+				style := tc.oldStyle
+				if f.width == 400 {
+					style = tc.newStyle
+				}
+				f.Root().SplitPane(tc.o, &size, 0, 500, Inline(style))
+			}
+			rd.Resize(440, 330, 1)
+			settle(r, view)
+			box := r.committed.children[0]
+			b := resultByID(r.output.Tree, idKey(box.children[1].identity)).Border
+			x, y := b.X+b.W/2, b.Y+b.H/2
+			point := func(kind InputKind) { rd.Input(&Input{Kind: kind, X: x, Y: y, Button: pointerPrimary}) }
+			move := func(delta float64) {
+				if tc.o == Vertical {
+					y += delta
+				} else {
+					x += delta
+				}
+				point(InputPointerMotion)
+			}
+			point(InputPointerPress)
+			settle(r, view)
+			move(20)
+			settle(r, view)
+			require.InDelta(t, 140, size, 1e-6)
+			size = 490 // above the room in both layouts
+			const zoom float64 = 1.1
+			rd.RescalePointer(1 / zoom)
+			rd.Resize(400, 300, zoom)
+			x, y = x/zoom, y/zoom
+			move(-1)
+			require.Len(t, r.held, 1)
+			require.True(t, r.Build(view))
+			require.Empty(t, r.held)
+			require.Equal(t, 490.0, size, "the zoom commit must not mutate the supplied size")
+			box = r.committed.children[0]
+			room, ok := splitRoom(r.output.Tree, box, box.children[1], tc.o)
+			require.True(t, ok)
+			settle(r, view)
+			require.InDelta(t, room-1, size, 1e-6)
+		})
+	}
+}

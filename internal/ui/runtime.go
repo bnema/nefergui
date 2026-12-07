@@ -293,7 +293,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	if r.output.Tree != nil && f.root != nil && r.virtualsShort(f.virtuals) {
 		f.wake = f.now // the laid-out viewport needs rows that were not built
 	}
-	if r.output.Tree != nil && f.root != nil && r.splitsOver(f.splits) {
+	if r.output.Tree != nil && f.root != nil && r.commitSplits(f.splits) {
 		f.wake = f.now // a split pane overflows the container it was laid out in
 	}
 	if r.applyScrollRequests(f.scrollReqs, f.now) {

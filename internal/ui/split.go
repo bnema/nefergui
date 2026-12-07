@@ -62,11 +62,13 @@ func (n Node) SplitPane(o Orientation, size *float64, min, max float64, options 
 		return math.Max(lo, math.Min(hi, v))
 	}
 	original := *size
+	var zoomBaseline *widgetState
 	if !splitter.element.disabled {
 		w := box.frame.widget(splitter.element)
 		st := &box.frame.state
 		if st.sampleResizeBaseline && st.capture.same(splitter.element.identity) {
-			w.splitStart, w.splitSeq = *size, st.pressSeq
+			zoomBaseline = w
+			w.splitSeq = st.pressSeq
 			w.splitAtZoomAnchor = true
 		}
 		for _, in := range splitter.element.events {
@@ -108,7 +110,7 @@ func (n Node) SplitPane(o Orientation, size *float64, min, max float64, options 
 		}
 	}
 	fixed := clamp(*size)
-	box.frame.splits = append(box.frame.splits, splitRef{box: box.element, splitter: splitter.element, o: o, fixed: fixed, request: *size, min: min, max: max})
+	box.frame.splits = append(box.frame.splits, splitRef{box: box.element, splitter: splitter.element, o: o, fixed: fixed, request: *size, min: min, max: max, zoomBaseline: zoomBaseline})
 	if o == Vertical {
 		first.element.fixedH, first.element.hasFixedH = fixed, true
 	} else {
@@ -163,15 +165,15 @@ func splitRoom(tree *layout.Result, box, splitter *element, o Orientation) (floa
 type splitRef struct {
 	box, splitter *element
 	o             Orientation
-	fixed         float64 // first pane size laid out this frame
-	request       float64 // app size after this frame's input, before the clamp
-	min, max      float64 // validated app bounds
+	fixed         float64      // first pane size laid out this frame
+	request       float64      // app size after this frame's input, before the clamp
+	min, max      float64      // validated app bounds
+	zoomBaseline  *widgetState // set only for the captured splitter in a zoom build
 }
 
-// splitsOver reports whether any split pane built this frame would clamp to
-// a different size against the room its layout left (the container shrank
-// or grew), so a follow-up frame settles it.
-func (r *runtime) splitsOver(refs []splitRef) bool {
+// commitSplits samples zoom baselines against the new layout and reports
+// whether any pane needs a follow-up frame to settle against its new room.
+func (r *runtime) commitSplits(refs []splitRef) (over bool) {
 	for _, v := range refs {
 		room, ok := splitRoom(r.output.Tree, v.box, v.splitter, v.o)
 		if !ok {
@@ -181,9 +183,11 @@ func (r *runtime) splitsOver(refs []splitRef) bool {
 		if math.IsNaN(want) {
 			want = v.min
 		}
-		if want = math.Max(v.min, math.Min(splitCap(v.min, v.max, room), want)); want != v.fixed {
-			return true
+		want = math.Max(v.min, math.Min(splitCap(v.min, v.max, room), want))
+		if v.zoomBaseline != nil {
+			v.zoomBaseline.splitStart = want
 		}
+		over = over || want != v.fixed
 	}
-	return false
+	return over
 }
