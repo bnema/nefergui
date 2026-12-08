@@ -187,7 +187,7 @@ const maxMetadataBytes = 1 << 20
 // metadataReader limits total metadata I/O. Font files larger than the
 // selected-face cap are excluded before go-text examines their tables.
 type metadataReader struct {
-	*os.File
+	ot.Resource
 	remaining int64
 	exceeded  bool
 }
@@ -198,14 +198,14 @@ func (m *metadataReader) ReadAt(p []byte, off int64) (int, error) {
 		return 0, errors.New("font metadata limit exceeded")
 	}
 	m.remaining -= int64(len(p))
-	return m.File.ReadAt(p, off)
+	return m.Resource.ReadAt(p, off)
 }
 func (m *metadataReader) Read(p []byte) (int, error) {
 	if len(p) > maxMetadataBytes || int64(len(p)) > m.remaining {
 		m.exceeded = true
 		return 0, errors.New("font metadata limit exceeded")
 	}
-	n, err := m.File.Read(p)
+	n, err := m.Resource.Read(p)
 	m.remaining -= int64(n)
 	return n, err
 }
@@ -278,7 +278,7 @@ func indexFile(p string, buffer []byte) (files []FontFile, _ []byte, err error) 
 		}
 		return nil, buffer, fmt.Errorf("font %s: %w", p, statErr)
 	}
-	reader := &metadataReader{File: f, remaining: maxMetadataBytes}
+	reader := &metadataReader{Resource: f, remaining: maxMetadataBytes}
 	loaders, e := ot.NewLoaders(reader)
 	if e != nil {
 		return nil, buffer, fmt.Errorf("font %s: %w", p, e)
@@ -644,11 +644,16 @@ func (f *Face) ready() bool {
 	return true
 }
 
-// mayLack reports whether the face, not loaded yet, surely lacks a glyph of
-// cluster, read from its cmap alone: a few kilobytes instead of the whole
+// cmapLacks reports whether the face, not loaded yet, surely lacks a glyph
+// of cluster, read from its cmap and OS/2 tables alone instead of the whole
 // face. It answers as faceCovers would on the loaded face; false when the
 // cmap cannot be read, so the full load decides and reports the error.
-func (f *Face) mayLack(cluster []rune) bool {
+//
+// A face it rules out is never loaded, so a defect only the full load finds
+// (an outline table x/image/font/sfnt rejects) is not reported and does not
+// admit a same-family runner-up for that cluster. readCmap rejects the
+// defects it can see cheaply: an oversized file, missing head or maxp.
+func (f *Face) cmapLacks(cluster []rune) bool {
 	if f.Shape != nil || f.bad || f.catalog == nil {
 		return false
 	}
@@ -671,8 +676,9 @@ func (f *Face) mayLack(cluster []rune) bool {
 }
 
 // readCmap reads the character map of the face as font.NewFont builds it,
-// or nil. A file is read through the metadata limit; another reader whole,
-// within the face size limit.
+// or nil, also when the full load would surely fail. A seekable reader is
+// read through the metadata limit; another one whole, within the face size
+// limit.
 func (f *Face) readCmap() font.Cmap {
 	rc, err := f.catalog.source.Open(f.path)
 	if err != nil {
@@ -680,8 +686,11 @@ func (f *Face) readCmap() font.Cmap {
 	}
 	defer rc.Close()
 	var res ot.Resource
-	if file, ok := rc.(*os.File); ok {
-		res = &metadataReader{File: file, remaining: maxMetadataBytes}
+	if r, ok := rc.(ot.Resource); ok {
+		if size, err := r.Seek(0, io.SeekEnd); err != nil || size > maxFontBytes {
+			return nil
+		}
+		res = &metadataReader{Resource: r, remaining: maxMetadataBytes}
 	} else {
 		data, err := io.ReadAll(io.LimitReader(rc, maxFontBytes+1))
 		if err != nil || len(data) > maxFontBytes {
@@ -694,6 +703,9 @@ func (f *Face) readCmap() font.Cmap {
 		return nil
 	}
 	ld := loaders[f.index]
+	if !ld.HasTable(ot.MustNewTag("head")) || !ld.HasTable(ot.MustNewTag("maxp")) {
+		return nil // font.NewFont needs them
+	}
 	raw, _ := ld.RawTable(ot.MustNewTag("OS/2"))
 	os2, _, _ := tables.ParseOs2(raw)
 	raw, err = ld.RawTable(ot.MustNewTag("cmap"))

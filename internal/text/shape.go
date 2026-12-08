@@ -205,7 +205,7 @@ func (e *Engine) shape(text []rune, r Request, direction di.Direction, levels []
 						// Past a loaded face that lacks the cluster, read only the
 						// cmap of the next: a full load to learn it lacks it too
 						// keeps megabytes for nothing.
-						if i > 0 && f.mayLack(cluster) {
+						if i > 0 && f.cmapLacks(cluster) {
 							continue
 						}
 						if !f.ready() {

@@ -17,7 +17,7 @@ func BenchmarkFaceRetained(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			var retained uint64
+			var retained int64
 			for b.Loop() {
 				f := &Face{catalog: &Catalog{source: SystemSource{}}, path: path}
 				var before, after runtime.MemStats
@@ -28,7 +28,7 @@ func BenchmarkFaceRetained(b *testing.B) {
 				}
 				runtime.GC()
 				runtime.ReadMemStats(&after)
-				retained = after.HeapAlloc - before.HeapAlloc
+				retained = int64(after.HeapAlloc) - int64(before.HeapAlloc)
 				runtime.KeepAlive(f)
 			}
 			b.ReportMetric(float64(retained), "retained-B")
