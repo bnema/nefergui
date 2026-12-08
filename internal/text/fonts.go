@@ -21,6 +21,7 @@ import (
 	"bnema.dev/nefergui/internal/bidi"
 	"github.com/go-text/typesetting/font"
 	ot "github.com/go-text/typesetting/font/opentype"
+	"github.com/go-text/typesetting/font/opentype/tables"
 	"golang.org/x/image/font/sfnt"
 )
 
@@ -326,6 +327,10 @@ type Face struct {
 	familyKey     string   // font.NormalizeFamily(Family), computed once by Load
 	variationKey  [32]byte // VariationHash(Variations), set with variationSet
 	variationSet  bool
+	// cmap answers coverage before the face is loaded; cmapRead is set once
+	// it was tried, cmap staying nil when it could not be read.
+	cmap     font.Cmap
+	cmapRead bool
 }
 
 // variationHash returns VariationHash(f.Variations), cached by WithVariations
@@ -635,7 +640,75 @@ func (f *Face) ready() bool {
 	raw, tableErr := loaders[f.index].RawTable(ot.MustNewTag("fvar"))
 	f.Data, f.Shape, f.Raster = data, font.NewFace(parsed), raster
 	f.Variable = tableErr == nil && len(raw) > 0
+	f.cmap = nil // Shape answers coverage now
 	return true
+}
+
+// mayLack reports whether the face, not loaded yet, surely lacks a glyph of
+// cluster, read from its cmap alone: a few kilobytes instead of the whole
+// face. It answers as faceCovers would on the loaded face; false when the
+// cmap cannot be read, so the full load decides and reports the error.
+func (f *Face) mayLack(cluster []rune) bool {
+	if f.Shape != nil || f.bad || f.catalog == nil {
+		return false
+	}
+	if !f.cmapRead {
+		f.cmapRead = true
+		f.cmap = f.readCmap()
+	}
+	if f.cmap == nil {
+		return false
+	}
+	for _, ch := range cluster {
+		if ch == 0x200d || ch >= 0xfe00 && ch <= 0xfe0f {
+			continue
+		}
+		if _, ok := f.cmap.Lookup(ch); !ok {
+			return true
+		}
+	}
+	return false
+}
+
+// readCmap reads the character map of the face as font.NewFont builds it,
+// or nil. A file is read through the metadata limit; another reader whole,
+// within the face size limit.
+func (f *Face) readCmap() font.Cmap {
+	rc, err := f.catalog.source.Open(f.path)
+	if err != nil {
+		return nil
+	}
+	defer rc.Close()
+	var res ot.Resource
+	if file, ok := rc.(*os.File); ok {
+		res = &metadataReader{File: file, remaining: maxMetadataBytes}
+	} else {
+		data, err := io.ReadAll(io.LimitReader(rc, maxFontBytes+1))
+		if err != nil || len(data) > maxFontBytes {
+			return nil
+		}
+		res = bytes.NewReader(data)
+	}
+	loaders, err := ot.NewLoaders(res)
+	if err != nil || f.index >= len(loaders) {
+		return nil
+	}
+	ld := loaders[f.index]
+	raw, _ := ld.RawTable(ot.MustNewTag("OS/2"))
+	os2, _, _ := tables.ParseOs2(raw)
+	raw, err = ld.RawTable(ot.MustNewTag("cmap"))
+	if err != nil {
+		return nil
+	}
+	table, _, err := tables.ParseCmap(raw)
+	if err != nil {
+		return nil
+	}
+	cmap, _, err := font.ProcessCmap(table, os2.FontPage())
+	if err != nil {
+		return nil
+	}
+	return cmap
 }
 func (f *Face) fail(err error) {
 	f.bad = true
