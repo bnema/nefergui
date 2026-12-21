@@ -40,6 +40,7 @@ type Atlas struct {
 	entries        map[Key]atlasEntry
 	frame          uint64
 	dirty          map[int]image.Rectangle
+	evictions      uint64
 	empty          int // cached empty-glyph entries, bounded by maxEmptyGlyphs
 }
 
@@ -54,6 +55,19 @@ func NewAtlas(size, maxPages int) (*Atlas, error) {
 	return &Atlas{Size: size, MaxPages: maxPages, entries: map[Key]atlasEntry{}, dirty: map[int]image.Rectangle{}, frame: 1}, nil
 }
 func (a *Atlas) BeginFrame() { a.frame++ }
+
+// Evictions counts the pages evicted so far. A placement stays valid while it
+// does not change, or while Touch keeps its page in use.
+func (a *Atlas) Evictions() uint64 { return a.evictions }
+
+// Touch marks the pages of a bit set as used by the current frame.
+func (a *Atlas) Touch(pages uint64) {
+	for i := range a.pages {
+		if pages&(1<<i) != 0 {
+			a.pages[i].generation = a.frame
+		}
+	}
+}
 
 // PagesUsed reports the number of allocated atlas pages.
 func (a *Atlas) PagesUsed() int { return len(a.pages) }
@@ -159,6 +173,7 @@ func (a *Atlas) Insert(k Key, m Mask) (Placement, error) {
 			if chosen < 0 {
 				return Placement{}, errors.New("atlas full: all pages used this frame")
 			}
+			a.evictions++
 			for key, e := range a.entries {
 				if e.placement.Page == chosen {
 					delete(a.entries, key)

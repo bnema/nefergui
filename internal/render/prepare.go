@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"image"
 	"math"
-	"slices"
 
 	"bnema.dev/nefergui/internal/css"
 	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/nefergui/internal/presentation/vkdevice"
 	"bnema.dev/nefergui/internal/text"
 	"github.com/go-text/typesetting/font"
 )
@@ -32,6 +32,9 @@ type Quad struct {
 	// Shadow holds physical offset, blur and spread. Inset is carried separately.
 	Shadow [4]float64
 	Inset  bool
+	// Cells holds the ready instances of a "cells" quad, which uses no other
+	// field.
+	Cells *[]vkdevice.Instance
 }
 
 type Frame struct {
@@ -49,6 +52,8 @@ type Preparer struct {
 	// owed is true while the latest issued uploads have not been submitted.
 	owed   bool
 	issued []text.Upload
+	grids  map[*layout.CellGrid]*cellCache
+	frame  uint64 // counts PrepareInto calls
 }
 
 // NewPreparer bounds the grayscale glyph atlas. Call Prepare synchronously with
@@ -110,7 +115,8 @@ func quadCapacity(commands []layout.Command) int {
 // partial output.
 func (p *Preparer) Prepare(commands []layout.Command, scale float64, width, height int) (Frame, error) {
 	// Frames are returned detached and may outlive later Prepare calls, so
-	// the backing array is never reused.
+	// the backing array is never reused. Cell grids are the exception: their
+	// quads alias p's cache.
 	return p.PrepareInto(nil, commands, scale, width, height)
 }
 
@@ -123,6 +129,8 @@ func (p *Preparer) PrepareInto(quads []Quad, commands []layout.Command, scale fl
 		return Frame{}, fmt.Errorf("render: invalid frame dimensions, scale, or atlas")
 	}
 	p.Atlas.BeginFrame()
+	p.frame++
+	defer p.dropGrids()
 	// Bound the initial reservation; larger visible frames grow through
 	// append after culling.
 	n := quadCapacity(commands)
@@ -130,7 +138,10 @@ func (p *Preparer) PrepareInto(quads []Quad, commands []layout.Command, scale fl
 		quads = nil // do not pin a past peak frame's buffer
 	}
 	clear(quads[:cap(quads)]) // drop image and glyph references from the last frame
-	frame := Frame{Quads: slices.Grow(quads[:0], n)}
+	if cap(quads) < n {
+		quads = make([]Quad, 0, n)
+	}
+	frame := Frame{Quads: quads[:0]}
 	clip := layout.Rect{W: float64(width), H: float64(height)}
 	var stackBuf [8]layout.Rect // nested clips beyond this depth grow on the heap
 	stack := stackBuf[:0]

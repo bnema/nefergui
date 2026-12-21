@@ -1,10 +1,13 @@
 package render
 
 import (
+	"bytes"
 	"image/color"
+	"math"
 	"testing"
 
 	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/nefergui/internal/presentation/vkdevice"
 	"bnema.dev/nefergui/internal/text"
 )
 
@@ -57,11 +60,12 @@ func TestPrepareCells(t *testing.T) {
 			}
 			var rects []layout.Rect
 			glyphs := 0
-			for _, q := range frame.Quads {
-				if q.Op == "glyph" {
+			instances, _ := ListInstances(frame)
+			for _, q := range instances {
+				if q.KindLayer[0] == 1 {
 					glyphs++
 				} else {
-					rects = append(rects, q.Rect)
+					rects = append(rects, layout.Rect{X: float64(q.Bounds[0]), Y: float64(q.Bounds[1]), W: float64(q.Bounds[2]), H: float64(q.Bounds[3])})
 				}
 			}
 			if glyphs != tt.glyph {
@@ -89,9 +93,81 @@ func TestPrepareCellsRejectsShortGrid(t *testing.T) {
 	}
 }
 
+// TestPrepareCellsCache changes a grid between frames and compares each frame
+// with one prepared from scratch.
+func TestPrepareCellsCache(t *testing.T) {
+	f := cellFont(t)
+	cached, err := NewPreparer(64, 2) // small enough to evict pages
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &layout.CellGrid{Cols: 4, Rows: 3, Cells: make([]layout.Cell, 12)}
+	commands := cellCommand(f, g)
+	for i := range 200 {
+		if i%3 != 0 {
+			g.Cells[i*7%12] = layout.Cell{Rune: rune('!' + i%90), Fg: cellWhite, Bg: color.NRGBA{uint8(i), 0, 0, 255}}
+		}
+		commands[0].Rect.X = float64(i / 50)
+		frame, err := cached.Prepare(commands, 1, 400, 400)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := ListInstances(frame)
+		fresh, err := NewPreparer(1024, 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if frame, err = fresh.Prepare(commands, 1, 400, 400); err != nil {
+			t.Fatal(err)
+		}
+		want, _ := ListInstances(frame)
+		if len(got) != len(want) {
+			t.Fatalf("frame %d: %d instances, want %d", i, len(got), len(want))
+		}
+		for j := range got {
+			if got[j].Bounds != want[j].Bounds || got[j].Color != want[j].Color {
+				t.Fatalf("frame %d, instance %d: %v, want %v", i, j, got[j], want[j])
+			}
+			if got[j].KindLayer[0] == 1 && !sameMask(cached, fresh, got[j], want[j]) {
+				t.Fatalf("frame %d, instance %d shows another glyph", i, j)
+			}
+		}
+	}
+	if cached.Atlas.Evictions() == 0 {
+		t.Fatal("the test did not evict atlas pages")
+	}
+	if _, err := cached.Prepare(nil, 1, 400, 400); err != nil || len(cached.grids) != 0 {
+		t.Fatalf("an undrawn grid stays cached: %d, %v", len(cached.grids), err)
+	}
+}
+
+// sameMask compares the atlas pixels two glyph instances show.
+func sameMask(a, b *Preparer, x, y vkdevice.Instance) bool {
+	pixels := func(p *Preparer, v vkdevice.Instance) (out []byte) {
+		p.Atlas.MarkAllDirty()
+		for _, u := range p.Atlas.Uploads() {
+			if u.Page != int(v.KindLayer[1]) {
+				continue
+			}
+			x0, y0 := int(math.Round(float64(v.UV[0]*vkdevice.AtlasSize))), int(math.Round(float64(v.UV[1]*vkdevice.AtlasSize)))
+			for dy := range int(v.Bounds[3]) {
+				from := (y0+dy)*u.Rect.Dx() + x0
+				out = append(out, u.Bytes[from:from+int(v.Bounds[2])]...)
+			}
+		}
+		return out
+	}
+	return bytes.Equal(pixels(a, x), pixels(b, y))
+}
+
 // BenchmarkCells prepares and lists a full 200x60 screen in which every cell
 // has a glyph and its own background.
 func BenchmarkCells(b *testing.B) {
+	b.Run("all", func(b *testing.B) { benchmarkCells(b, 60) })
+	b.Run("one row", func(b *testing.B) { benchmarkCells(b, 1) })
+}
+
+func benchmarkCells(b *testing.B, changed int) {
 	g := &layout.CellGrid{Cols: 200, Rows: 60, Cells: make([]layout.Cell, 200*60)}
 	for i := range g.Cells {
 		g.Cells[i] = layout.Cell{Rune: rune('!' + i%90), Fg: cellWhite, Bg: color.NRGBA{uint8(i), uint8(i >> 4), 40, 255}}
@@ -105,6 +181,9 @@ func BenchmarkCells(b *testing.B) {
 	var list ListBuffer
 	b.ReportAllocs()
 	for b.Loop() {
+		for y := range changed {
+			g.Cells[y*g.Cols].Bg.B ^= 1
+		}
 		frame, err := p.PrepareInto(quads, commands, 1, 4000, 4000)
 		if err != nil {
 			b.Fatal(err)

@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/go-text/typesetting/font"
+	"golang.org/x/image/font/sfnt"
 )
 
 // CellMetrics are the dimensions of a grid cell in whole physical pixels, so
@@ -25,6 +26,9 @@ type CellFont struct {
 	ascii    [4][128]CellGlyph
 	asciiSet [4][128]bool
 	glyphs   map[cellRune]CellGlyph
+	buf      sfnt.Buffer
+	size     float64 // of metrics
+	metrics  CellMetrics
 }
 
 type cellRune struct {
@@ -73,23 +77,33 @@ func (e *Engine) CellFont(families []string) *CellFont {
 
 // Metrics returns the cell size at a physical font size in pixels.
 func (c *CellFont) Metrics(size float64) CellMetrics {
+	if c.metrics != (CellMetrics{}) && c.size == size {
+		return c.metrics
+	}
 	width, ascent, height := size*0.6, size*0.8, size*1.2
-	if f := c.catalog.primary(c.requests[0]); f != nil {
-		unit := size / float64(f.Shape.Upem())
-		if id, ok := f.Shape.NominalGlyph('M'); ok {
-			width = float64(f.Shape.HorizontalAdvance(id)) * unit
-		}
-		if ext, ok := f.Shape.FontHExtents(); ok {
-			if h := float64(ext.Ascender-ext.Descender+ext.LineGap) * unit; h > 0 {
-				ascent, height = float64(ext.Ascender+ext.LineGap/2)*unit, h
-			}
+	if f := c.primary(); f != nil {
+		if w, a, h, ok := f.lineMetrics(&c.buf, size); ok && h > 0 {
+			width, ascent, height = w, a, h
 		}
 	}
-	return CellMetrics{
+	c.size, c.metrics = size, CellMetrics{
 		Width:    max(1, int(math.Round(width))),
 		Height:   max(1, int(math.Ceil(height))),
 		Baseline: int(math.Round(ascent)),
 	}
+	return c.metrics
+}
+
+// primary is the first usable regular face.
+func (c *CellFont) primary() *Face {
+	for _, faces := range [][]*Face{c.catalog.candidates(c.requests[0]), c.catalog.fallbackWindow([]rune{'M'}, c.requests[0])} {
+		for _, f := range faces {
+			if f.rasterReady() {
+				return f
+			}
+		}
+	}
+	return nil
 }
 
 // Glyph returns the glyph of r: from the requested families first, then from
@@ -117,22 +131,22 @@ func (c *CellFont) Glyph(r rune, bold, italic bool) CellGlyph {
 func (c *CellFont) find(r rune, style uint8) CellGlyph {
 	req := c.requests[style]
 	for _, f := range c.catalog.candidates(req) {
-		if g, ok := cellGlyph(f, r); ok {
+		if g, ok := c.glyph(f, r); ok {
 			return g
 		}
 	}
 	for _, f := range c.catalog.fallbackWindow([]rune{r}, req) {
-		if g, ok := cellGlyph(f, r); ok {
+		if g, ok := c.glyph(f, r); ok {
 			return g
 		}
 	}
 	return CellGlyph{}
 }
 
-func cellGlyph(f *Face, r rune) (CellGlyph, bool) {
-	if !f.ready() {
+func (c *CellFont) glyph(f *Face, r rune) (CellGlyph, bool) {
+	if !f.rasterReady() {
 		return CellGlyph{}, false
 	}
-	id, ok := f.Shape.NominalGlyph(r)
-	return CellGlyph{Face: f, ID: id}, ok && id != 0
+	id, ok := f.glyphIndex(&c.buf, r)
+	return CellGlyph{Face: f, ID: id}, ok
 }
