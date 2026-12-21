@@ -187,6 +187,12 @@ func (p *Preparer) PrepareInto(quads []Quad, commands []layout.Command, scale fl
 				}
 			}
 			continue
+		case "cells":
+			var err error
+			if frame.Quads, err = p.cells(frame.Quads, cmd.Cells, cmd.Rect, cmd.Opacity, clip, scale); err != nil {
+				return Frame{}, err
+			}
+			continue
 		case "image":
 			if cmd.Image == nil {
 				return Frame{}, fmt.Errorf("render: image %q has no pixel source", cmd.ID)

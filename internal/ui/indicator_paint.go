@@ -22,6 +22,11 @@ func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 		if e == nil {
 			return
 		}
+		if e.typ == "cells" && e.computed != nil {
+			if n := r.paintResults.find(out.Tree, idKey(e.identity)); n != nil {
+				r.deferPaint(e, r.cellCommands(r.paintCmds, e, n))
+			}
+		}
 		if e.typ == "treetoggle" && e.computed != nil {
 			id := idKey(e.identity)
 			if n := r.paintResults.find(out.Tree, id); n != nil {

@@ -56,6 +56,7 @@ type Engine struct {
 	wrapper shaping.LineWrapper
 	cache   measureCache
 	scratch measureScratch
+	cells   []*CellFont
 }
 
 // measureScratch holds per-call buffers reused across measure calls. Nothing

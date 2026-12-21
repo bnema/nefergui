@@ -313,6 +313,7 @@ type Command struct {
 	Text    string      `json:",omitempty"`
 	Runs    []Run       `json:",omitempty"`
 	Image   image.Image `json:"-"`
+	Cells   *CellPaint  `json:"-"`
 }
 type Run struct {
 	Start, End    int
