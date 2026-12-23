@@ -30,9 +30,9 @@ func (n Node) TextWidth(text string, options ...ContainerOption) float64 {
 		return 0
 	}
 	// A scratch element takes the options; only its classes' storage is kept.
-	e := &f.owner.probe
-	*e = element{typ: "text", classes: e.classes[:0]}
-	applyOptions(e, options)
+	e := element{typ: "text", classes: f.owner.probeClasses[:0]}
+	applyOptions(&e, options)
+	f.owner.probeClasses = e.classes
 	// No state flags: the text does not exist, so nothing points at it.
 	style := f.styles.Compute(&css.Element{Type: e.typ, ID: e.id, Classes: e.classes, Inline: e.inline}, f.styleNow(n.element)).Style
 	if style.Display == css.KeywordNone {

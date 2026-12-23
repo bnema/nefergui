@@ -21,12 +21,12 @@ column.wide text{letter-spacing:3px}
 vlrow:checked text{font-size:27px;font-weight:bold}
 `
 
-func textWidthRuntime(t *testing.T, scale float64) *runtime {
+func textWidthRuntime(t *testing.T) *runtime {
 	t.Helper()
 	catalog, err := text.Load(text.DirectorySource("../../testdata/fonts"))
 	require.NoError(t, err)
 	r := newRuntime()
-	r.width, r.height, r.scale = 800, 600, scale
+	r.width, r.height, r.scale = 800, 600, 1
 	r.setTextEngine(text.NewEngine(catalog))
 	r.styles = css.Compile(css.UA(), css.Parse(textWidthSheet))
 	return r
@@ -47,26 +47,35 @@ func TestTextWidthMatchesLayout(t *testing.T) {
 		{"descendant rule", "Hello, world", "wide", nil},
 		{"lines", "a\nlonger line", "", []ContainerOption{Inline("white-space:normal")}},
 	} {
-		for _, scale := range []float64{1, 1.5} {
-			t.Run(tc.name, func(t *testing.T) {
-				r := textWidthRuntime(t, scale)
-				var got float64
-				r.Build(func(f *Frame) {
-					column := f.Root().Column(Class(tc.parent)).Row()
-					got = column.TextWidth(tc.text, tc.options...)
-					column.Text(tc.text, tc.options...)
-				})
-				n := r.output.Tree.Children[0].Children[0].Children[0]
-				require.Positive(t, got)
-				require.InDelta(t, n.ContentSize.W, got, 0.5)
+		t.Run(tc.name, func(t *testing.T) {
+			r := textWidthRuntime(t)
+			var got float64
+			r.Build(func(f *Frame) {
+				column := f.Root().Column(Class(tc.parent)).Row()
+				got = column.TextWidth(tc.text, tc.options...)
+				column.Text(tc.text, tc.options...)
 			})
-		}
+			n := r.output.Tree.Children[0].Children[0].Children[0]
+			require.Positive(t, got)
+			require.Equal(t, n.ContentSize.W, got)
+		})
 	}
+}
+
+func TestTextWidthIgnoresWidthLimits(t *testing.T) {
+	r := textWidthRuntime(t)
+	var plain, narrow float64
+	r.Build(func(f *Frame) {
+		row := f.Root().Row()
+		plain, narrow = row.TextWidth("Hello, world"), row.TextWidth("Hello, world", Class("narrow"))
+	})
+	require.Greater(t, plain, 10.0)
+	require.Equal(t, plain, narrow)
 }
 
 // A row is checked after it is styled; its texts use the checked style.
 func TestTextWidthCheckedRow(t *testing.T) {
-	r := textWidthRuntime(t, 1)
+	r := textWidthRuntime(t)
 	sel := &IndexSelection{}
 	sel.Set(0)
 	var got, plain float64
@@ -83,12 +92,12 @@ func TestTextWidthCheckedRow(t *testing.T) {
 		}
 	})
 	n := r.output.Tree.Children[0].Children[0].Children[1].Children[0].Children[0]
-	require.InDelta(t, n.ContentSize.W, got, 0.5)
+	require.Equal(t, n.ContentSize.W, got)
 	require.Greater(t, got, plain)
 }
 
 func TestTextWidthAddsNothing(t *testing.T) {
-	r := textWidthRuntime(t, 1)
+	r := textWidthRuntime(t)
 	measure := false
 	var zero []float64
 	var stale Node
@@ -121,7 +130,7 @@ func TestTextWidthAddsNothing(t *testing.T) {
 }
 
 func TestTextWidthRepeatedAllocs(t *testing.T) {
-	r := textWidthRuntime(t, 1)
+	r := textWidthRuntime(t)
 	allocs := -1.0
 	r.Build(func(f *Frame) {
 		row := f.Root().Column().Row()

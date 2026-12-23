@@ -252,6 +252,11 @@ func TestRevealTextPending(t *testing.T) {
 		{"vertical input", axis(platformInput{Source: AxisSourceFinger, DY: 5}), true, 200},
 		{"touchpad", axis(platformInput{Source: AxisSourceFinger, DX: 5}), false, 0},
 		{"tilt wheel", axis(platformInput{Source: AxisSourceWheelTilt, Value120X: 120}), false, 0},
+		{"right key", func(h *revealHarness) {
+			h.r.route(platformInput{Kind: "key", Key: keyEvent{Name: "tab", Pressed: true}})
+			h.build()
+			h.r.route(platformInput{Kind: "key", Key: keyEvent{Name: "right", Pressed: true}})
+		}, false, 0},
 		{"horizontal bar", func(h *revealHarness) {
 			h.r.route(platformInput{Kind: "enter", X: 100, Y: 95})
 			h.r.route(platformInput{Kind: "press", X: 100, Y: 95, Button: pointerPrimary})

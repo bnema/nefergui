@@ -67,7 +67,7 @@ type runtime struct {
 	state                interactionState
 	width, height, scale float64
 	textEngine           *text.Engine
-	probe                element // TextWidth: scratch for its options; view goroutine only
+	probeClasses         []string // TextWidth: scratch for its options; view goroutine only
 	edits                map[string]*edit.State
 	widgets              map[string]*widgetState // component state by owner idKey
 	menus                []menuRef               // Frame.menus storage, reused every build
