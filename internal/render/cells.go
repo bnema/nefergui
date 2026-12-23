@@ -37,6 +37,7 @@ type cellPlace struct {
 	cols, rows int
 	font       *text.CellFont
 	size       float64
+	metrics    text.CellMetrics
 	alpha      float64
 	origin     layout.Rect
 	clip       layout.Rect
@@ -66,7 +67,8 @@ func (p *Preparer) cells(quads []Quad, id string, c *layout.CellPaint, box layou
 	if clip.W == 0 || clip.H == 0 || g.Cols == 0 || g.Rows == 0 {
 		return quads, nil
 	}
-	place := cellPlace{g.Cols, g.Rows, c.Font, size, alpha, origin, clip}
+	m := c.Font.Metrics(size)
+	place := cellPlace{g.Cols, g.Rows, c.Font, size, m, alpha, origin, clip}
 	key := cellKey{id: id, grid: g}
 	cache := p.grids[key]
 	for cache != nil && cache.frame == p.frame {
@@ -101,7 +103,6 @@ func (p *Preparer) cells(quads []Quad, id string, c *layout.CellPaint, box layou
 			copy(cache.cells[from:to], cells[from:to])
 		}
 	}
-	m := c.Font.Metrics(size)
 	line := math.Max(1, math.Round(size/14))
 	for y := range cache.rows {
 		if row := &cache.rows[y]; !row.valid {

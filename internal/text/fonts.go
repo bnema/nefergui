@@ -331,6 +331,10 @@ type Face struct {
 	// it was tried, cmap staying nil when it could not be read.
 	cmap     font.Cmap
 	cmapRead bool
+	// extents are the line metrics of a face drawn from Raster alone, in font
+	// units, hasExtents reporting that the font has them.
+	extents    font.FontExtents
+	hasExtents bool
 }
 
 // variationHash returns VariationHash(f.Variations), cached by WithVariations

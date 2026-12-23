@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-text/typesetting/font"
 	ot "github.com/go-text/typesetting/font/opentype"
+	"github.com/go-text/typesetting/font/opentype/tables"
 	"golang.org/x/image/font/sfnt"
 	"golang.org/x/image/math/fixed"
 )
@@ -67,6 +68,7 @@ func (f *Face) openRaster() (*sfnt.Font, error) {
 	if raw, err := loaders[f.index].RawTable(ot.MustNewTag("fvar")); err == nil && len(raw) > 0 {
 		return nil, nil
 	}
+	f.extents, f.hasExtents = lineExtents(loaders[f.index])
 	return collection.Font(f.index)
 }
 
@@ -80,6 +82,37 @@ func (f *Face) glyphIndex(buf *sfnt.Buffer, r rune) (font.GID, bool) {
 	return font.GID(id), err == nil && id != 0
 }
 
+// lineExtents reads the horizontal line metrics of a static font as the
+// shaping path (font.Face.FontHExtents) does: the typographic ones of OS/2 when
+// the font sets USE_TYPO_METRICS, those of hhea otherwise.
+func lineExtents(loader *ot.Loader) (font.FontExtents, bool) {
+	var ascender, descender, gap int16
+	var os2 tables.Os2
+	raw, err := loader.RawTable(ot.MustNewTag("OS/2"))
+	if err == nil {
+		os2, _, err = tables.ParseOs2(raw)
+	}
+	const useTypoMetrics = 1 << 7
+	if err == nil && os2.FsSelection&useTypoMetrics != 0 && os2.USWeightClass|os2.USWidthClass|os2.USFirstCharIndex|os2.USLastCharIndex != 0 {
+		ascender, descender, gap = os2.STypoAscender, os2.STypoDescender, os2.STypoLineGap
+	} else {
+		raw, err := loader.RawTable(ot.MustNewTag("hhea"))
+		if err != nil {
+			return font.FontExtents{}, false
+		}
+		hhea, _, err := tables.ParseHhea(raw)
+		if err != nil {
+			return font.FontExtents{}, false
+		}
+		ascender, descender, gap = hhea.Ascender, hhea.Descender, hhea.LineGap
+	}
+	return font.FontExtents{
+		Ascender:  float32(math.Abs(float64(ascender))),
+		Descender: float32(-math.Abs(float64(descender))),
+		LineGap:   float32(gap),
+	}, true
+}
+
 // lineMetrics returns the advance of 'M', the ascent and the line height at a
 // size in pixels; ok is false when the font lacks them.
 func (f *Face) lineMetrics(buf *sfnt.Buffer, size float64) (advance, ascent, height float64, ok bool) {
@@ -87,20 +120,21 @@ func (f *Face) lineMetrics(buf *sfnt.Buffer, size float64) (advance, ascent, hei
 	if !found {
 		return 0, 0, 0, false
 	}
+	var units, upem float64
+	var ext font.FontExtents
 	if f.Shape != nil {
-		ext, ok := f.Shape.FontHExtents()
-		unit := size / float64(f.Shape.Upem())
-		return float64(f.Shape.HorizontalAdvance(id)) * unit, float64(ext.Ascender+ext.LineGap/2) * unit, float64(ext.Ascender-ext.Descender+ext.LineGap) * unit, ok
+		ext, ok = f.Shape.FontHExtents()
+		units, upem = float64(f.Shape.HorizontalAdvance(id)), float64(f.Shape.Upem())
+	} else {
+		em := f.Raster.UnitsPerEm()
+		// At a ppem of upem/64 pixels the 26.6 advance is in font units.
+		a, err := f.Raster.GlyphAdvance(buf, sfnt.GlyphIndex(id), fixed.Int26_6(em), 0)
+		if err != nil {
+			return 0, 0, 0, false
+		}
+		ext, ok = f.extents, f.hasExtents
+		units, upem = float64(a), float64(em)
 	}
-	ppem := fixed.Int26_6(math.Round(size * 64))
-	a, err := f.Raster.GlyphAdvance(buf, sfnt.GlyphIndex(id), ppem, 0)
-	if err != nil {
-		return 0, 0, 0, false
-	}
-	m, err := f.Raster.Metrics(buf, ppem, 0)
-	if err != nil {
-		return 0, 0, 0, false
-	}
-	gap := m.Height - m.Ascent - m.Descent
-	return float64(a) / 64, float64(m.Ascent+gap/2) / 64, float64(m.Height) / 64, true
+	unit := size / upem
+	return units * unit, float64(ext.Ascender+ext.LineGap/2) * unit, float64(ext.Ascender-ext.Descender+ext.LineGap) * unit, ok
 }
