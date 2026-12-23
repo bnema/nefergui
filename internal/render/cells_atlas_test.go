@@ -1,11 +1,13 @@
 package render
 
 import (
+	"bytes"
 	"fmt"
 	"testing"
 
 	"bnema.dev/nefergui/internal/css"
 	"bnema.dev/nefergui/internal/layout"
+	"bnema.dev/nefergui/internal/presentation/vkdevice"
 	"bnema.dev/nefergui/internal/text"
 )
 
@@ -288,6 +290,87 @@ func TestPrepareCellsTextOnlyFrameAfterFullAtlas(t *testing.T) {
 	preparedText(t, p, 1, n, 0, line)
 }
 
+// atlasMirror is the GPU copy of the atlas pages, kept from Frame.Uploads.
+type atlasMirror map[int][]byte
+
+// draw prepares a frame and checks that the uploads leave the mirror equal to
+// the atlas, and that every glyph shows the same pixels as in a fresh preparer
+// with room for everything.
+func (m atlasMirror) draw(t *testing.T, p *Preparer, commands ...layout.Command) {
+	t.Helper()
+	frame, err := p.Prepare(commands, 1, 8000, 8000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := p.Atlas.Size
+	for _, u := range frame.Uploads {
+		if m[u.Page] == nil {
+			m[u.Page] = make([]byte, size*size)
+		}
+		for y := range u.Rect.Dy() {
+			copy(m[u.Page][(u.Rect.Min.Y+y)*size+u.Rect.Min.X:], u.Bytes[y*u.Rect.Dx():(y+1)*u.Rect.Dx()])
+		}
+	}
+	p.Submitted(frame.Uploads) // or the next frame resends whole pages
+	got, _ := ListInstances(frame)
+	p.Atlas.MarkAllDirty()
+	for _, u := range p.Atlas.Uploads() {
+		if !bytes.Equal(m[u.Page], u.Bytes) {
+			t.Fatalf("the uploads do not give page %d of the atlas", u.Page)
+		}
+	}
+	fresh, err := NewPreparer(256, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frame, err = fresh.Prepare(commands, 1, 8000, 8000); err != nil {
+		t.Fatal(err)
+	}
+	all, _ := ListInstances(frame)
+	want := map[[4]float32]vkdevice.Instance{}
+	for _, v := range all {
+		if v.KindLayer[0] == 1 {
+			want[v.Bounds] = v
+		}
+	}
+	for _, v := range got {
+		if v.KindLayer[0] != 1 {
+			continue
+		}
+		if w, ok := want[v.Bounds]; !ok || !sameMask(p, fresh, v, w) {
+			t.Fatalf("the glyph at %v shows other pixels", v.Bounds)
+		}
+	}
+}
+
+// A grid drawn first evicts the glyphs of an unchanged one drawn after it,
+// which must not keep showing their old place.
+func TestPrepareCellsGridEvictsAnotherGrid(t *testing.T) {
+	p, err := NewPreparer(40, 1) // room for two cell-sized masks
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := cellFont(t)
+	grid := func(id string, x float64, runes ...rune) (layout.Command, *layout.CellGrid) {
+		g := &layout.CellGrid{Cols: len(runes), Rows: 1}
+		for _, r := range runes {
+			g.Cells = append(g.Cells, layout.Cell{Rune: r, Fg: cellWhite})
+		}
+		cmd := cellCommand(f, g)[0]
+		cmd.ID, cmd.Rect.X = id, x
+		return cmd, g
+	}
+	first, changing := grid("first", 10, ' ', ' ')
+	second, _ := grid("second", 500, 0x2580, 0x2584)
+	mirror := atlasMirror{}
+	mirror.draw(t, p, first, second)
+	changing.Cells[0].Rune, changing.Cells[1].Rune = 0x258c, 0x2590
+	mirror.draw(t, p, first, second)
+	if p.Atlas.Evictions() == 0 {
+		t.Fatal("the test did not evict the page")
+	}
+}
+
 // Text needing more than the page grids leave it restarts the frame, once: the
 // next frames keep the atlas.
 func TestPrepareCellsLargeTextBesideFullGrid(t *testing.T) {
@@ -298,9 +381,14 @@ func TestPrepareCellsLargeTextBesideFullGrid(t *testing.T) {
 	e := cjkEngine(t)
 	grid := cjkCommand(e, cjkGrid(40, 20, 0x4e00), "grid", 800, 600)
 	line, n := textCommand(t, e, "ABCDEFGHIJKLMNOPQRSTUVWXYZ", 40)
-	preparedText(t, p, 1, 0, 3, grid)
+	mirror := atlasMirror{}
+	mirror.draw(t, p, grid)
+	mirror.draw(t, p, grid, line) // restarts
 	preparedText(t, p, 1, n, 3, grid, line)
 	evictions := p.Atlas.Evictions()
+	if evictions == 0 {
+		t.Fatal("the frame did not restart")
+	}
 	for range 3 {
 		preparedText(t, p, 1, n, 3, grid, line)
 	}
