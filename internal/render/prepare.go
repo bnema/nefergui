@@ -264,9 +264,13 @@ func (p *Preparer) prepare(quads []Quad, commands []layout.Command, scale float6
 					if err != nil {
 						return Frame{}, err
 					}
-					place, err := p.textGlyph(run.Face, key)
-					if err != nil {
-						return Frame{}, err
+					// Looked up here: a call for each cached glyph costs
+					// several percent of a text frame.
+					place, ok := p.Atlas.Lookup(key)
+					if !ok {
+						if place, err = p.textGlyph(run.Face, key); err != nil {
+							return Frame{}, err
+						}
 					}
 					if place.Page < 0 || place.Rect.Empty() {
 						continue
