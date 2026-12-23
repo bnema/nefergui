@@ -136,7 +136,7 @@ if m, open := bar.MenuButton("File"); open {
 
 `Menu.Item` returns an `ItemEvent`; `Activated()` reports a click, or Enter/Space on the highlighted item, and closes the whole menu. A disabled item is inert. `Separator` adds a divider that is not an item. A `Menu` is valid only for the current frame; the zero `Menu` ignores every call.
 
-`Menu.Submenu(label, options...)` adds an item that opens a nested menu to its right (to its left when there is no room). It opens when the pointer rests on the item for 300 ms, on a click, or with Right; Left or Escape closes it. The delay uses `Renderer.Deadline` (see [runtime](runtime.md)).
+`Menu.Submenu(label, options...)` adds an item that opens a nested menu to its right (to its left when there is no room). It opens when the pointer rests on the item for 300 ms, on a click, or with Right; Left or Escape closes it. A click on an item whose submenu the resting pointer opened keeps it open; another click closes it. The delay uses `Renderer.Deadline` (see [runtime](runtime.md)).
 
 Keyboard: Down or Up on a focused trigger opens its menu. In an open menu, Up/Down move the highlight over enabled items and wrap, Home/End jump to the first/last one, Enter/Space activate, Escape closes the top menu level and Tab closes every menu and moves focus as usual. A click outside closes the menu.
 

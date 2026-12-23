@@ -315,15 +315,18 @@ func (m Menu) Submenu(label string, options ...ItemOption) (Menu, bool) {
 		switch {
 		case in.Text == "key":
 			st.sub, st.hoverItem, cs.keyOpened = i, -1, true
+		case st.sub == i && st.subHover:
+			// The click that wanted it open came after the delay did that.
 		case st.sub == i:
 			st.sub, st.hoverItem = -1, -1 // stay closed while the pointer rests
 		default:
 			st.sub = i
 		}
+		st.subHover = false
 	}
 	switch {
 	case st.sub != i && st.hoverItem == i && f.hoverDue(st):
-		st.sub = i
+		st.sub, st.subHover = i, true
 	case st.sub == i && st.hoverItem >= 0 && st.hoverItem != i && f.hoverDue(st):
 		st.sub = -1
 	}

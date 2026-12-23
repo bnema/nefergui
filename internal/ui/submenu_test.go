@@ -327,3 +327,35 @@ func TestSubmenuKeyReplacesQueuedPointer(t *testing.T) {
 		}
 	})
 }
+
+// A click on an entry whose submenu the pointer already opened by resting
+// keeps it open; the next click closes it.
+func TestSubmenuClickAfterHoverKeepsOpen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := submenuRuntime("")
+		var open bool
+		var deep int
+		view := submenuView(&open, &deep)
+		r.Build(view)
+		openFile(r, view)
+		hover(t, r, view, 1)
+		time.Sleep(300 * time.Millisecond)
+		settle(r, view)
+		if menuLayers(r) != 2 {
+			t.Fatal("submenu not open by hover")
+		}
+		x, y := r.state.x, r.state.y
+		click(r, view, x, y)
+		settle(r, view)
+		time.Sleep(400 * time.Millisecond)
+		settle(r, view)
+		if menuLayers(r) != 2 || !open {
+			t.Fatalf("click closed the hovered submenu: layers %d, open %v", menuLayers(r), open)
+		}
+		click(r, view, x, y)
+		settle(r, view)
+		if menuLayers(r) != 1 || !open {
+			t.Fatalf("second click: layers %d, open %v", menuLayers(r), open)
+		}
+	})
+}

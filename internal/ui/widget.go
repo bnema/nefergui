@@ -11,6 +11,7 @@ type widgetState struct {
 	sub               int // index of the item whose submenu is open, -1 none
 	hoverItem         int // last item highlighted by the pointer, -1 none
 	hoverAt           time.Time
+	subHover          bool    // the pointer resting opened sub
 	x, y              float64 // context menu point
 	keyOpened         bool    // highlight the first or current item on open
 	scrollHighlight   bool    // scroll the highlighted item into view after layout
