@@ -183,3 +183,25 @@ func TestVirtualHorizontalStillFrameAllocs(t *testing.T) {
 		}
 	}))
 }
+
+// A row wider than layout's largest width asks for one more layout, not one
+// per build.
+func TestVirtualListCappedWidthSettles(t *testing.T) {
+	r := newRuntime()
+	r.width, r.height = 200, 100
+	r.styles = css.Compile(css.UA(), css.Parse("virtuallist{height:100px;overflow-x:auto}vlrow{display:flex}box{flex-shrink:0;width:17000000px;height:5px}"))
+	var refs []virtualRef
+	view := func(f *Frame) {
+		rows := f.Root().VirtualList(3, 20, nil)
+		for i := rows.First(); i < rows.Last(); i++ {
+			rows.Row(i).Box()
+		}
+		refs = f.virtuals
+	}
+	for range 3 {
+		r.Redraw()
+		r.Build(view)
+	}
+	require.NotEmpty(t, refs)
+	require.False(t, widenVirtualLists(refs, &r.output), "a settled list asks for another layout")
+}

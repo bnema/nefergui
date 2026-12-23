@@ -41,7 +41,8 @@ func widenVirtualLists(refs []virtualRef, out *layout.Output) (changed bool) {
 				list.widest = math.Max(list.widest, total)
 			}
 		}
-		if list.widest > rows.Border.W+0.01 {
+		// Layout caps widths: a width it was already asked for is all it gives.
+		if list.widest > rows.Border.W+0.01 && list.widest > content.minW {
 			content.minW, changed = list.widest, true
 		}
 	}
