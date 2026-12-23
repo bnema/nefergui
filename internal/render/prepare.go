@@ -195,19 +195,19 @@ func (p *Preparer) Prepare(commands []layout.Command, scale float64, width, heig
 // callers that keep frames must use Prepare. Pass the last frame's Quads
 // unchanged: its length tells how much of a past peak buffer is still needed.
 func (p *Preparer) PrepareInto(quads []Quad, commands []layout.Command, scale float64, width, height int) (Frame, error) {
-	frame, err := p.prepare(quads, commands, scale, width, height, false)
+	frame, err := p.prepare(quads, commands, scale, width, height)
 	if errors.Is(err, text.ErrAtlasFull) {
 		// Glyphs cached over every page can leave no room for new ones, for
 		// example after a grid filled the atlas: start the frame over with an
-		// empty one in which text takes its room before any grid does. Text
-		// that does not fit by itself still fails.
+		// empty one. Its pages still exist, so text takes its room before any
+		// grid does. Text that does not fit by itself still fails.
 		p.Atlas.Clear()
-		frame, err = p.prepare(quads, commands, scale, width, height, true)
+		frame, err = p.prepare(quads, commands, scale, width, height)
 	}
 	return frame, err
 }
 
-func (p *Preparer) prepare(quads []Quad, commands []layout.Command, scale float64, width, height int, textFirst bool) (Frame, error) {
+func (p *Preparer) prepare(quads []Quad, commands []layout.Command, scale float64, width, height int) (Frame, error) {
 	if p == nil || p.Atlas == nil || scale <= 0 || math.IsNaN(scale) || math.IsInf(scale, 0) || width <= 0 || height <= 0 {
 		return Frame{}, fmt.Errorf("render: invalid frame dimensions, scale, or atlas")
 	}
@@ -232,7 +232,7 @@ func (p *Preparer) prepare(quads []Quad, commands []layout.Command, scale float6
 	// Once every page exists a grid may evict glyphs that text is about to
 	// use: text then takes its room before any grid does.
 	full := p.Atlas.PagesUsed() == p.Atlas.MaxPages
-	if textFirst || full && slices.ContainsFunc(commands, func(c layout.Command) bool { return c.Op == "cells" }) {
+	if full && slices.ContainsFunc(commands, func(c layout.Command) bool { return c.Op == "cells" }) {
 		if err := p.reserveText(commands, scale, clip); err != nil {
 			return Frame{}, err
 		}
