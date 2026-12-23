@@ -50,11 +50,12 @@ func widenVirtualLists(refs []virtualRef, out *layout.Output) (changed bool) {
 
 // overflowWidth is the width from n's left border edge to the right end of
 // what n paints: its box, or the content that overflows it (nowrap text, items
-// that do not shrink) with the insets that follow it. A node that clips ends
-// at its box.
+// that do not shrink) with the insets that follow it. A node that clips
+// horizontally ends at its box.
 func overflowWidth(n *layout.Result) float64 {
 	w := n.Border.W
-	if n.Clipped || n.Kind == layout.Image {
+	// A node clipping only vertically has an unbounded horizontal clip.
+	if n.Clipped && n.Clip.W <= n.Content.W || n.Kind == layout.Image {
 		return w
 	}
 	right := n.Padding.Right + n.BorderWidths.Right

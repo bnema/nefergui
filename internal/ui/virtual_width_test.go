@@ -151,6 +151,8 @@ func TestVirtualHorizontalWidth(t *testing.T) {
 		{"flex rows", base + ` virtuallist{overflow-x:scroll} vlrow{display:flex}`, true},
 		{"block rows", base + ` virtuallist{overflow-x:auto}`, true},
 		{"fixed width rows", base + ` virtuallist{overflow-x:auto} vlrow{width:1200px}`, true},
+		{"rows clipped vertically", base + ` virtuallist{overflow-x:auto} vlrow{display:flex;overflow-y:hidden}`, true},
+		{"rows clipped horizontally", base + ` virtuallist{overflow-x:auto} vlrow{display:flex;overflow-x:hidden}`, false},
 		{"clipped rows", base + ` virtuallist{overflow-x:auto} vlrow{overflow:hidden}`, false},
 		{"growing item fits", `virtuallist{width:200px;height:100px;overflow-x:auto} vlrow{display:flex} vlrow>text{flex-grow:1;min-width:0}`, false},
 	} {
