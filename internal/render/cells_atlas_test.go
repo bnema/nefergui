@@ -288,6 +288,27 @@ func TestPrepareCellsTextOnlyFrameAfterFullAtlas(t *testing.T) {
 	preparedText(t, p, 1, n, 0, line)
 }
 
+// Text needing more than the page grids leave it restarts the frame, once: the
+// next frames keep the atlas.
+func TestPrepareCellsLargeTextBesideFullGrid(t *testing.T) {
+	p, err := NewPreparer(128, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := cjkEngine(t)
+	grid := cjkCommand(e, cjkGrid(40, 20, 0x4e00), "grid", 800, 600)
+	line, n := textCommand(t, e, "ABCDEFGHIJKLMNOPQRSTUVWXYZ", 40)
+	preparedText(t, p, 1, 0, 3, grid)
+	preparedText(t, p, 1, n, 3, grid, line)
+	evictions := p.Atlas.Evictions()
+	for range 3 {
+		preparedText(t, p, 1, n, 3, grid, line)
+	}
+	if got := p.Atlas.Evictions(); got != evictions {
+		t.Fatalf("%d evictions in unchanged frames", got-evictions)
+	}
+}
+
 // Text that does not fit in the atlas by itself still fails, with a grid too.
 func TestPrepareCellsKeepsTextAtlasErrors(t *testing.T) {
 	p, err := NewPreparer(64, 2)
