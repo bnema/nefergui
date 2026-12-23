@@ -53,6 +53,7 @@ type runtime struct {
 	textReveals          map[string]textReveal      // pending Rows.RevealText by list ID; guarded by mu
 	blockReveals         map[string]blockReveal     // pending Rows.RevealBlock by list ID; guarded by mu
 	outputSize           layout.Size                // window size of r.output; guarded by mu
+	outputScale          float64                    // device pixels per layout pixel of r.output; guarded by mu
 	frameIndex           resultIndex                // results of the building frame's layout; build goroutine only
 	paintResults         resultIndex                // paintIndicators: results of the new output
 	wake                 chan struct{}
@@ -301,7 +302,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		r.paintIndicators(f.root, &out)
 		opts.Arena.Keep(out.Display) // recycle the list grown by the decorations
 		r.output, r.outputArena = out, nextLayout
-		r.outputSize = layout.Size{W: opts.Width, H: opts.Height}
+		r.outputSize, r.outputScale = layout.Size{W: opts.Width, H: opts.Height}, scale
 		r.outputIndex.reset()
 	}
 	r.committed, r.committedArena, r.committedGen = f.root, next, gen

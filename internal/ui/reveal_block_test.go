@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,6 +22,8 @@ type composerList struct {
 	by                 float64
 	listKey            string
 	reveal, focusField bool
+	sel                *IndexSelection
+	drag               bool // DragScroll past the bottom edge
 }
 
 func newComposerList(t testing.TB, after int, estimate float64) *composerList {
@@ -30,7 +33,7 @@ func newComposerList(t testing.TB, after int, estimate float64) *composerList {
 }
 
 func (h *composerList) view(f *Frame) {
-	rows := f.Root().VirtualList(h.count, 20, nil, Key(h.listKey), Inline("height:200px"),
+	rows := f.Root().VirtualList(h.count, 20, h.sel, Key(h.listKey), Inline("height:200px"),
 		Blocks([]Block{{After: h.after, Key: "thread", Estimate: h.estimate}}))
 	if h.to >= 0 {
 		rows.ScrollTo(h.to)
@@ -43,6 +46,9 @@ func (h *composerList) view(f *Frame) {
 	if h.by != 0 {
 		rows.ScrollBy(h.by)
 		h.by = 0
+	}
+	if h.drag {
+		rows.DragScroll(400)
 	}
 	add := func(i int) {
 		for _, b := range rows.BlocksAfter(i) {
@@ -147,6 +153,9 @@ func TestRevealBlock(t *testing.T) {
 				y, shown, height := h.fieldAt(t)
 				px := 1/scale + 0.01
 				assert.InDelta(t, min(height, 200), shown, px, "shown")
+				if height <= 200 {
+					assert.Equal(t, height, shown, "nothing hidden")
+				}
 				if tc.bottom {
 					assert.InDelta(t, 200-height, y, px)
 				} else {
@@ -344,14 +353,95 @@ func TestRevealBlockRetriesAreBounded(t *testing.T) {
 		h.comment += 300
 		h.view(f)
 	}
-	for i := range revealBlockTries {
-		h.r.Redraw()
-		h.r.Build(view)
-		if len(h.r.blockReveals) == 0 {
-			return
+	h.r.Redraw()
+	builds := 0
+	for range 30 {
+		if !h.r.Build(view) {
+			break
 		}
-		require.Less(t, i, revealBlockTries-1, "still pending")
+		builds++
 	}
+	assert.Equal(t, 9, builds, "8 tries, then one build showing the last move")
+	assert.Empty(t, h.r.blockReveals)
+}
+
+// Each of these drops a request still waiting for its block to be measured.
+func TestRevealBlockDroppedByDrivers(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(t *testing.T, h *composerList)
+	}{
+		{"scrollbar drag", func(t *testing.T, h *composerList) {
+			h.r.route(platformInput{Kind: "motion", X: 396, Y: 2})
+			h.r.route(platformInput{Kind: "press", X: 396, Y: 2, Button: pointerPrimary})
+			h.build()
+			h.reveal = true
+			h.build()
+			require.Len(t, h.r.blockReveals, 1)
+			h.r.route(platformInput{Kind: "motion", X: 396, Y: 80})
+		}},
+		{"DragScroll", func(t *testing.T, h *composerList) {
+			h.drag = true
+			h.build() // starts the clock
+			time.Sleep(16 * time.Millisecond)
+			h.reveal = true
+		}},
+		{"selection key", func(t *testing.T, h *composerList) {
+			h.sel = &IndexSelection{}
+			h.sel.Set(3)
+			h.build()
+			h.r.mu.Lock()
+			h.r.setFocus(h.list(), true)
+			h.r.mu.Unlock()
+			h.reveal = true
+			h.build()
+			require.Len(t, h.r.blockReveals, 1)
+			h.r.route(key("down"))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newComposerList(t, 500, 10)
+				tc.run(t, h)
+				h.build()
+				assert.Empty(t, h.r.blockReveals)
+			})
+		})
+	}
+}
+
+// RevealBlock is newer than a ScrollTo asked earlier in the same frame, also
+// when it has nothing to move.
+func TestRevealBlockReplacesScrollToOfTheFrame(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newComposerList(t, 100, 600)
+		h.scrollTo(100)
+		before := h.offset()
+		h.to, h.key, h.reveal = 3, "none", true
+		h.build()
+		h.finish()
+		assert.Equal(t, before, h.offset())
+	})
+}
+
+// A scroll in progress would carry an element that already shows away.
+func TestRevealBlockStopsMotion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newComposerList(t, 100, 600)
+		h.scrollTo(100)
+		h.reveal = true
+		h.run(t)
+		h.by = -500
+		h.build()
+		before := h.offset()
+		h.reveal = true
+		h.build()
+		for range 20 {
+			time.Sleep(16 * time.Millisecond)
+			h.r.Build(h.view)
+		}
+		assert.Equal(t, before, h.offset())
+	})
 }
 
 // A field growing in the frame of the reveal ends at the bottom edge, wholly in

@@ -357,12 +357,14 @@ func (r *Renderer) HitWithin(x, y float64, key string) bool {
 }
 
 // VisibleHeight reports, from the last committed layout, the height of the
-// element keyed key, matched as FocusWithin does (the first laid-out one in
-// document order), and how much of that height is inside its clip and the
-// window. An element scrolled or clipped out has shown 0. It returns 0, 0 when
-// no such element is laid out, such as one in a row or block that is not built,
-// before the first Render, or for an empty key. A popup or dialog covering the
-// element does not count. Like HitWithin it is safe to call from a view and
+// element keyed key and how much of that height shows inside its clip and the
+// window, rounded to device pixels as painting does: shown is 0 when no pixel
+// of the element is visible and exactly height when no row of pixels is hidden.
+// key is matched as FocusWithin does: the match holding the focus, else the
+// first laid-out one in document order. It returns 0, 0 when no such element is
+// laid out, such as one in a row or block that is not built, before the first
+// Render, or for an empty key. A popup or dialog covering the element does not
+// count, nor does opacity. Like HitWithin it is safe to call from a view and
 // from Intercept.
 func (r *Renderer) VisibleHeight(key string) (shown, height float64) {
 	if r.closed || key == "" {
@@ -374,38 +376,68 @@ func (r *Renderer) VisibleHeight(key string) (shown, height float64) {
 	if rt.output.Tree == nil {
 		return 0, 0
 	}
-	e := rt.keyedLayoutElement(rt.committed, key)
-	if e == nil {
-		return 0, 0
+	var id string
+	for i := rt.state.focus; i != nil; i = i.parent {
+		if matchesFocusKey(i, key) {
+			if rt.outputIndex.find(rt.output.Tree, idKey(i)) != nil {
+				id = idKey(i)
+			}
+			break
+		}
 	}
-	n, clip := clipOf(rt.output.Tree, idKey(e.identity), layout.Rect{W: rt.outputSize.W, H: rt.outputSize.H})
+	if id == "" {
+		e := rt.keyedLayoutElement(rt.committed, key)
+		if e == nil {
+			return 0, 0
+		}
+		id = idKey(e.identity)
+	}
+	scale := rt.outputScale
+	if !(scale > 0) {
+		scale = 1
+	}
+	window := pixelRect{x1: int(math.Ceil(rt.outputSize.W*scale - 1e-9)), y1: int(math.Ceil(rt.outputSize.H*scale - 1e-9))}
+	n, clip := clipOf(rt.output.Tree, id, window, scale)
 	if n == nil {
 		return 0, 0
 	}
-	left := math.Max(n.Border.X, clip.X)
+	box := toPixels(n.Border, scale)
 	if n.Cut {
-		left = math.Max(left, n.CutX) // under a pinned box
+		clip = clip.intersect(toPixels(layout.CutClip(n), scale)) // under a pinned box
 	}
-	if math.Min(n.Border.X+n.Border.W, clip.X+clip.W) > left {
-		shown = math.Max(0, math.Min(n.Border.Y+n.Border.H, clip.Y+clip.H)-math.Max(n.Border.Y, clip.Y))
+	seen := box.intersect(clip)
+	switch {
+	case seen.x1 <= seen.x0 || seen.y1 <= seen.y0:
+		return 0, n.Border.H
+	case seen.y1-seen.y0 == box.y1-box.y0:
+		return n.Border.H, n.Border.H
 	}
-	return shown, n.Border.H
+	return math.Min(n.Border.H, float64(seen.y1-seen.y0)/scale), n.Border.H
 }
 
-// clipOf finds the result id under n and the part of clip its ancestors leave
-// it, as layout.Hit does.
-func clipOf(n *layout.Result, id string, clip layout.Rect) (*layout.Result, layout.Rect) {
+// pixelRect is a rectangle of device pixels, from (x0, y0) to (x1, y1).
+type pixelRect struct{ x0, y0, x1, y1 int }
+
+func toPixels(r layout.Rect, scale float64) pixelRect {
+	x, y, w, h := layout.Physical(r, scale)
+	return pixelRect{x, y, x + w, y + h}
+}
+
+func (r pixelRect) intersect(q pixelRect) pixelRect {
+	return pixelRect{max(r.x0, q.x0), max(r.y0, q.y0), min(r.x1, q.x1), min(r.y1, q.y1)}
+}
+
+// clipOf finds the result id under n and the pixels of clip its ancestors leave
+// it.
+func clipOf(n *layout.Result, id string, clip pixelRect, scale float64) (*layout.Result, pixelRect) {
 	if n.ID == id {
 		return n, clip
 	}
 	if n.Clipped {
-		x, y := math.Max(clip.X, n.Clip.X), math.Max(clip.Y, n.Clip.Y)
-		clip = layout.Rect{X: x, Y: y,
-			W: math.Max(0, math.Min(clip.X+clip.W, n.Clip.X+n.Clip.W)-x),
-			H: math.Max(0, math.Min(clip.Y+clip.H, n.Clip.Y+n.Clip.H)-y)}
+		clip = clip.intersect(toPixels(n.Clip, scale))
 	}
 	for _, c := range n.Children {
-		if found, within := clipOf(c, id, clip); found != nil {
+		if found, within := clipOf(c, id, clip, scale); found != nil {
 			return found, within
 		}
 	}
