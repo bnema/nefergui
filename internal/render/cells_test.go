@@ -191,6 +191,107 @@ func TestPrepareCellsSharedGrid(t *testing.T) {
 	}
 }
 
+// A glyph the full atlas refused is retried by the next frame, although its row
+// did not change.
+func TestPrepareCellsRetriesFullAtlas(t *testing.T) {
+	f := cellFont(t)
+	grid := func(runes ...rune) *layout.CellGrid {
+		g := &layout.CellGrid{Cols: len(runes), Rows: 1}
+		for _, r := range runes {
+			g.Cells = append(g.Cells, layout.Cell{Rune: r, Fg: cellWhite})
+		}
+		return g
+	}
+	for _, tt := range []struct {
+		name string
+		r    rune
+	}{{"font glyph", 'W'}, {"drawn character", 0x2580}} {
+		t.Run(tt.name, func(t *testing.T) {
+			p, err := NewPreparer(32, 1) // room for one cell-sized mask
+			if err != nil {
+				t.Fatal(err)
+			}
+			filler := cellCommand(f, grid(0x2588, 0x2593))
+			filler[0].ID = "filler"
+			late := cellCommand(f, grid(tt.r))
+			late[0].ID = "late"
+			late[0].Rect.X = 500
+			glyphs := func(commands []layout.Command) (n int) {
+				t.Helper()
+				frame, err := p.Prepare(commands, 1, 8000, 8000)
+				if err != nil {
+					t.Fatal(err)
+				}
+				instances, _ := ListInstances(frame)
+				for _, v := range instances {
+					if v.KindLayer[0] == 1 && v.Bounds[0] > 400 { // the late node; ink may start left of its cell
+						n++
+					}
+				}
+				return n
+			}
+			both := append(filler, late...)
+			for range 2 {
+				if n := glyphs(both); n != 0 {
+					t.Fatalf("%d glyphs with a full atlas", n)
+				}
+			}
+			if n := glyphs(late); n != 1 {
+				t.Fatalf("%d glyphs once the atlas has room, want 1", n)
+			}
+		})
+	}
+}
+
+// Retrying a row must not cost the glyphs it already shows: a change in an
+// earlier row does not evict their page.
+func TestPrepareCellsKeepsGlyphsOfIncompleteRow(t *testing.T) {
+	p, err := NewPreparer(40, 1) // room for two cell-sized masks
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := cellFont(t)
+	g := &layout.CellGrid{Cols: 3, Rows: 2, Cells: make([]layout.Cell, 6)}
+	for i, r := range []rune{0x2588, 0x2593, 0x2580} { // the third does not fit
+		g.Cells[3+i] = layout.Cell{Rune: r, Fg: cellWhite}
+	}
+	second := 20 + float32(f.Metrics(16).Height)
+	for i, r := range []rune{0, 0x2584} {
+		g.Cells[0] = layout.Cell{Rune: r, Fg: cellWhite}
+		frame, err := p.Prepare(cellCommand(f, g), 1, 8000, 8000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		instances, _ := ListInstances(frame)
+		kept := 0
+		for _, v := range instances {
+			if v.Bounds[1] >= second {
+				kept++
+			}
+		}
+		if kept != 2 {
+			t.Fatalf("frame %d: %d glyphs in the second row, want 2", i, kept)
+		}
+	}
+}
+
+// A mask larger than an atlas page never fits: its row is not rebuilt for it.
+func TestPrepareCellsKeepsRowOfOversizedGlyph(t *testing.T) {
+	for _, r := range []rune{'W', 0x2588} {
+		p, err := NewPreparer(8, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := &layout.CellGrid{Cols: 1, Rows: 1, Cells: []layout.Cell{{Rune: r, Fg: cellWhite}}}
+		if _, err := p.Prepare(cellCommand(cellFont(t), g), 1, 8000, 8000); err != nil {
+			t.Fatal(err)
+		}
+		if !p.grids[cellKey{grid: g}].rows[0].valid {
+			t.Errorf("%q: the row will be rebuilt every frame", r)
+		}
+	}
+}
+
 // sameMask compares the atlas pixels two glyph instances show.
 func sameMask(a, b *Preparer, x, y vkdevice.Instance) bool {
 	pixels := func(p *Preparer, v vkdevice.Instance) (out []byte) {

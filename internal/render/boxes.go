@@ -20,22 +20,18 @@ const boxFace = "nefergui:box"
 func isBox(r rune) bool { return r >= 0x2500 && r <= 0x259f }
 
 // boxGlyph returns the placement of a drawn character with light lines of the
-// given thickness.
-func (p *Preparer) boxGlyph(r rune, m text.CellMetrics, line int) (text.Placement, error) {
+// given thickness. full is as for cellInsert.
+func (p *Preparer) boxGlyph(r rune, m text.CellMetrics, line int) (place text.Placement, full bool) {
 	key := text.Key{FaceID: boxFace, Glyph: font.GID(r), Size: fixed.Int26_6(line)}
 	binary.LittleEndian.PutUint32(key.Variations[0:], uint32(m.Width))
 	binary.LittleEndian.PutUint32(key.Variations[4:], uint32(m.Height))
 	binary.LittleEndian.PutUint32(key.Variations[8:], uint32(m.Baseline))
 	if place, ok := p.Atlas.Lookup(key); ok {
-		return place, nil
+		return place, false
 	}
 	b := boxCanvas{image.NewAlpha(image.Rect(0, 0, m.Width, m.Height)), m.Width, m.Height, line}
 	b.draw(r)
-	place, err := p.Atlas.Insert(key, text.Mask{Alpha: b.img, Origin: image.Pt(0, -m.Baseline)})
-	if err != nil {
-		return text.Placement{Page: -1}, nil // no room, see cellGlyph
-	}
-	return place, nil
+	return p.cellInsert(key, text.Mask{Alpha: b.img, Origin: image.Pt(0, -m.Baseline)})
 }
 
 // boxArms gives the weight of the up, right, down and left arms of U+2500 to

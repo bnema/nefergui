@@ -45,7 +45,7 @@ type cellPlace struct {
 type cellRow struct {
 	back, front []vkdevice.Instance // backgrounds; glyphs and line decorations
 	pages       uint64              // atlas pages of the glyphs
-	valid       bool
+	valid       bool                // false also while the full atlas misses a glyph
 }
 
 // cells appends the quads of a grid: all backgrounds first, then the glyphs and
@@ -86,7 +86,7 @@ func (p *Preparer) cells(quads []Quad, id string, c *layout.CellPaint, box layou
 		cache.rows = slices.Grow(cache.rows[:0], g.Rows)[:g.Rows]
 		cache.cells = slices.Grow(cache.cells[:0], len(cells))[:len(cells)]
 		for y := range cache.rows {
-			cache.rows[y].valid = false
+			cache.rows[y].valid, cache.rows[y].pages = false, 0
 		}
 	}
 	// Mark the kept glyphs as used first: drawing the other rows may evict
@@ -94,9 +94,10 @@ func (p *Preparer) cells(quads []Quad, id string, c *layout.CellPaint, box layou
 	for y := range cache.rows {
 		row := &cache.rows[y]
 		from, to := y*g.Cols, (y+1)*g.Cols
-		if row.valid = row.valid && slices.Equal(cache.cells[from:to], cells[from:to]); row.valid {
-			p.Atlas.Touch(row.pages)
+		if slices.Equal(cache.cells[from:to], cells[from:to]) {
+			p.Atlas.Touch(row.pages) // an incomplete row keeps what it shows
 		} else {
+			row.valid = false
 			copy(cache.cells[from:to], cells[from:to])
 		}
 	}
@@ -104,10 +105,11 @@ func (p *Preparer) cells(quads []Quad, id string, c *layout.CellPaint, box layou
 	line := math.Max(1, math.Round(size/14))
 	for y := range cache.rows {
 		if row := &cache.rows[y]; !row.valid {
-			if err := p.cellRow(row, cache.cells[y*g.Cols:(y+1)*g.Cols], origin.Y+float64(y*m.Height), &place, m, line); err != nil {
+			complete, err := p.cellRow(row, cache.cells[y*g.Cols:(y+1)*g.Cols], origin.Y+float64(y*m.Height), &place, m, line)
+			if err != nil {
 				return nil, err
 			}
-			row.valid = true
+			row.valid = complete
 		}
 	}
 	cache.evictions, cache.frame = p.Atlas.Evictions(), p.frame
@@ -133,11 +135,14 @@ func (p *Preparer) dropGrids() {
 	}
 }
 
-func (p *Preparer) cellRow(out *cellRow, row []layout.Cell, top float64, at *cellPlace, m text.CellMetrics, line float64) error {
+// cellRow builds the quads of one row. complete is false when the atlas had no
+// room for a glyph, which a later frame may find.
+func (p *Preparer) cellRow(out *cellRow, row []layout.Cell, top float64, at *cellPlace, m text.CellMetrics, line float64) (complete bool, err error) {
+	complete = true
 	out.back, out.front, out.pages = out.back[:0], out.front[:0], 0
 	w, h := float64(m.Width), float64(m.Height)
 	if top >= at.clip.Y+at.clip.H {
-		return nil
+		return complete, nil
 	}
 	for x := 0; x < len(row); {
 		bg, start := row[x].Bg, x
@@ -161,15 +166,13 @@ func (p *Preparer) cellRow(out *cellRow, row []layout.Cell, top float64, at *cel
 			continue
 		}
 		var place text.Placement
-		var err error
+		var full bool
 		if isBox(cell.Rune) {
-			place, err = p.boxGlyph(cell.Rune, m, int(line))
-		} else {
-			place, err = p.cellGlyph(at.font, cell, at.size)
+			place, full = p.boxGlyph(cell.Rune, m, int(line))
+		} else if place, full, err = p.cellGlyph(at.font, cell, at.size); err != nil {
+			return false, err
 		}
-		if err != nil {
-			return err
-		}
+		complete = complete && !full
 		if place.Page < 0 || place.Rect.Empty() {
 			continue
 		}
@@ -179,7 +182,7 @@ func (p *Preparer) cellRow(out *cellRow, row []layout.Cell, top float64, at *cel
 			out.front = append(out.front, instanceOf(&Quad{Op: "glyph", Rect: r, Clip: at.clip, Color: opacity(cellColor(cell.Fg), at.alpha), Glyph: place}))
 		}
 	}
-	return nil
+	return complete, nil
 }
 
 func (at *cellPlace) rect(dst []vkdevice.Instance, x, y, w, h float64, c color.NRGBA) []vkdevice.Instance {
@@ -217,30 +220,38 @@ func cellCursor(quads []Quad, g *layout.CellGrid, at *cellPlace, m text.CellMetr
 	return quads
 }
 
+// cellInsert adds the mask of a cell character to the atlas. One that does not
+// fit is left out; full reports that it could fit later.
+func (p *Preparer) cellInsert(key text.Key, mask text.Mask) (place text.Placement, full bool) {
+	place, err := p.Atlas.Insert(key, mask)
+	if err != nil {
+		size := mask.Alpha.Rect.Size()
+		return text.Placement{Page: -1}, max(size.X, size.Y)+2 <= p.Atlas.Size // with padding
+	}
+	return place, false
+}
+
 // cellGlyph returns the atlas placement of a cell's character. A character no
 // font can draw, or that does not fit in the atlas, is left out: program output
-// must not make a whole frame fail.
-func (p *Preparer) cellGlyph(f *text.CellFont, cell *layout.Cell, size float64) (text.Placement, error) {
+// must not make a whole frame fail. full is as for cellInsert.
+func (p *Preparer) cellGlyph(f *text.CellFont, cell *layout.Cell, size float64) (place text.Placement, full bool, err error) {
 	g := f.Glyph(cell.Rune, cell.Attrs&layout.CellBold != 0, cell.Attrs&layout.CellItalic != 0)
 	if g.Face == nil {
-		return text.Placement{Page: -1}, nil
+		return text.Placement{Page: -1}, false, nil
 	}
 	key, err := text.GlyphKey(g.Face, g.ID, size, 0, g.Face.Variations)
 	if err != nil {
-		return text.Placement{}, err
+		return text.Placement{}, false, err
 	}
 	if place, ok := p.Atlas.Lookup(key); ok {
-		return place, nil
+		return place, false, nil
 	}
 	mask, err := text.Rasterize(g.Face, key)
 	if err != nil {
 		mask = text.Mask{Alpha: image.NewAlpha(image.Rectangle{})}
 	}
-	place, err := p.Atlas.Insert(key, mask)
-	if err != nil {
-		return text.Placement{Page: -1}, nil
-	}
-	return place, nil
+	place, full = p.cellInsert(key, mask)
+	return place, full, nil
 }
 
 func cellColor(c color.NRGBA) css.Color {
