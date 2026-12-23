@@ -101,6 +101,25 @@ func TestListBufferDropsOversizedStorage(t *testing.T) {
 	}
 }
 
+// Frames of slightly more quads each, as in scrolling, share a grown buffer.
+func TestListBufferGrowsWithSlack(t *testing.T) {
+	var buf ListBuffer
+	buf.List(listFixture(1000))
+	if got := cap(buf.instances); got != 1000 {
+		t.Fatalf("the first buffer holds %d instances, want the exact 1000", got)
+	}
+	grown, last := 0, cap(buf.instances)
+	for n := 1001; n <= 1100; n++ {
+		buf.List(listFixture(n))
+		if c := cap(buf.instances); c != last {
+			grown, last = grown+1, c
+		}
+	}
+	if grown != 1 {
+		t.Fatalf("the buffer was replaced %d times, want 1", grown)
+	}
+}
+
 func TestListBatchesAllocations(t *testing.T) {
 	frame := listFixture(2000)
 	if n := testing.AllocsPerRun(20, func() { ListBatches(frame) }); n > 4 {

@@ -74,7 +74,9 @@ func drawn(op string) bool {
 }
 
 // listBatches fills out and batches (both length zero), growing them only when
-// their capacity is short of the exact counts or absurdly larger than needed.
+// their capacity is short of the exact counts or absurdly larger than needed. A
+// first buffer has the exact size; one that grows takes an eighth more, so
+// scrolling through frames of slightly more quads does not replace it each time.
 func listBatches(frame Frame, out []vkdevice.Instance, batches []vkdevice.Batch, skipped map[string]int) ([]vkdevice.Instance, []vkdevice.Batch, ListStats) {
 	// Count first so both slices are sized exactly: no append growth, and no
 	// over-allocation for frames that skip quads.
@@ -94,7 +96,11 @@ func listBatches(frame Frame, out []vkdevice.Instance, batches []vkdevice.Batch,
 		}
 	}
 	if out == nil || cap(out) < drawCount || cap(out) > bufferSlack*drawCount+64 {
-		out = make([]vkdevice.Instance, 0, drawCount)
+		size := drawCount
+		if 0 < cap(out) && cap(out) < drawCount {
+			size += drawCount / 8
+		}
+		out = make([]vkdevice.Instance, 0, size)
 	}
 	if batchCount == 0 {
 		batches = nil // as before: no draws, no batches
