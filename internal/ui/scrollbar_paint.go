@@ -263,6 +263,9 @@ func (r *runtime) barPointer(in platformInput) (handled, changed bool) {
 				cur.W = v
 			}
 			if cur != s.scroll[d.bar.id] {
+				if !d.bar.vertical {
+					delete(r.textReveals, d.bar.id)
+				}
 				r.setScroll(d.bar.id, cur)
 				return true, true
 			}
@@ -310,6 +313,9 @@ func (r *runtime) barPointer(in platformInput) (handled, changed bool) {
 		return true, changed
 	}
 	r.cancelScrolls(r.lookup(bar.id))
+	if !bar.vertical {
+		delete(r.textReveals, bar.id)
+	}
 	at, lo, hi := in.X, g.thumb.X, g.thumb.X+g.thumb.W
 	if bar.vertical {
 		at, lo, hi = in.Y, g.thumb.Y, g.thumb.Y+g.thumb.H

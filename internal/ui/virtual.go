@@ -308,6 +308,9 @@ func (scroll Node) virtualBody(s float64, moved bool, remap virtualRemap) (conte
 	scroll.element.vm = remap.next
 	content = scroll.child("vlcontent", "", nil)
 	content.element.fixedH, content.element.hasFixedH = height, true
+	if scrollsRowsX(scroll.element) {
+		content.element.minW = scroll.element.widest
+	}
 	spacer := content.child("vlspacer", "", nil)
 	spacer.element.fixedH, spacer.element.hasFixedH = gap, true
 	// Before its first layout the viewport is the frame height: not reported.
@@ -712,6 +715,7 @@ func (box Node) indexRows(count int, rowHeight float64, sel *IndexSelection) Row
 	}
 	if prior != nil {
 		remap.old = prior.vm
+		box.element.widest = prior.widest // a new identity starts at 0
 	}
 	rows.remap = remap
 	s := remap.offset(f.state.scroll[id].H)

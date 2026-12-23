@@ -178,6 +178,7 @@ type (
 	focusableOption   = ui.FocusableOption
 	noKeyScrollOption = ui.NoKeyScrollOption
 	textOffsetOption  = ui.TextOffsetOption
+	pinnedOption      = ui.PinnedOption
 	openOption        = ui.OpenOption
 	tooltipOption     = ui.TooltipOption
 )
@@ -220,6 +221,12 @@ func Focusable(v bool) focusableOption { return ui.Focusable(v) }
 // nil selection (a selection consumes up/down/page/home/end), and Space on a
 // focused activatable element still activates it.
 func NoKeyScroll(v bool) noKeyScrollOption { return ui.NoKeyScroll(v) }
+
+// Pinned(true), on a container that is the first child of a flex VirtualList
+// row, keeps it at the row's left edge while the list scrolls horizontally
+// (overflow-x auto or scroll), for line numbers: the later children of the row
+// slide under it and are clipped at its right edge. Elsewhere it does nothing.
+func Pinned(v bool) pinnedOption { return ui.Pinned(v) }
 
 // TextOffset marks a Text or Spans as selectable: its byte 0 is byte base
 // of its logical line. Node.TextAt and Rows.TextAt see only marked texts.

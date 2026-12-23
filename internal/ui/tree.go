@@ -92,6 +92,7 @@ type element struct {
 	textBase      int  // TextOffset: byte offset of the text in its logical line
 	hasTextBase   bool // TextOffset was given: TextAt sees this text
 	noKeyScroll   bool // NoKeyScroll option: navigation keys never scroll this element
+	pinned        bool // Pinned option
 	layer         bool // a Frame.Layer; never set by Element("layer")
 	layerKind     layerKind
 	opener        *element // owner of an internal layer
@@ -127,6 +128,8 @@ type element struct {
 	indexSel      bool           // index container (VirtualList, Table body) with a selection
 	virtualTotal  float64        // virtual body scroller: count·rowHeight, sizes its scrollbar thumb
 	vm            virtualMapping // coordinates used to build a virtual body
+	widest        float64        // virtuallist with overflow-x: widest row content seen
+	minW          float64        // vlcontent: minimum width; see layout.Node.MinW
 	// fixedW and fixedH, when hasFixedW or hasFixedH is set, are border-box
 	// sizes set by a component; see layout.Node.FixedW.
 	fixedW, fixedH       float64

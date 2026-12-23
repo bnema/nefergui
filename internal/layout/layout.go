@@ -162,6 +162,13 @@ type Node struct {
 	// negative values are 0.
 	FixedW, FixedH       float64
 	HasFixedW, HasFixedH bool
+	// MinW, when positive, is a minimum border-box width set from code. The
+	// node still fills its parent when that is wider.
+	MinW float64
+	// PinRows marks a virtual body scroller: when it is scrolled
+	// horizontally, a Pinned first child of one of its flex rows stays in
+	// place and the row's later children are cut at its right edge.
+	PinRows, Pinned bool
 	// Spans, on a Text node, color rune ranges of Content. They must be
 	// sorted and must not overlap; text outside every span keeps the style
 	// color, and a cluster takes the color of its first rune. Paint emits one
@@ -296,6 +303,11 @@ type Result struct {
 	Children                      []*Result
 	Clipped                       bool
 	NoHit                         bool `json:"-"` // copied from Node.NoHit; Hit skips this subtree
+	// Cut hides the box and its subtree left of CutX: it slid under a pinned
+	// sibling. It is set on every node of the hidden subtree.
+	Cut  bool    `json:",omitempty"`
+	CutX float64 `json:",omitempty"`
+	PinX float64 `json:"-"` // how far a pinned box was moved back right
 }
 
 // Command is a paint operation. Text line ranges refer to rune offsets
@@ -655,24 +667,12 @@ func (c context) intrinsicDepth(n *Node, w float64, depth int) (Size, []text.Lin
 	}
 	if n.Kind == Text && c.options.TextEngine != nil {
 		st := style(n)
-		req := text.Request{Families: st.FontFamily, Weight: float32(st.FontWeight), Italic: st.FontStyle == css.KeywordItalic || st.FontStyle == css.KeywordOblique, Size: safe(st.FontSize.Value), LetterSpacing: coordValue(st.LetterSpacing, 0)}
-		if req.Size == 0 {
-			req.Size = 16
-		}
+		req := TextRequest(&st)
 		content := n.Content
 		if content == "" && n.EditorScroll {
 			// Preserve one font-metric line for empty editors, caret geometry
 			// and IME composition without painting a visible glyph.
 			content = " "
-		}
-		switch st.LineHeightKind {
-		case css.KeywordNumber:
-			req.LineHeight, req.SetLineHeight = safe(req.Size*st.LineHeightNumber), true
-		case css.KeywordNormal:
-		default:
-			if st.LineHeight.Unit != "auto" && st.LineHeight.Unit != "" {
-				req.LineHeight, req.SetLineHeight = positive(st.LineHeight, req.Size), true
-			}
 		}
 		// The engine applies the line height once and caches the result.
 		l, err := c.options.TextEngine.Measure(content, req, w)
@@ -824,6 +824,25 @@ func (c context) measureChildren(n *Node, st css.Style, w float64, depth int) (S
 	return size, nil
 }
 
+// TextRequest is the shaping request of a Text node styled st: what layout
+// measures it with.
+func TextRequest(st *css.Style) text.Request {
+	req := text.Request{Families: st.FontFamily, Weight: float32(st.FontWeight), Italic: st.FontStyle == css.KeywordItalic || st.FontStyle == css.KeywordOblique, Size: safe(st.FontSize.Value), LetterSpacing: coordValue(st.LetterSpacing, 0)}
+	if req.Size == 0 {
+		req.Size = 16
+	}
+	switch st.LineHeightKind {
+	case css.KeywordNumber:
+		req.LineHeight, req.SetLineHeight = safe(req.Size*st.LineHeightNumber), true
+	case css.KeywordNormal:
+	default:
+		if st.LineHeight.Unit != "auto" && st.LineHeight.Unit != "" {
+			req.LineHeight, req.SetLineHeight = positive(st.LineHeight, req.Size), true
+		}
+	}
+	return req
+}
+
 // isLength reports a definite authored length (not auto or unset).
 func isLength(l css.Length) bool {
 	_, ok := length(l, 0)
@@ -962,6 +981,9 @@ func (c context) place(n *Node, x, y, availableW, availableH float64, forcedW, f
 		w = boxBound(w, s.MinWidth, s.MaxWidth, availableW, insetW, borderBox)
 	}
 	w = safe(math.Max(w, insetW))
+	if n.MinW > w {
+		w = safe(n.MinW)
+	}
 	contentW := safe(w - insetW)
 	measureW := contentW
 	if n.Kind == Text && n.NoWrap && n.EditorScroll {
@@ -1044,6 +1066,9 @@ func (c context) place(n *Node, x, y, availableW, availableH float64, forcedW, f
 		for _, child := range r.Children {
 			shift(child, -r.ScrollX, -r.ScrollY)
 		}
+		if n.PinRows && r.ScrollX > 0 {
+			pinRows(n, r)
+		}
 	}
 	return r, nil
 }
@@ -1057,6 +1082,9 @@ func shift(r *Result, dx, dy float64) {
 	r.Content.Y = coord(r.Content.Y + dy)
 	r.Clip.X = coord(r.Clip.X + dx)
 	r.Clip.Y = coord(r.Clip.Y + dy)
+	if r.Cut {
+		r.CutX = coord(r.CutX + dx)
+	}
 	for _, child := range r.Children {
 		shift(child, dx, dy)
 	}
@@ -1701,6 +1729,9 @@ func countCommands(n *Node, r *Result) (c counts) {
 		}
 		if j < len(r.Children) {
 			cc := countCommands(child, r.Children[j])
+			if cutsDeeper(r, r.Children[j]) {
+				total += 2
+			}
 			total += cc.commands
 			c.shadows += cc.shadows
 			c.runs += cc.runs
@@ -1849,7 +1880,16 @@ func (c context) paint(n *Node, r *Result, out *[]Command) {
 			continue
 		}
 		if j < len(r.Children) {
-			c.paint(child, r.Children[j], out)
+			sub := r.Children[j]
+			// The cut clip has no ID: it belongs to no node's own paint.
+			cutHere := cutsDeeper(r, sub)
+			if cutHere {
+				*out = append(*out, Command{Op: "clip-push", Rect: CutClip(sub)})
+			}
+			c.paint(child, sub, out)
+			if cutHere {
+				*out = append(*out, Command{Op: "clip-pop"})
+			}
 			j++
 		}
 	}
@@ -1902,7 +1942,7 @@ func Hit(r *Result, x, y float64) string {
 	return hit(r, x, y, Rect{-limit, -limit, 2 * limit, 2 * limit})
 }
 func hit(r *Result, x, y float64, clip Rect) string {
-	if r == nil || r.NoHit || !clip.Contains(x, y) {
+	if r == nil || r.NoHit || !clip.Contains(x, y) || r.Cut && x < r.CutX {
 		return ""
 	}
 	childClip := clip

@@ -87,6 +87,8 @@ func applyOption(e *element, o any) {
 		e.textBase, e.hasTextBase = o.base, true
 	case NoKeyScrollOption:
 		e.noKeyScroll = o.off
+	case PinnedOption:
+		e.pinned = o.pinned
 	case headingLevel:
 		e.level = int(o)
 	case editOnly:
@@ -101,6 +103,16 @@ func applyOption(e *element, o any) {
 		panic("nefergui: unsupported option type")
 	}
 }
+
+// PinnedOption is the concrete type of Pinned. Exported only so the root
+// facade can return it.
+type PinnedOption struct{ pinned bool }
+
+func (PinnedOption) container(*element) {}
+
+// Pinned(true) on the first child of a VirtualList row keeps it in place
+// while the list scrolls horizontally.
+func Pinned(v bool) PinnedOption { return PinnedOption{v} }
 
 // DisabledOption is the concrete type of Disabled. It applies to every
 // interactive control (buttons, value controls and editors) but not to

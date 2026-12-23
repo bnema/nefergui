@@ -156,26 +156,44 @@ func (q textQuery) hit(scope *element, x, y float64) (TextHit, bool) {
 	var piece *element
 	var pieceResult *layout.Result
 	best = math.Inf(1)
+	bestRight := 0.0 // of the best piece, before its cut
 	q.pieces(scope, func(e *element, n *layout.Result) {
 		top, bottom := lineBand(n, mid)
 		if mid < top || mid >= bottom {
 			return
 		}
 		left, right := pieceSpan(e, n, mid)
+		hidden, end := 0.0, right
+		if n.Cut { // only the part right of the pinned box shows
+			if right <= n.CutX {
+				hidden = 0.25 // visible text wins a tie
+			}
+			if x < n.CutX {
+				hidden += cutPenalty // the pinned box's text wins at any distance
+			}
+			left, right = math.Max(left, n.CutX), math.Max(right, n.CutX)
+		}
 		d := 0.0
 		if x < left {
 			d = left - x
 		} else if x >= right {
 			d = x - right + 0.5
 		}
-		if d < best {
-			best, piece, pieceResult = d, e, n
+		d += hidden
+		// Cut pieces can tie at the edge: the one reaching furthest is nearest.
+		if d < best || d == best && n.Cut && end > bestRight {
+			best, bestRight, piece, pieceResult = d, end, e, n
 		}
 	})
 	if piece == nil {
 		return TextHit{}, false
 	}
+	under := pieceResult.Cut && x < pieceResult.CutX
+	if under {
+		x = pieceResult.CutX
+	}
 	cell, caret, inside := layout.HitText(pieceResult, piece.text, textAlign(piece), x, mid)
+	inside = inside && !under
 	h := TextHit{Row: -1, Cell: piece.textBase + cell, Caret: piece.textBase + caret, Inside: inside}
 	for p := piece; p != nil; p = p.parent {
 		if p.typ == "vlrow" {
@@ -185,6 +203,9 @@ func (q textQuery) hit(scope *element, x, y float64) (TextHit, bool) {
 	}
 	return h, true
 }
+
+// cutPenalty exceeds any distance in layout coordinates.
+const cutPenalty = 1 << 30
 
 // pieceSpan is the x range of the visual line of text e at y.
 func pieceSpan(e *element, n *layout.Result, y float64) (left, right float64) {

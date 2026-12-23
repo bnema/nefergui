@@ -119,6 +119,9 @@ func (r *runtime) axisScroll(e *element, n *layout.Result, in platformInput) boo
 	if at.IsZero() {
 		at = time.Now()
 	}
+	if in.DX != 0 || in.Value120X != 0 {
+		delete(r.textReveals, n.ID) // the user chose where to look
+	}
 	a := r.scrollAxesFor(n.ID)
 	max := scrollMax(n)
 	old := r.state.scroll[n.ID]
@@ -373,6 +376,9 @@ func (r *runtime) keyScrollOn(e *element, n *layout.Result, name string, shift b
 	}
 	if math.Abs(dest-cur) < 0.5 {
 		return false // at the end that way: an outer scroller may move
+	}
+	if !vertical {
+		delete(r.textReveals, n.ID)
 	}
 	m.ScrollTo(dest, at)
 	r.stepAxes(n.ID, a, at, max)

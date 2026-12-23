@@ -50,6 +50,7 @@ type runtime struct {
 	outputIndex          resultIndex                // results of r.output.Tree; guarded by mu
 	viewIndex            resultIndex                // results of the frame's committed layout; view goroutine only
 	dragScrolls          map[string]dragScrollState // Rows.DragScroll state by list ID; view goroutine only
+	textReveals          map[string]textReveal      // pending Rows.RevealText by list ID; guarded by mu
 	frameIndex           resultIndex                // results of the building frame's layout; build goroutine only
 	paintResults         resultIndex                // paintIndicators: results of the new output
 	wake                 chan struct{}
@@ -66,6 +67,7 @@ type runtime struct {
 	state                interactionState
 	width, height, scale float64
 	textEngine           *text.Engine
+	probeClasses         []string // TextWidth: scratch for its options; view goroutine only
 	edits                map[string]*edit.State
 	widgets              map[string]*widgetState // component state by owner idKey
 	menus                []menuRef               // Frame.menus storage, reused every build
@@ -277,9 +279,11 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		if viewportChanged {
 			f.wake = f.now
 		}
+		widened := widenVirtualLists(f.virtuals, &out)
+		shown := r.revealTexts(f.virtuals, &out)
 		caret := r.scrollCaret(f.root, &out)
 		highlight := r.scrollHighlights(f.menus, &out)
-		if revealed := r.scrollReveals(f.reveals, &out); caret || highlight || revealed || viewportChanged {
+		if revealed := r.scrollReveals(f.reveals, &out); caret || highlight || revealed || viewportChanged || widened || shown {
 			input = r.layoutTree(f.root)
 			out, err = layout.Layout(input, opts)
 			if err != nil {
