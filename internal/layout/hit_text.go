@@ -129,8 +129,12 @@ func clusterAt(run *text.Run, i int) (j int, low, high float64, next int) {
 // the text both are the x of the caret after its last character. It is the
 // counterpart of HitText and does not allocate.
 func CharSpan(r *Result, s string, align css.Keyword, offset int) (left, right float64) {
-	if r == nil || len(r.Lines) == 0 {
+	if r == nil {
 		return 0, 0
+	}
+	if len(r.Lines) == 0 { // empty text: only the caret
+		x := r.Content.X - r.ScrollX
+		return x, x
 	}
 	offset = max(0, min(offset, len(s)))
 	for offset > 0 && offset < len(s) && !utf8.RuneStart(s[offset]) {

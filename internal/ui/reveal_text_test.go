@@ -69,6 +69,10 @@ func (h *revealHarness) view(f *Frame) {
 			row.Spans(farLine, nil, TextOffset(0))
 		case 3:
 			row.Text("unmarked " + revealLine)
+		case 4:
+			row.Spans("", nil, TextOffset(0))
+		case 5:
+			row.Spans("x", nil, TextOffset(0))
 		default:
 			row.Spans("short", nil, TextOffset(0))
 		}
@@ -198,6 +202,21 @@ func TestRevealTextNoScroll(t *testing.T) {
 			require.Empty(t, h.r.textReveals)
 			h.build() // the follow-up of the input-less redraw
 			require.False(t, h.r.Build(h.view), "no redraw loop")
+		})
+	}
+}
+
+func TestRevealTextShortRows(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		row  int
+	}{{"empty row", 4}, {"one character row", 5}} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newReveal(t, pinnedSheet, true)
+			h.reveal(revealRow, 90)
+			require.Positive(t, h.offset().W)
+			h.reveal(tc.row, 0)
+			require.Zero(t, h.offset().W)
 		})
 	}
 }

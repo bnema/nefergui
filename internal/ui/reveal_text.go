@@ -111,7 +111,7 @@ type textPiece struct {
 // first one after it.
 func (p *textPiece) find(e *element, n *layout.Result, offset int) {
 	if e.typ == "text" {
-		if !e.hasTextBase || len(n.Lines) == 0 {
+		if !e.hasTextBase || len(n.Lines) == 0 && e.text != "" {
 			return
 		}
 		at := max(0, min(offset-e.textBase, len(e.text)))
