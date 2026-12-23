@@ -51,6 +51,8 @@ type runtime struct {
 	viewIndex            resultIndex                // results of the frame's committed layout; view goroutine only
 	dragScrolls          map[string]dragScrollState // Rows.DragScroll state by list ID; view goroutine only
 	textReveals          map[string]textReveal      // pending Rows.RevealText by list ID; guarded by mu
+	blockReveals         map[string]blockReveal     // pending Rows.RevealBlock by list ID; guarded by mu
+	outputSize           layout.Size                // window size of r.output; guarded by mu
 	frameIndex           resultIndex                // results of the building frame's layout; build goroutine only
 	paintResults         resultIndex                // paintIndicators: results of the new output
 	wake                 chan struct{}
@@ -299,6 +301,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		r.paintIndicators(f.root, &out)
 		opts.Arena.Keep(out.Display) // recycle the list grown by the decorations
 		r.output, r.outputArena = out, nextLayout
+		r.outputSize = layout.Size{W: opts.Width, H: opts.Height}
 		r.outputIndex.reset()
 	}
 	r.committed, r.committedArena, r.committedGen = f.root, next, gen
@@ -474,6 +477,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		}
 	}
 	r.applyScrollJumps(f.scrollReqs)
+	if len(r.blockReveals) > 0 && r.output.Tree != nil && f.root != nil && r.revealBlocks(f.virtuals) {
+		r.deadline = f.now // the next frame shows, or measures, what moved
+	}
 	r.state.sampleResizeBaseline = false
 	if d := &r.state.barDrag; d.reanchor {
 		// The committed layout may have clamped the offset. Replay uses it.

@@ -12,6 +12,14 @@ import (
 // visible width.
 const revealMarginEm = 4
 
+// blockReveal is a pending Rows.RevealBlock.
+type blockReveal struct {
+	list       *identity
+	block, key string
+	tries      int
+	side       int // where a block that was not built was: -1 above, 1 below
+}
+
 // textReveal is a pending Rows.RevealText.
 type textReveal struct {
 	list        *identity

@@ -356,6 +356,62 @@ func (r *Renderer) HitWithin(x, y float64, key string) bool {
 	return e != nil && keyedWithin(e.identity, key)
 }
 
+// VisibleHeight reports, from the last committed layout, the height of the
+// element keyed key, matched as FocusWithin does (the first laid-out one in
+// document order), and how much of that height is inside its clip and the
+// window. An element scrolled or clipped out has shown 0. It returns 0, 0 when
+// no such element is laid out, such as one in a row or block that is not built,
+// before the first Render, or for an empty key. A popup or dialog covering the
+// element does not count. Like HitWithin it is safe to call from a view and
+// from Intercept.
+func (r *Renderer) VisibleHeight(key string) (shown, height float64) {
+	if r.closed || key == "" {
+		return 0, 0
+	}
+	rt := r.rt
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.output.Tree == nil {
+		return 0, 0
+	}
+	e := rt.keyedLayoutElement(rt.committed, key)
+	if e == nil {
+		return 0, 0
+	}
+	n, clip := clipOf(rt.output.Tree, idKey(e.identity), layout.Rect{W: rt.outputSize.W, H: rt.outputSize.H})
+	if n == nil {
+		return 0, 0
+	}
+	left := math.Max(n.Border.X, clip.X)
+	if n.Cut {
+		left = math.Max(left, n.CutX) // under a pinned box
+	}
+	if math.Min(n.Border.X+n.Border.W, clip.X+clip.W) > left {
+		shown = math.Max(0, math.Min(n.Border.Y+n.Border.H, clip.Y+clip.H)-math.Max(n.Border.Y, clip.Y))
+	}
+	return shown, n.Border.H
+}
+
+// clipOf finds the result id under n and the part of clip its ancestors leave
+// it, as layout.Hit does.
+func clipOf(n *layout.Result, id string, clip layout.Rect) (*layout.Result, layout.Rect) {
+	if n.ID == id {
+		return n, clip
+	}
+	if n.Clipped {
+		x, y := math.Max(clip.X, n.Clip.X), math.Max(clip.Y, n.Clip.Y)
+		clip = layout.Rect{X: x, Y: y,
+			W: math.Max(0, math.Min(clip.X+clip.W, n.Clip.X+n.Clip.W)-x),
+			H: math.Max(0, math.Min(clip.Y+clip.H, n.Clip.Y+n.Clip.H)-y)}
+	}
+	for _, c := range n.Children {
+		if found, within := clipOf(c, id, clip); found != nil {
+			return found, within
+		}
+	}
+	return nil, clip
+}
+
 // keyedWithin reports whether i or an ancestor is keyed key. A keyed root
 // is not explicit.
 func keyedWithin(i *identity, key string) bool {

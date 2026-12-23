@@ -145,6 +145,9 @@ func (r *runtime) axisScroll(e *element, n *layout.Result, in platformInput) boo
 	if in.DX != 0 || in.Value120X != 0 {
 		delete(r.textReveals, n.ID) // the user chose where to look
 	}
+	if in.DY != 0 || in.Value120Y != 0 {
+		r.dropBlockReveal(n.ID)
+	}
 	a := r.scrollAxesFor(n.ID)
 	max := scrollMax(n)
 	old := r.state.scroll[n.ID]
@@ -402,6 +405,8 @@ func (r *runtime) keyScrollOn(e *element, n *layout.Result, name string, shift b
 	}
 	if !vertical {
 		delete(r.textReveals, n.ID)
+	} else {
+		r.dropBlockReveal(n.ID)
 	}
 	m.ScrollTo(dest, at)
 	r.stepAxes(n.ID, a, at, max)

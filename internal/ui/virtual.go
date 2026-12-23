@@ -697,6 +697,9 @@ func (r Rows) DragScroll(y float64) bool {
 			delete(rt.dragScrolls, k) // a list that stopped drag-scrolling
 		}
 	}
+	if next != o {
+		r.dropReveal()
+	}
 	rt.dragScrolls[id] = dragScrollState{at: f.now, pos: next, gen: f.generation}
 	return next != o
 }
@@ -709,8 +712,20 @@ type dragScrollState struct {
 	gen uint64  // frame generation of the call
 }
 
+// dropReveal drops a pending RevealBlock of the list.
+func (r Rows) dropReveal() {
+	if rt := r.box.frame.owner; rt != nil {
+		rt.mu.Lock()
+		defer rt.mu.Unlock()
+		if len(rt.blockReveals) > 0 {
+			rt.dropBlockReveal(idKey(r.box.element.identity))
+		}
+	}
+}
+
 func (r Rows) request(s float64) {
 	f := r.box.frame
+	r.dropReveal()
 	f.scrollReqs = append(f.scrollReqs, scrollRequest{id: idKey(r.box.element.identity), target: s})
 }
 
@@ -856,6 +871,7 @@ func (box Node) indexRows(count int, rowHeight float64, sel *IndexSelection) Row
 				if l, _ := sel.Lead(); l != lead || !hasLead {
 					shown = l
 					if box.element.bstate != nil {
+						rows.dropReveal() // the key chose where to look
 						box.element.bstate.retries = 0
 					}
 					if next := virtualScrollTo(remap.next, s, l); next != s {
