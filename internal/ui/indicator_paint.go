@@ -162,10 +162,12 @@ func (r *runtime) indexPaint(root *element, out *layout.Output) {
 		r.paintIndex = make(map[string]paintSpan)
 	}
 	clear(r.paintIndex)
-	cut := -1 // a cut clip-push (no ID) opens the next node's commands
+	cut := -1 // the outermost cut clip-push (no ID) before the next node's commands
 	for i, c := range out.Display {
 		if c.ID == "" && c.Op == "clip-push" {
-			cut = i
+			if cut < 0 {
+				cut = i
+			}
 			continue
 		}
 		sp, ok := r.paintIndex[c.ID]

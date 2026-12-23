@@ -39,12 +39,20 @@ func pinRows(n *Node, r *Result) {
 	}
 }
 
+// cutsDeeper reports whether child needs a cut clip inside its parent r.
+func cutsDeeper(r, child *Result) bool {
+	return child.Cut && (!r.Cut || child.CutX > r.CutX)
+}
+
 // CutClip is the clip that hides what r has left of CutX.
 func CutClip(r *Result) Rect { return Rect{r.CutX, -limit, 2 * limit, 2 * limit} }
 
-// cut hides the part of r's subtree left of x, the node itself included.
+// cut hides the part of r's subtree left of x, the node itself included. A
+// tighter cut of a nested pinned list stays.
 func cut(r *Result, x float64) {
-	r.Cut, r.CutX = true, x
+	if !r.Cut || x > r.CutX {
+		r.Cut, r.CutX = true, x
+	}
 	for _, child := range r.Children {
 		cut(child, x)
 	}

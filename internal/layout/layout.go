@@ -1721,7 +1721,7 @@ func countCommands(n *Node, r *Result) (c counts) {
 		}
 		if j < len(r.Children) {
 			cc := countCommands(child, r.Children[j])
-			if r.Children[j].Cut && !r.Cut {
+			if cutsDeeper(r, r.Children[j]) {
 				total += 2
 			}
 			total += cc.commands
@@ -1874,7 +1874,7 @@ func (c context) paint(n *Node, r *Result, out *[]Command) {
 		if j < len(r.Children) {
 			sub := r.Children[j]
 			// The cut clip has no ID: it belongs to no node's own paint.
-			cutHere := sub.Cut && !r.Cut
+			cutHere := cutsDeeper(r, sub)
 			if cutHere {
 				*out = append(*out, Command{Op: "clip-push", Rect: CutClip(sub)})
 			}
