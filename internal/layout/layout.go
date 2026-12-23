@@ -666,24 +666,12 @@ func (c context) intrinsicDepth(n *Node, w float64, depth int) (Size, []text.Lin
 	}
 	if n.Kind == Text && c.options.TextEngine != nil {
 		st := style(n)
-		req := text.Request{Families: st.FontFamily, Weight: float32(st.FontWeight), Italic: st.FontStyle == css.KeywordItalic || st.FontStyle == css.KeywordOblique, Size: safe(st.FontSize.Value), LetterSpacing: coordValue(st.LetterSpacing, 0)}
-		if req.Size == 0 {
-			req.Size = 16
-		}
+		req := TextRequest(&st)
 		content := n.Content
 		if content == "" && n.EditorScroll {
 			// Preserve one font-metric line for empty editors, caret geometry
 			// and IME composition without painting a visible glyph.
 			content = " "
-		}
-		switch st.LineHeightKind {
-		case css.KeywordNumber:
-			req.LineHeight, req.SetLineHeight = safe(req.Size*st.LineHeightNumber), true
-		case css.KeywordNormal:
-		default:
-			if st.LineHeight.Unit != "auto" && st.LineHeight.Unit != "" {
-				req.LineHeight, req.SetLineHeight = positive(st.LineHeight, req.Size), true
-			}
 		}
 		// The engine applies the line height once and caches the result.
 		l, err := c.options.TextEngine.Measure(content, req, w)
@@ -833,6 +821,25 @@ func (c context) measureChildren(n *Node, st css.Style, w float64, depth int) (S
 		}
 	}
 	return size, nil
+}
+
+// TextRequest is the shaping request of a Text node styled st: what layout
+// measures it with.
+func TextRequest(st *css.Style) text.Request {
+	req := text.Request{Families: st.FontFamily, Weight: float32(st.FontWeight), Italic: st.FontStyle == css.KeywordItalic || st.FontStyle == css.KeywordOblique, Size: safe(st.FontSize.Value), LetterSpacing: coordValue(st.LetterSpacing, 0)}
+	if req.Size == 0 {
+		req.Size = 16
+	}
+	switch st.LineHeightKind {
+	case css.KeywordNumber:
+		req.LineHeight, req.SetLineHeight = safe(req.Size*st.LineHeightNumber), true
+	case css.KeywordNormal:
+	default:
+		if st.LineHeight.Unit != "auto" && st.LineHeight.Unit != "" {
+			req.LineHeight, req.SetLineHeight = positive(st.LineHeight, req.Size), true
+		}
+	}
+	return req
 }
 
 // isLength reports a definite authored length (not auto or unset).
