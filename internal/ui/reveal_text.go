@@ -183,20 +183,23 @@ func (r *runtime) revealText(id string, n *layout.Result, row *element, res *lay
 	case right > cur.W+view+0.5:
 		// A character wider than the room shows its start.
 		to = math.Min(right-view+margin, left-pin)
-	default:
-		return false
 	}
 	to = math.Max(0, math.Min(r.snapScroll(to), limit))
+	// A horizontal motion would carry the character away, also when it shows
+	// already. A vertical one keeps going.
+	a := r.state.motion[id]
 	if to == cur.W {
+		if a != nil {
+			a.x.SetPos(cur.W)
+		}
 		return false
 	}
-	// Only the horizontal motion stops: a vertical one keeps going.
 	cur.W = to
 	if r.state.scroll == nil {
 		r.state.scroll = make(map[string]layout.Size)
 	}
 	r.state.scroll[id] = cur
-	if a := r.state.motion[id]; a != nil {
+	if a != nil {
 		a.x.SetPos(to)
 	}
 	return true

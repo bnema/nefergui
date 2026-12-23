@@ -317,6 +317,46 @@ func TestRevealTextKeepsVerticalMotion(t *testing.T) {
 	})
 }
 
+func TestRevealTextStopsHorizontalMotion(t *testing.T) {
+	tilt := func(h *revealHarness) {
+		h.r.route(platformInput{Kind: "axis", X: 10, Y: 10, Source: AxisSourceWheelTilt, Value120X: 120, Value120Y: 120})
+	}
+	fling := func(h *revealHarness) {
+		for range 4 {
+			time.Sleep(8 * time.Millisecond)
+			h.r.route(platformInput{Kind: "axis", X: 10, Y: 10, Source: AxisSourceFinger, DX: 4})
+		}
+		h.r.route(platformInput{Kind: "axis", X: 10, Y: 10, Source: AxisSourceFinger, StopX: true})
+	}
+	for _, tc := range []struct {
+		name, sheet string
+		move        func(*revealHarness)
+		offset      int // revealed while the list moves
+		vertical    bool
+	}{
+		{"visible during a tilt", "", tilt, 40, true},
+		{"visible during a fling", "", fling, 40, false},
+		// A character wider than the room left of the edge keeps its offset.
+		{"unchanged offset during a tilt", ` vlrow>row{width:188px}`, tilt, 40, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newReveal(t, pinnedSheet+tc.sheet, true)
+				h.reveal(revealRow, 40)
+				require.Positive(t, h.offset().W)
+				tc.move(h)
+				h.reveal(revealRow, tc.offset)
+				at := h.offset().W
+				h.settle()
+				require.Equal(t, at, h.offset().W)
+				if tc.vertical {
+					require.Positive(t, h.offset().H, "the vertical motion goes on")
+				}
+			})
+		})
+	}
+}
+
 func TestPinnedStillFrameAllocs(t *testing.T) {
 	var allocs [2]float64
 	for i, pinned := range []bool{false, true} {
