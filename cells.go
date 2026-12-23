@@ -6,7 +6,9 @@ import (
 )
 
 // CellGrid is a grid of characters drawn by Node.Cells, such as a terminal
-// screen: Cols by Rows cells in row-major order and an optional cursor.
+// screen: Cols by Rows cells in row-major order and an optional cursor. Grids
+// share a bounded glyph cache, so a screen with thousands of distinct characters
+// can leave some of them undrawn, in other grids too.
 type CellGrid = ui.CellGrid
 
 // Cell is one character of a CellGrid with its attributes and colors. A wide
