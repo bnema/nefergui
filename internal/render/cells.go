@@ -201,6 +201,7 @@ func cellCursor(quads []Quad, g *layout.CellGrid, at *cellPlace, m text.CellMetr
 	}
 	w, h := float64(m.Width), float64(m.Height)
 	x, y := at.origin.X+float64(cur.Col)*w, at.origin.Y+float64(cur.Row)*h
+	span := w * float64(max(1, min(cur.Width, g.Cols-cur.Col))) // of underline and outline
 	rect := func(x, y, w, h float64) {
 		r := layout.Rect{X: x, Y: y, W: w, H: h}
 		if v := intersect(at.clip, r); v.W > 0 && v.H > 0 {
@@ -211,12 +212,12 @@ func cellCursor(quads []Quad, g *layout.CellGrid, at *cellPlace, m text.CellMetr
 	case layout.CellCursorBar:
 		rect(x, y, math.Max(1, math.Round(scale*1.5)), h)
 	case layout.CellCursorUnderline:
-		rect(x, y+h-2*line, w, 2*line)
+		rect(x, y+h-2*line, span, 2*line)
 	case layout.CellCursorOutline:
-		rect(x, y, w, line)
-		rect(x, y+h-line, w, line)
+		rect(x, y, span, line)
+		rect(x, y+h-line, span, line)
 		rect(x, y+line, line, h-2*line)
-		rect(x+w-line, y+line, line, h-2*line)
+		rect(x+span-line, y+line, line, h-2*line)
 	}
 	return quads
 }

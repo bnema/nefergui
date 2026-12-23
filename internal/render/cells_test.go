@@ -292,6 +292,62 @@ func TestPrepareCellsKeepsRowOfOversizedGlyph(t *testing.T) {
 	}
 }
 
+// The width of a cursor covers wide characters with the underline and outline
+// shapes, stopping at the last column. A bar stays thin at the left edge.
+func TestPrepareCellsCursorWidth(t *testing.T) {
+	f := cellFont(t)
+	m := f.Metrics(16)
+	w, h := float32(m.Width), float32(m.Height)
+	const line, x, y = 1, 10, 20
+	underline := func(col, width float32) [][4]float32 {
+		return [][4]float32{{x + col*w, y + h - 2*line, width * w, 2 * line}}
+	}
+	outline := func(col, width float32) [][4]float32 {
+		left, cw := x+col*w, width*w
+		return [][4]float32{{left, y, cw, line}, {left, y + h - line, cw, line}, {left, y + line, line, h - 2*line}, {left + cw - line, y + line, line, h - 2*line}}
+	}
+	bar := func(col float32) [][4]float32 { return [][4]float32{{x + col*w, y, 2, h}} }
+	for _, tt := range []struct {
+		name       string
+		shape      layout.CellCursorShape
+		col, width int
+		want       [][4]float32
+	}{
+		{"underline unset", layout.CellCursorUnderline, 0, 0, underline(0, 1)},
+		{"underline wide", layout.CellCursorUnderline, 0, 2, underline(0, 2)},
+		{"underline last column", layout.CellCursorUnderline, 2, 2, underline(2, 1)},
+		{"outline unset", layout.CellCursorOutline, 0, 0, outline(0, 1)},
+		{"outline wide", layout.CellCursorOutline, 0, 2, outline(0, 2)},
+		{"outline last column", layout.CellCursorOutline, 2, 2, outline(2, 1)},
+		{"bar wide", layout.CellCursorBar, 0, 2, bar(0)},
+		{"bar last column", layout.CellCursorBar, 2, 2, bar(2)},
+		{"negative width", layout.CellCursorUnderline, 1, -3, underline(1, 1)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p, err := NewPreparer(1024, 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g := &layout.CellGrid{Cols: 3, Rows: 1, Cells: make([]layout.Cell, 3), Cursor: layout.CellCursor{Col: tt.col, Width: tt.width, Shape: tt.shape, Color: cellRed}}
+			frame, err := p.Prepare(cellCommand(f, g), 1, 8000, 8000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := instanceBounds(frame); !slices.Equal(got, tt.want) {
+				t.Errorf("cursor = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func instanceBounds(frame Frame) (out [][4]float32) {
+	instances, _ := ListInstances(frame)
+	for _, v := range instances {
+		out = append(out, v.Bounds)
+	}
+	return out
+}
+
 // sameMask compares the atlas pixels two glyph instances show.
 func sameMask(a, b *Preparer, x, y vkdevice.Instance) bool {
 	pixels := func(p *Preparer, v vkdevice.Instance) (out []byte) {

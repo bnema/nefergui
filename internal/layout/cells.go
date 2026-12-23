@@ -36,8 +36,13 @@ const (
 
 // CellCursor is painted over the cells. A block cursor is not a shape: swap the
 // colors of its cell instead, so the character stays readable.
+//
+// Width is how many cells an underline or outline cursor covers from Col, 2 for
+// a wide character; 0 means 1, and it stops at the last column. A bar cursor
+// ignores it: it stays thin at the left edge of Col.
 type CellCursor struct {
 	Col, Row int
+	Width    int
 	Shape    CellCursorShape
 	Color    color.NRGBA
 }
