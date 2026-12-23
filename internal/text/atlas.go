@@ -27,6 +27,9 @@ type atlasPage struct {
 	generation uint64
 }
 
+// ErrAtlasFull reports that every page is in use by the current frame.
+var ErrAtlasFull = errors.New("atlas full: all pages used this frame")
+
 // Atlas owns fixed-size monochrome pages. One pixel padding isolates bilinear samples.
 // It is not concurrent-safe; call BeginFrame before inserting a new frame and drain Uploads
 // before displaying that frame. An active page is never evicted within the same frame.
@@ -210,7 +213,7 @@ func (a *Atlas) InsertIn(k Key, m Mask, pages uint64) (Placement, error) {
 				}
 			}
 			if chosen < 0 {
-				return Placement{}, errors.New("atlas full: all pages used this frame")
+				return Placement{}, ErrAtlasFull
 			}
 			a.evictions++
 			for key, e := range a.entries {

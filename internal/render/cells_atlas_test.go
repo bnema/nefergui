@@ -270,6 +270,24 @@ func instanceGlyphs(t *testing.T, p *Preparer, commands []layout.Command) (out [
 	return out
 }
 
+// Once a grid has filled pages, text glyphs may be scattered over all of them:
+// a later frame without any grid must still find room for new ones.
+func TestPrepareCellsTextOnlyFrameAfterFullAtlas(t *testing.T) {
+	p, err := NewPreparer(64, 2) // four glyphs of this size a page
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := cjkEngine(t)
+	g := &layout.CellGrid{Cols: 1, Rows: 1, Cells: []layout.Cell{{Rune: 0x2588, Fg: cellWhite}}}
+	grid := cellCommand(cellFont(t), g)[0]
+	for _, s := range []string{"ABCD", "EFGHI"} {
+		line, n := textCommand(t, e, s, 30)
+		preparedText(t, p, 1, n, 1, line, grid)
+	}
+	line, n := textCommand(t, e, "AEW", 30)
+	preparedText(t, p, 1, n, 0, line)
+}
+
 // Text that does not fit in the atlas by itself still fails, with a grid too.
 func TestPrepareCellsKeepsTextAtlasErrors(t *testing.T) {
 	p, err := NewPreparer(64, 2)

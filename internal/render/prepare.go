@@ -3,6 +3,7 @@
 package render
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"math"
@@ -194,6 +195,18 @@ func (p *Preparer) Prepare(commands []layout.Command, scale float64, width, heig
 // callers that keep frames must use Prepare. Pass the last frame's Quads
 // unchanged: its length tells how much of a past peak buffer is still needed.
 func (p *Preparer) PrepareInto(quads []Quad, commands []layout.Command, scale float64, width, height int) (Frame, error) {
+	frame, err := p.prepare(quads, commands, scale, width, height)
+	if errors.Is(err, text.ErrAtlasFull) {
+		// Glyphs cached over every page can leave no room for new ones, for
+		// example after a grid filled the atlas: start the frame over with an
+		// empty one. Text that does not fit by itself still fails.
+		p.Atlas.Clear()
+		frame, err = p.prepare(quads, commands, scale, width, height)
+	}
+	return frame, err
+}
+
+func (p *Preparer) prepare(quads []Quad, commands []layout.Command, scale float64, width, height int) (Frame, error) {
 	if p == nil || p.Atlas == nil || scale <= 0 || math.IsNaN(scale) || math.IsInf(scale, 0) || width <= 0 || height <= 0 {
 		return Frame{}, fmt.Errorf("render: invalid frame dimensions, scale, or atlas")
 	}
@@ -218,12 +231,7 @@ func (p *Preparer) PrepareInto(quads []Quad, commands []layout.Command, scale fl
 	// Text takes its room in the atlas before any grid does.
 	if slices.ContainsFunc(commands, func(c layout.Command) bool { return c.Op == "cells" }) {
 		if err := p.reserveText(commands, scale, clip); err != nil {
-			// Glyphs cached over every page can leave no room for new ones:
-			// start over. Text that does not fit by itself still fails.
-			p.Atlas.Clear()
-			if err := p.reserveText(commands, scale, clip); err != nil {
-				return Frame{}, err
-			}
+			return Frame{}, err
 		}
 	}
 	for _, cmd := range commands {
