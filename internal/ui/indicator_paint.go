@@ -25,13 +25,13 @@ func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 		if e.typ == "treetoggle" && e.computed != nil {
 			id := idKey(e.identity)
 			if n := r.paintResults.find(out.Tree, id); n != nil {
-				r.deferPaint(e, chevronCommands(r.paintCmds, e, n, e.computed.Style))
+				r.deferPaint(e, n, chevronCommands(r.paintCmds, e, n, e.computed.Style))
 			}
 		}
 		if e.typ == "sortindicator" && e.sortDir != 0 && e.computed != nil {
 			id := idKey(e.identity)
 			if n := r.paintResults.find(out.Tree, id); n != nil {
-				r.deferPaint(e, sortCommands(r.paintCmds, e, n, e.computed.Style))
+				r.deferPaint(e, n, sortCommands(r.paintCmds, e, n, e.computed.Style))
 			}
 		}
 		if (e.typ == "checkbox" || e.typ == "radio" || e.typ == "slider" || e.typ == "switch" || e.typ == "progress") && e.computed != nil {
@@ -52,7 +52,7 @@ func (r *runtime) paintIndicators(root *element, out *layout.Output) {
 		}
 		if scrollStyled(e) && e.computed.Style.ScrollbarWidth != css.KeywordNone {
 			if n := r.paintResults.find(out.Tree, idKey(e.identity)); scrollable(e, n) {
-				r.deferPaintAfter(e, r.scrollbarCommands(r.paintCmds, e, n))
+				r.deferPaintAfter(e, n, r.scrollbarCommands(r.paintCmds, e, n))
 			}
 		}
 		for _, child := range e.children {
@@ -76,11 +76,16 @@ type deferredPaint struct {
 type paintSpan struct{ first, end, push, pop int }
 
 // deferPaint records commands appended to r.paintCmds for e, inserted by
-// insertDeferred once the display list is final.
-func (r *runtime) deferPaint(e *element, commands []layout.Command) {
+// insertDeferred once the display list is final. A run of a node cut by a
+// pinned sibling gets its own cut clip: its slot may lie outside the node's.
+func (r *runtime) deferPaint(e *element, n *layout.Result, commands []layout.Command) {
 	start := len(r.paintCmds)
 	if len(commands) < start {
 		return // defensive: callers append to r.paintCmds; a shorter slice would drop earlier runs
+	}
+	if n.Cut && len(commands) > start {
+		commands = slices.Insert(commands, start, layout.Command{Op: "clip-push", Rect: layout.CutClip(n)})
+		commands = append(commands, layout.Command{Op: "clip-pop"})
 	}
 	r.paintCmds = commands
 	if len(commands) > start {
@@ -91,11 +96,11 @@ func (r *runtime) deferPaint(e *element, commands []layout.Command) {
 // deferPaintAfter is deferPaint for overlays painted over e's clipped
 // content: after its clip-pop, before later siblings, inside ancestor clips.
 // A culled e, with no clip in the display list, paints nothing.
-func (r *runtime) deferPaintAfter(e *element, commands []layout.Command) {
-	n := len(r.deferred)
-	r.deferPaint(e, commands)
-	if len(r.deferred) > n {
-		r.deferred[n].after = true
+func (r *runtime) deferPaintAfter(e *element, n *layout.Result, commands []layout.Command) {
+	before := len(r.deferred)
+	r.deferPaint(e, n, commands)
+	if len(r.deferred) > before {
+		r.deferred[before].after = true
 	}
 }
 
@@ -157,11 +162,20 @@ func (r *runtime) indexPaint(root *element, out *layout.Output) {
 		r.paintIndex = make(map[string]paintSpan)
 	}
 	clear(r.paintIndex)
+	cut := -1 // a cut clip-push (no ID) opens the next node's commands
 	for i, c := range out.Display {
+		if c.ID == "" && c.Op == "clip-push" {
+			cut = i
+			continue
+		}
 		sp, ok := r.paintIndex[c.ID]
 		if !ok {
 			sp = paintSpan{first: i, end: -1, push: -1, pop: -1}
+			if cut >= 0 {
+				sp.first = cut
+			}
 		}
+		cut = -1
 		switch c.Op {
 		case "clip-push":
 			if sp.push < 0 {

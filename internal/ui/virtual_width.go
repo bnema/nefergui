@@ -60,7 +60,8 @@ func overflowWidth(n *layout.Result) float64 {
 	right := n.Padding.Right + n.BorderWidths.Right
 	w = math.Max(w, n.Content.X-n.Border.X+n.ContentSize.W+right)
 	for _, c := range n.Children {
-		w = math.Max(w, c.Border.X-n.Border.X+overflowWidth(c)+c.Margin.Right+right)
+		// A pinned box counts where it is without the scroll offset.
+		w = math.Max(w, c.Border.X-c.PinX-n.Border.X+overflowWidth(c)+c.Margin.Right+right)
 	}
 	return w
 }
