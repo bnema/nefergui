@@ -114,7 +114,7 @@ type element struct {
 	password      bool
 	imageSize     layout.Size
 	image         image.Image
-	grid          *CellGrid // cells: borrowed from the view until Render returns
+	grid          *CellGrid // cells: borrowed until the next view call
 	level         int
 	rect          layout.Rect // absolute geometry, see Node.Rect
 	hasRect       bool
