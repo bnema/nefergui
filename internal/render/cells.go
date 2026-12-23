@@ -13,8 +13,17 @@ import (
 	"bnema.dev/nefergui/internal/text"
 )
 
-// cellCache keeps the GPU instances of a grid, so that a frame only rebuilds
-// the rows whose cells changed.
+// cellKey identifies one drawing of a grid: a grid shown by two nodes has two
+// sets of quads. n tells apart drawings with the same node ID in one frame,
+// which duplicate sibling keys produce.
+type cellKey struct {
+	id   string
+	grid *layout.CellGrid
+	n    int
+}
+
+// cellCache keeps the GPU instances of a drawn grid, so that a frame only
+// rebuilds the rows whose cells changed.
 type cellCache struct {
 	place     cellPlace
 	evictions uint64 // of the atlas when the rows were last checked
@@ -43,7 +52,7 @@ type cellRow struct {
 // line decorations, then the cursor. The grid starts on a physical pixel and
 // every cell has whole-pixel dimensions. The quads alias the cache, which the
 // next Prepare changes.
-func (p *Preparer) cells(quads []Quad, c *layout.CellPaint, box layout.Rect, alpha float64, clip layout.Rect, scale float64) ([]Quad, error) {
+func (p *Preparer) cells(quads []Quad, id string, c *layout.CellPaint, box layout.Rect, alpha float64, clip layout.Rect, scale float64) ([]Quad, error) {
 	if c == nil || c.Grid == nil || c.Font == nil || c.Size <= 0 {
 		return nil, fmt.Errorf("render: cells without a grid or font")
 	}
@@ -58,13 +67,18 @@ func (p *Preparer) cells(quads []Quad, c *layout.CellPaint, box layout.Rect, alp
 		return quads, nil
 	}
 	place := cellPlace{g.Cols, g.Rows, c.Font, size, alpha, origin, clip}
-	cache := p.grids[g]
+	key := cellKey{id: id, grid: g}
+	cache := p.grids[key]
+	for cache != nil && cache.frame == p.frame {
+		key.n++
+		cache = p.grids[key]
+	}
 	if cache == nil {
 		if p.grids == nil {
-			p.grids = make(map[*layout.CellGrid]*cellCache)
+			p.grids = make(map[cellKey]*cellCache)
 		}
 		cache = &cellCache{}
-		p.grids[g] = cache
+		p.grids[key] = cache
 	}
 	cells := g.Cells[:g.Cols*g.Rows]
 	if cache.place != place || cache.evictions != p.Atlas.Evictions() {
@@ -110,11 +124,11 @@ func (p *Preparer) cells(quads []Quad, c *layout.CellPaint, box layout.Rect, alp
 	return cellCursor(quads, g, &place, m, line, scale), nil
 }
 
-// dropGrids forgets the grids the last frame did not draw.
+// dropGrids forgets the drawings the last frame did not make.
 func (p *Preparer) dropGrids() {
-	for g, c := range p.grids {
+	for key, c := range p.grids {
 		if c.frame != p.frame {
-			delete(p.grids, g)
+			delete(p.grids, key)
 		}
 	}
 }

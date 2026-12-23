@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image/color"
 	"math"
+	"slices"
 	"testing"
 
 	"bnema.dev/nefergui/internal/layout"
@@ -138,6 +139,55 @@ func TestPrepareCellsCache(t *testing.T) {
 	}
 	if _, err := cached.Prepare(nil, 1, 400, 400); err != nil || len(cached.grids) != 0 {
 		t.Fatalf("an undrawn grid stays cached: %d, %v", len(cached.grids), err)
+	}
+}
+
+// TestPrepareCellsSharedGrid draws one grid in two nodes. Nodes with a
+// duplicate sibling key share their ID, and must not share quads either.
+func TestPrepareCellsSharedGrid(t *testing.T) {
+	f := cellFont(t)
+	for _, tt := range []struct {
+		name string
+		ids  [2]string
+	}{{"two nodes", [2]string{"a", "b"}}, {"duplicate ID", [2]string{"a", "a"}}} {
+		t.Run(tt.name, func(t *testing.T) {
+			p, err := NewPreparer(1024, 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g := &layout.CellGrid{Cols: 1, Rows: 2, Cells: []layout.Cell{{Bg: cellRed}, {Bg: cellRed}}}
+			commands := append(cellCommand(f, g), cellCommand(f, g)...)
+			commands[0].ID, commands[1].ID = tt.ids[0], tt.ids[1]
+			commands[1].Rect.X = 500
+			check := func(second color.NRGBA) {
+				t.Helper()
+				frame, err := p.Prepare(commands, 1, 8000, 8000)
+				if err != nil {
+					t.Fatal(err)
+				}
+				instances, _ := ListInstances(frame)
+				var got [][3]float32 // x, y, green
+				for _, v := range instances {
+					got = append(got, [3]float32{v.Bounds[0], v.Bounds[1], v.Color[1]})
+				}
+				h := float32(f.Metrics(16).Height)
+				green := float32(second.G) / 255
+				want := [][3]float32{{10, 20, 0}, {10, 20 + h, green}, {500, 20, 0}, {500, 20 + h, green}}
+				if !slices.Equal(got, want) {
+					t.Fatalf("instances = %v, want %v", got, want)
+				}
+			}
+			check(cellRed)
+			g.Cells[1].Bg = cellWhite
+			check(cellWhite)
+			if len(p.grids) != 2 {
+				t.Fatalf("%d cached grids, want 2", len(p.grids))
+			}
+			commands = commands[:1]
+			if _, err := p.Prepare(commands, 1, 8000, 8000); err != nil || len(p.grids) != 1 {
+				t.Fatalf("a removed node stays cached: %d, %v", len(p.grids), err)
+			}
+		})
 	}
 }
 

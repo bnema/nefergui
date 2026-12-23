@@ -52,7 +52,7 @@ type Preparer struct {
 	// owed is true while the latest issued uploads have not been submitted.
 	owed   bool
 	issued []text.Upload
-	grids  map[*layout.CellGrid]*cellCache
+	grids  map[cellKey]*cellCache
 	frame  uint64 // counts PrepareInto calls
 }
 
@@ -200,7 +200,7 @@ func (p *Preparer) PrepareInto(quads []Quad, commands []layout.Command, scale fl
 			continue
 		case "cells":
 			var err error
-			if frame.Quads, err = p.cells(frame.Quads, cmd.Cells, cmd.Rect, cmd.Opacity, clip, scale); err != nil {
+			if frame.Quads, err = p.cells(frame.Quads, cmd.ID, cmd.Cells, cmd.Rect, cmd.Opacity, clip, scale); err != nil {
 				return Frame{}, err
 			}
 			continue
