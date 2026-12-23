@@ -236,6 +236,36 @@ for i := rows.First(); i < rows.Last(); i++ {
 - For custom navigation with or without a selection, gate unconsumed `f.Keys()` on `rows.Focused()`. It reports whether the list or any descendant has keyboard focus after the input applied before this build; `Keys()` does not track the focus target of each key. Nested lists can both report true for the same key batch; handle it only in the innermost focused list. Focus inside a `Layer` anchored to a row does not count as focus inside the list because layers are rooted separately.
 - `rows.ScrollBy(dy)` animates by `dy` pixels of rows and `rows.ScrollTo(i)` animates until row `i` is at the top, clamped to the scroll range. `rows.TopRow()` is the top row at the end of the current motion, so `rows.ScrollTo(rows.TopRow() + n)` chains across repeated calls. All three use row space, also for capped lists.
 
+### Blocks
+
+A block is content of its own height shown after a row, such as a review thread between two lines of code. Pass the blocks to the list and add them in display order:
+
+```go
+blocks := []nf.Block{{After: 41, Key: "thread-7", Estimate: 120}}
+rows := root.VirtualList(len(m.lines), 20, &m.sel, nf.Blocks(blocks), nf.Inline("height: 300px"))
+add := func(after int) {
+	for _, b := range rows.BlocksAfter(after) {
+		if node, ok := rows.Block(b.Key); ok {
+			m.thread(node, b.Key)
+		}
+	}
+}
+add(rows.First() - 1)
+for i := rows.First(); i < rows.Last(); i++ {
+	rows.Row(i).Text(m.lines[i])
+	add(i)
+}
+```
+
+- `After` is the row the block follows, `-1` before the first row. Sort blocks by `After`; blocks after one row stack in slice order. `Key` is unique in the list. The slice is borrowed for the frame. An entry that is out of order, has an empty or repeated key or an `After` outside `[-1, count)` is ignored, with a debug diagnostic.
+- Add every block `BlocksAfter` returns: a skipped one moves the content below it up. `Block(key)` reports `false`, with an inert node, for a block that is not to be built.
+- A block is a `vlblock` element, as wide as the viewport: it does not widen the list and does not move with its horizontal scroll. Its height comes from layout. A margin on the `vlblock` element counts in it.
+- `Estimate` is the height until the block is first laid out; the measured height is remembered by `Key` while the list keeps its identity, so after a width change a block outside the built range keeps its old height until it is built again. When blocks change height, appear or disappear, the first visible row stays where it is. At the very top the list stays at the top. While a block covers the whole viewport, the position inside it is kept.
+- Blocks are not rows: row indexes, selection, `ScrollTo`, `TopRow`, `RevealText` and `IndexSelection` count rows only. `Rows.Press` does not report a press in a block, and `TextAt` over a block is never `Inside`. A row outside the viewport can still be the one `TextAt` reports there.
+- A block holding the keyboard focus, such as a `Textarea` being typed in, keeps being built when scrolled out of the built range, so its caret, selection and undo history survive. It is laid out out of sight and takes no room, and typing in it does not scroll the list back to it. `BlocksAfter` returns it first or last.
+- The cost depends on the number of blocks, not on the row count. The 1<<23 cap counts block heights; on a capped list the exactly scrolling top zone also covers the tallest block, and one layout pixel stands for several virtual ones below it, so positions there are approximate to that factor.
+- `Table` ignores blocks.
+
 ## Selectable text
 
 Mouse text selection over virtual list rows is built from small parts; the selection itself stays in the app model, and the app paints it (for example as span classes).

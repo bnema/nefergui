@@ -169,6 +169,8 @@ func (r *runtime) layoutTree(e *element) *layout.Node {
 	n.Rect, n.HasRect = e.rect, e.hasRect
 	n.FixedW, n.FixedH, n.HasFixedW, n.HasFixedH = e.fixedW, e.fixedH, e.hasFixedW, e.hasFixedH
 	n.MinW = e.minW
+	n.BlockScroller = e.typ == "virtuallist" && e.bstate != nil
+	n.ViewportW, n.OffFlow = e.typ == "vlblock", e.parked
 	n.PinRows, n.Pinned = scrollsRowsX(e), e.pinned
 	n.Anchor, n.HasAnchor = e.anchor, e.hasAnchor
 	n.NoHit = e.layerKind == layerTooltip

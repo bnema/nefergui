@@ -82,6 +82,11 @@ func (r *runtime) remapVirtualScroll(id string, remap virtualRemap) {
 		return
 	}
 	cur.H = remap.offset(cur.H)
+	if remap.old.blocks != nil || remap.next.blocks != nil {
+		// Measured heights are fractional, and an offset that is not on a
+		// device pixel would stop the next animated scroll.
+		cur.H = r.snapScroll(cur.H)
+	}
 	r.state.scroll[id] = cur
 	if a := r.state.motion[id]; a != nil {
 		m := &a.y

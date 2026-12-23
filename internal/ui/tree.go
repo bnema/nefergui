@@ -129,6 +129,9 @@ type element struct {
 	vm            virtualMapping // coordinates used to build a virtual body
 	widest        float64        // virtuallist with overflow-x: widest row content seen
 	minW          float64        // vlcontent: minimum width; see layout.Node.MinW
+	blocks        []Block        // Blocks option, borrowed until the list is built
+	bstate        *blockState    // virtuallist with blocks: state across frames
+	parked        bool           // vlblock kept for its focus outside the built range
 	// fixedW and fixedH, when hasFixedW or hasFixedH is set, are border-box
 	// sizes set by a component; see layout.Node.FixedW.
 	fixedW, fixedH       float64

@@ -543,7 +543,7 @@ func TestCappedViewportSecondLayoutFailureRestoresInReverse(t *testing.T) {
 	motion := *axes
 	// Exercise the two commit stages directly so the test can inject a layout
 	// error on the second pass without adding a hook to the runtime.
-	list := &element{identity: h.list().identity, vm: virtualMapping{1_500_000, 20, 200}}
+	list := &element{identity: h.list().identity, vm: virtualMapping{count: 1_500_000, row: 20, viewport: 200}}
 	spacer := &element{}
 	list.children = []*element{{children: []*element{spacer}}}
 	f := &Frame{virtuals: []virtualRef{{scroll: list, remap: virtualRemap{h.list().vm, list.vm}}}}
@@ -552,7 +552,7 @@ func TestCappedViewportSecondLayoutFailureRestoresInReverse(t *testing.T) {
 	opts := layout.Options{Width: 400, Height: 600}
 	out, err := layout.Layout(input, opts)
 	require.NoError(t, err)
-	undo, changed := h.r.remapVirtualViewports(f, &out, undo)
+	undo, changed, _ := h.r.remapVirtualViewports(f, &out, undo)
 	require.True(t, changed)
 	require.Len(t, undo, 2)
 	input.Kind = layout.Layer // a layer cannot be the layout root

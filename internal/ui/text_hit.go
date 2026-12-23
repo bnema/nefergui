@@ -46,6 +46,8 @@ func (r Rows) TextAt(x, y float64) (TextHit, bool) {
 		return TextHit{}, false
 	}
 	y = math.Max(box.Content.Y, math.Min(y, box.Content.Y+box.Content.H-0.5))
+	// Over a block the hit clamps to a row, but is never inside it.
+	overBlock := r.box.element.prev.bstate != nil && q.overBlock(r.box.element.prev, y)
 	var row *element
 	var band *layout.Result
 	best := math.Inf(1)
@@ -65,6 +67,7 @@ func (r Rows) TextAt(x, y float64) (TextHit, bool) {
 	}
 	y = math.Max(band.Border.Y, math.Min(y, band.Border.Y+band.Border.H-0.5))
 	if h, ok := q.hit(row, x, y); ok {
+		h.Inside = h.Inside && !overBlock
 		return h, true
 	}
 	return TextHit{Row: row.index}, true
@@ -92,9 +95,27 @@ func (q textQuery) result(e *element) *layout.Result {
 	return resultByID(q.tree, idKey(e.identity))
 }
 
+// overBlock reports whether y is in a block of the list e.
+func (q textQuery) overBlock(e *element, y float64) bool {
+	for _, content := range e.children {
+		for _, c := range content.children {
+			if c.typ != "vlblock" {
+				continue
+			}
+			if n := q.result(c); n != nil && y >= n.Border.Y && y < n.Border.Y+n.Border.H {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // rows calls f with each laid-out row of the index container e.
 func (q textQuery) rows(e *element, f func(*element, *layout.Result)) {
 	for _, c := range e.children {
+		if c.typ == "vlblock" {
+			continue // a list inside a block has its own rows
+		}
 		if c.typ == "vlrow" {
 			if n := q.result(c); n != nil {
 				f(c, n)

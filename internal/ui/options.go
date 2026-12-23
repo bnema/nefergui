@@ -87,6 +87,8 @@ func applyOption(e *element, o any) {
 		e.textBase, e.hasTextBase = o.base, true
 	case NoKeyScrollOption:
 		e.noKeyScroll = o.off
+	case BlocksOption:
+		e.blocks = o.blocks
 	case PinnedOption:
 		e.pinned = o.pinned
 	case headingLevel:

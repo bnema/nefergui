@@ -179,6 +179,7 @@ type (
 	noKeyScrollOption = ui.NoKeyScrollOption
 	textOffsetOption  = ui.TextOffsetOption
 	pinnedOption      = ui.PinnedOption
+	blocksOption      = ui.BlocksOption
 	openOption        = ui.OpenOption
 	tooltipOption     = ui.TooltipOption
 )
@@ -227,6 +228,15 @@ func NoKeyScroll(v bool) noKeyScrollOption { return ui.NoKeyScroll(v) }
 // (overflow-x auto or scroll), for line numbers: the later children of the row
 // slide under it and are clipped at its right edge. Elsewhere it does nothing.
 func Pinned(v bool) pinnedOption { return ui.Pinned(v) }
+
+// Block is content a VirtualList shows after one of its rows, at its own
+// measured height: After is the row it follows (-1 before the first), Key
+// identifies its state and height, Estimate is used until it is measured.
+type Block = ui.Block
+
+// Blocks gives a VirtualList its blocks, sorted by After; the slice is borrowed
+// for the frame. Build them with Rows.BlocksAfter and Rows.Block.
+func Blocks(blocks []Block) blocksOption { return ui.Blocks(blocks) }
 
 // TextOffset marks a Text or Spans as selectable: its byte 0 is byte base
 // of its logical line. Node.TextAt and Rows.TextAt see only marked texts.

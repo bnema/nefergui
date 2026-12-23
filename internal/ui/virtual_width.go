@@ -32,7 +32,14 @@ func widenVirtualLists(refs []virtualRef, out *layout.Output) (changed bool) {
 		}
 		content, rows := list.children[0], n.Children[0]
 		insets := rows.Padding.Left + rows.Padding.Right + rows.BorderWidths.Left + rows.BorderWidths.Right
+		next := 0
 		for _, row := range rows.Children {
+			// Blocks take the viewport's width, whatever they hold.
+			if list.bstate != nil {
+				if e := contentChild(content, row.ID, &next); e == nil || e.typ == "vlblock" {
+					continue
+				}
+			}
 			w := overflowWidth(row)
 			total := w + row.Margin.Left + row.Margin.Right + insets
 			// A row that fits says nothing: it is stretched to the width it has.
@@ -47,6 +54,18 @@ func widenVirtualLists(refs []virtualRef, out *layout.Output) (changed bool) {
 		}
 	}
 	return changed
+}
+
+// contentChild is the child of content with layout ID id, searching from *next;
+// layout keeps the element order.
+func contentChild(content *element, id string, next *int) *element {
+	for i := *next; i < len(content.children); i++ {
+		if idKey(content.children[i].identity) == id {
+			*next = i + 1
+			return content.children[i]
+		}
+	}
+	return nil
 }
 
 // overflowWidth is the width from n's left border edge to the right end of
