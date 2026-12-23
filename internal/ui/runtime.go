@@ -210,7 +210,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	clear(r.frame.splits)
 	scrollReqs := r.frame.scrollReqs[:0]
 	clear(r.frame.scrollReqs)
-	r.frame = Frame{virtuals: virtuals, splits: splits, scrollReqs: scrollReqs, keys: keys, arena: arena, layers: arena.layers[:0], width: width, height: height, menus: r.menus[:0], generation: gen, now: now, active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
+	cells := r.frame.cells[:0]
+	clear(r.frame.cells)
+	r.frame = Frame{virtuals: virtuals, splits: splits, scrollReqs: scrollReqs, cells: cells, keys: keys, arena: arena, layers: arena.layers[:0], width: width, height: height, menus: r.menus[:0], generation: gen, now: now, active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
 	f := &r.frame
 	r.frameIndex.reset()
 	r.viewIndex.reset() // the layout arenas alternate: a root address may repeat with other contents
@@ -307,6 +309,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	}
 	if r.output.Tree != nil && f.root != nil && r.commitSplits(f.splits) {
 		f.wake = f.now // a split pane overflows the container it was laid out in
+	}
+	if r.output.Tree != nil && f.root != nil && r.cellsStale(f.cells) {
+		f.wake = f.now // the view was given the area of an older layout
 	}
 	if r.applyScrollRequests(f.scrollReqs, f.now) {
 		scrolling = true
