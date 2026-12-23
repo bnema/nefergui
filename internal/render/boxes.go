@@ -26,7 +26,7 @@ func (p *Preparer) boxGlyph(r rune, m text.CellMetrics, line int) (place text.Pl
 	binary.LittleEndian.PutUint32(key.Variations[0:], uint32(m.Width))
 	binary.LittleEndian.PutUint32(key.Variations[4:], uint32(m.Height))
 	binary.LittleEndian.PutUint32(key.Variations[8:], uint32(m.Baseline))
-	if place, ok := p.Atlas.Lookup(key); ok {
+	if place, ok := p.cellLookup(key); ok {
 		return place, false
 	}
 	b := boxCanvas{image.NewAlpha(image.Rect(0, 0, m.Width, m.Height)), m.Width, m.Height, line}

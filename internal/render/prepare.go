@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"slices"
 
 	"bnema.dev/nefergui/internal/css"
 	"bnema.dev/nefergui/internal/layout"
@@ -54,6 +55,10 @@ type Preparer struct {
 	issued []text.Upload
 	grids  map[cellKey]*cellCache
 	frame  uint64 // counts PrepareInto calls
+	// cellPages are the atlas pages the grids of this frame use. They are
+	// limited to all but one, which stays for text; a single page is shared,
+	// grids getting what text leaves of it.
+	cellPages uint64
 }
 
 // NewPreparer bounds the grayscale glyph atlas. Call Prepare synchronously with
@@ -107,6 +112,65 @@ func quadCapacity(commands []layout.Command) int {
 	return min(n, maxQuadPrealloc)
 }
 
+// inReach reports whether the ink of a glyph may show in clip. It stays within
+// reach of its pen position: testing that before the atlas lookup makes clipped
+// text, like the hidden rows of a long scrolled menu, cost a few compares per
+// glyph.
+func inReach(x, y, size, advance, scale float64, clip layout.Rect) bool {
+	reach := glyphReach * size * scale
+	return !(y+reach <= clip.Y || y-reach >= clip.Y+clip.H || x+reach+advance*scale <= clip.X || x-reach >= clip.X+clip.W)
+}
+
+// textGlyph returns the atlas placement of a glyph of ordinary text.
+func (p *Preparer) textGlyph(face *text.Face, key text.Key) (text.Placement, error) {
+	if place, ok := p.Atlas.Lookup(key); ok {
+		return place, nil
+	}
+	mask, err := text.Rasterize(face, key)
+	if err != nil {
+		return text.Placement{}, err
+	}
+	return p.Atlas.Insert(key, mask)
+}
+
+// reserveText puts every visible text glyph of commands in the atlas and marks
+// its page as used. Invalid commands are left for PrepareInto to report.
+func (p *Preparer) reserveText(commands []layout.Command, scale float64, clip layout.Rect) error {
+	var stackBuf [8]layout.Rect
+	stack := stackBuf[:0]
+	for _, cmd := range commands {
+		switch cmd.Op {
+		case "clip-push":
+			stack = append(stack, clip)
+			clip = intersect(clip, physical(cmd.Rect, scale))
+		case "clip-pop":
+			if len(stack) > 0 {
+				clip, stack = stack[len(stack)-1], stack[:len(stack)-1]
+			}
+		case "text", "preedit-text":
+			for _, run := range cmd.Runs {
+				if run.Face == nil || run.FaceID != run.Face.ID || run.Size <= 0 {
+					continue
+				}
+				for _, glyph := range run.Glyphs {
+					x, y := glyph.X*scale, glyph.Y*scale
+					if !inReach(x, y, run.Size, glyph.Advance, scale, clip) {
+						continue
+					}
+					key, err := text.GlyphKey(run.Face, font.GID(glyph.ID), run.Size*scale, x, run.Face.Variations)
+					if err != nil {
+						return err
+					}
+					if _, err := p.textGlyph(run.Face, key); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // Prepare converts logical rectangles once, using layout.Physical as the sole
 // logical-to-physical edge-rounding boundary. A clip-push intersects its parent
 // clip; rounded clips intentionally use only their axis-aligned bounds in V1.
@@ -130,6 +194,7 @@ func (p *Preparer) PrepareInto(quads []Quad, commands []layout.Command, scale fl
 	}
 	p.Atlas.BeginFrame()
 	p.frame++
+	p.cellPages = 0
 	defer p.dropGrids()
 	// Bound the initial reservation; larger visible frames grow through
 	// append after culling.
@@ -145,6 +210,17 @@ func (p *Preparer) PrepareInto(quads []Quad, commands []layout.Command, scale fl
 	clip := layout.Rect{W: float64(width), H: float64(height)}
 	var stackBuf [8]layout.Rect // nested clips beyond this depth grow on the heap
 	stack := stackBuf[:0]
+	// Text takes its room in the atlas before any grid does.
+	if slices.ContainsFunc(commands, func(c layout.Command) bool { return c.Op == "cells" }) {
+		if err := p.reserveText(commands, scale, clip); err != nil {
+			// Glyphs cached over every page can leave no room for new ones:
+			// start over. Text that does not fit by itself still fails.
+			p.Atlas.Clear()
+			if err := p.reserveText(commands, scale, clip); err != nil {
+				return Frame{}, err
+			}
+		}
+	}
 	for _, cmd := range commands {
 		switch cmd.Op {
 		case "clip-push":
@@ -163,30 +239,18 @@ func (p *Preparer) PrepareInto(quads []Quad, commands []layout.Command, scale fl
 				if run.Face == nil || run.FaceID != run.Face.ID || run.Size <= 0 {
 					return Frame{}, fmt.Errorf("render: missing or mismatched face for %q", cmd.ID)
 				}
-				// A glyph's ink stays within reach of its pen position:
-				// test that cheaply before the atlas lookup, so clipped
-				// text, like the hidden rows of a long scrolled menu,
-				// costs a few compares per glyph.
-				reach := glyphReach * run.Size * scale
 				for _, glyph := range run.Glyphs {
 					x, y := glyph.X*scale, glyph.Y*scale
-					if y+reach <= clip.Y || y-reach >= clip.Y+clip.H || x+reach+glyph.Advance*scale <= clip.X || x-reach >= clip.X+clip.W {
+					if !inReach(x, y, run.Size, glyph.Advance, scale, clip) {
 						continue
 					}
 					key, err := text.GlyphKey(run.Face, font.GID(glyph.ID), run.Size*scale, x, run.Face.Variations)
 					if err != nil {
 						return Frame{}, err
 					}
-					place, ok := p.Atlas.Lookup(key)
-					if !ok {
-						mask, err := text.Rasterize(run.Face, key)
-						if err != nil {
-							return Frame{}, err
-						}
-						place, err = p.Atlas.Insert(key, mask)
-						if err != nil {
-							return Frame{}, err
-						}
+					place, err := p.textGlyph(run.Face, key)
+					if err != nil {
+						return Frame{}, err
 					}
 					if place.Page < 0 || place.Rect.Empty() {
 						continue

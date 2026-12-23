@@ -60,6 +60,34 @@ func (a *Atlas) BeginFrame() { a.frame++ }
 // does not change, or while Touch keeps its page in use.
 func (a *Atlas) Evictions() uint64 { return a.evictions }
 
+// Used is the bit set of the pages the current frame uses.
+func (a *Atlas) Used() (pages uint64) {
+	for i := range a.pages {
+		if a.pages[i].generation == a.frame {
+			pages |= 1 << i
+		}
+	}
+	return pages
+}
+
+// Peek is Lookup without marking the page as used.
+func (a *Atlas) Peek(k Key) (Placement, bool) {
+	e, ok := a.entries[k]
+	return e.placement, ok
+}
+
+// Clear empties every page, which counts as an eviction: placements handed out
+// before are invalid.
+func (a *Atlas) Clear() {
+	for i := range a.pages {
+		a.pages[i] = atlasPage{pixels: make([]byte, a.Size*a.Size)}
+		a.markDirty(i, image.Rect(0, 0, a.Size, a.Size))
+		a.evictions++
+	}
+	clear(a.entries)
+	a.empty = 0
+}
+
 // Touch marks the pages of a bit set as used by the current frame.
 func (a *Atlas) Touch(pages uint64) {
 	for i := range a.pages {
@@ -122,10 +150,18 @@ func (a *Atlas) Lookup(k Key) (Placement, bool) {
 	return e.placement, true
 }
 func (a *Atlas) Insert(k Key, m Mask) (Placement, error) {
+	return a.InsertIn(k, m, ^uint64(0))
+}
+
+// InsertIn is Insert returning a placement on a page of the bit set pages: a
+// glyph cached elsewhere is copied there, and the old copy stays valid for
+// those that hold it.
+func (a *Atlas) InsertIn(k Key, m Mask, pages uint64) (Placement, error) {
 	if m.Alpha == nil || m.Alpha.Rect.Min != image.Pt(0, 0) || m.Alpha.Stride < m.Alpha.Rect.Dx() || len(m.Alpha.Pix) < m.Alpha.Stride*m.Alpha.Rect.Dy() {
 		return Placement{}, errors.New("invalid mask")
 	}
-	if p, ok := a.Lookup(k); ok {
+	if p, ok := a.Peek(k); ok && (p.Page < 0 || pages&(1<<p.Page) != 0) {
+		p, _ = a.Lookup(k)
 		return p, nil
 	}
 	w, h := m.Alpha.Rect.Dx(), m.Alpha.Rect.Dy()
@@ -151,6 +187,9 @@ func (a *Atlas) Insert(k Key, m Mask) (Placement, error) {
 	chosen := -1
 	var x, y int
 	for i := range a.pages {
+		if pages&(1<<i) == 0 {
+			continue
+		}
 		if xx, yy, ok := a.position(&a.pages[i], w+2, h+2); ok {
 			chosen = i
 			x = xx
@@ -159,13 +198,13 @@ func (a *Atlas) Insert(k Key, m Mask) (Placement, error) {
 		}
 	}
 	if chosen < 0 {
-		if len(a.pages) < a.MaxPages {
+		if len(a.pages) < a.MaxPages && pages&(1<<len(a.pages)) != 0 {
 			chosen = len(a.pages)
 			a.pages = append(a.pages, atlasPage{pixels: make([]byte, a.Size*a.Size)})
 		} else {
 			oldest := uint64(^uint64(0))
 			for i, p := range a.pages {
-				if p.generation < a.frame && p.generation < oldest {
+				if pages&(1<<i) != 0 && p.generation < a.frame && p.generation < oldest {
 					oldest = p.generation
 					chosen = i
 				}

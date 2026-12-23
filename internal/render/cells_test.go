@@ -98,7 +98,7 @@ func TestPrepareCellsRejectsShortGrid(t *testing.T) {
 // with one prepared from scratch.
 func TestPrepareCellsCache(t *testing.T) {
 	f := cellFont(t)
-	cached, err := NewPreparer(64, 2) // small enough to evict pages
+	cached, err := NewPreparer(48, 6) // small enough to evict pages
 	if err != nil {
 		t.Fatal(err)
 	}

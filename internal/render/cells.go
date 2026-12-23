@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"math/bits"
 	"slices"
 
 	"bnema.dev/nefergui/internal/css"
@@ -96,10 +97,13 @@ func (p *Preparer) cells(quads []Quad, id string, c *layout.CellPaint, box layou
 	for y := range cache.rows {
 		row := &cache.rows[y]
 		from, to := y*g.Cols, (y+1)*g.Cols
-		if slices.Equal(cache.cells[from:to], cells[from:to]) {
-			p.Atlas.Touch(row.pages) // an incomplete row keeps what it shows
-		} else {
-			row.valid = false
+		same := slices.Equal(cache.cells[from:to], cells[from:to])
+		if same && p.claimPages(row.pages) {
+			continue // an incomplete row keeps what it shows
+		}
+		// Changed, or its pages exceed what is left to grids in this frame.
+		row.valid, row.pages = false, 0
+		if !same {
 			copy(cache.cells[from:to], cells[from:to])
 		}
 	}
@@ -222,13 +226,43 @@ func cellCursor(quads []Quad, g *layout.CellGrid, at *cellPlace, m text.CellMetr
 	return quads
 }
 
+func (p *Preparer) cellPageLimit() int { return max(1, p.Atlas.MaxPages-1) }
+
+// claimPages adds pages to those the grids of this frame use and marks them as
+// used, unless that exceeds their limit.
+func (p *Preparer) claimPages(pages uint64) bool {
+	all := p.cellPages | pages
+	if all != p.cellPages && bits.OnesCount64(all) > p.cellPageLimit() {
+		return false
+	}
+	p.cellPages = all
+	p.Atlas.Touch(pages)
+	return true
+}
+
+// cellLookup finds a cached character on a page grids may use in this frame.
+func (p *Preparer) cellLookup(key text.Key) (text.Placement, bool) {
+	place, ok := p.Atlas.Peek(key)
+	if !ok || place.Page >= 0 && !p.claimPages(1<<place.Page) {
+		return text.Placement{}, false
+	}
+	return place, true
+}
+
 // cellInsert adds the mask of a cell character to the atlas. One that does not
 // fit is left out; full reports that it could fit later.
 func (p *Preparer) cellInsert(key text.Key, mask text.Mask) (place text.Placement, full bool) {
-	place, err := p.Atlas.Insert(key, mask)
+	allowed := p.cellPages
+	if bits.OnesCount64(allowed) < p.cellPageLimit() {
+		allowed = ^uint64(0)
+	}
+	place, err := p.Atlas.InsertIn(key, mask, allowed)
 	if err != nil {
 		size := mask.Alpha.Rect.Size()
 		return text.Placement{Page: -1}, max(size.X, size.Y)+2 <= p.Atlas.Size // with padding
+	}
+	if place.Page >= 0 {
+		p.claimPages(1 << place.Page)
 	}
 	return place, false
 }
@@ -245,7 +279,7 @@ func (p *Preparer) cellGlyph(f *text.CellFont, cell *layout.Cell, size float64) 
 	if err != nil {
 		return text.Placement{}, false, err
 	}
-	if place, ok := p.Atlas.Lookup(key); ok {
+	if place, ok := p.cellLookup(key); ok {
 		return place, false, nil
 	}
 	mask, err := text.Rasterize(g.Face, key)
