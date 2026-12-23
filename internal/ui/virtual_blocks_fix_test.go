@@ -212,3 +212,80 @@ func TestBlocksScrollToUserScroll(t *testing.T) {
 		})
 	}
 }
+
+// A replaced block is estimated first and measured next: both use the row that
+// was first visible before the change.
+func TestBlocksReplacedKeepsAnchor(t *testing.T) {
+	for _, estimate := range []float64{0, 10, 60, 150, 500} {
+		t.Run(fmt.Sprintf("middle estimate %g", estimate), func(t *testing.T) {
+			h := newBlockList(t, 1000, []Block{{After: 100, Key: "draft", Estimate: 150}}, map[string]float64{"draft": 150, "saved": 150})
+			h.scrollTo(100)
+			h.wheel(90)
+			require.Equal(t, 80.0, h.y(t, 101))
+			h.blocks = []Block{{After: 100, Key: "saved", Estimate: estimate}}
+			h.build()
+			assert.Equal(t, 80.0, h.y(t, 101))
+			h.settle()
+			assert.Equal(t, 80.0, h.y(t, 101))
+		})
+		// A small estimate shortens the content and clamps the offset.
+		t.Run(fmt.Sprintf("end estimate %g", estimate), func(t *testing.T) {
+			h := newBlockList(t, 1000, []Block{{After: 998, Key: "draft", Estimate: 300}}, map[string]float64{"draft": 300, "saved": 300})
+			h.scrollTo(993)
+			require.Equal(t, 0.0, h.y(t, 993))
+			h.blocks = []Block{{After: 998, Key: "saved", Estimate: estimate}}
+			h.build()
+			assert.Equal(t, 0.0, h.y(t, 993))
+			h.settle()
+			assert.Equal(t, 0.0, h.y(t, 993))
+		})
+	}
+}
+
+// A block that never stops changing must not keep a keyboard reveal asking for
+// frames.
+func TestBlocksRevealRetriesAreBounded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newBlockList(t, 100, []Block{{After: 8, Key: "a", Estimate: 10}}, map[string]float64{"a": 50})
+		view := func(f *Frame) {
+			h.heights["a"] += 2
+			h.view(f)
+		}
+		h.click(300, 5)
+		h.sel.Set(8)
+		h.r.route(platformInput{Kind: "key", Key: keyEvent{Name: "down", Pressed: true}})
+		builds := 0
+		for range 100 {
+			time.Sleep(16 * time.Millisecond)
+			if h.r.Build(view) {
+				builds++
+			}
+		}
+		assert.Less(t, builds, 10)
+	})
+}
+
+// ScrollTo starts again for a block that changes in the build where the list
+// came to rest, but not for ever.
+func TestBlocksScrollToRestartsAreBounded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newBlockList(t, 1000, []Block{{After: 999, Key: "a", Estimate: 50}}, map[string]float64{"a": 50})
+		view := func(f *Frame) {
+			// The end block, below the anchor, grows whenever the motion rests.
+			if a := h.r.state.motion["root/k2:vl"]; a != nil && a.y.aiming && !a.y.Active() {
+				h.heights["a"] += 10
+			}
+			h.view(f)
+		}
+		h.to = 999
+		h.r.Redraw()
+		h.r.Build(view)
+		for range 300 {
+			time.Sleep(16 * time.Millisecond)
+			h.r.Build(view)
+		}
+		require.Contains(t, h.r.state.motion, "root/k2:vl")
+		assert.False(t, h.r.state.motion["root/k2:vl"].y.aiming)
+		assert.Equal(t, 19850.0+10*aimRetries, h.offset())
+	})
+}

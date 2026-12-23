@@ -179,24 +179,48 @@ func (m virtualMapping) rowAt(o float64) int {
 	return int(math.Max(0, math.Min(i, float64(m.count))))
 }
 
-// anchorShift is how far the first visible row of old, at virtual offset o,
-// moves in next because of blocks. Without a visible row, because a block
+// anchorRow is the row a change of blocks keeps in place: the first visible row
+// of m at virtual offset o. Without a visible row, because a block
 // covers the viewport, the row above that block is the anchor; inside the
-// block before the first row, and at the very top, nothing moves. A sliver of
+// block before the first row, and at the very top, there is none. A sliver of
 // a row no taller than sliver is not visible: it is the rounding of an offset
 // snapped to device pixels.
-func anchorShift(old, next virtualMapping, o, sliver float64) float64 {
-	if old.blocks == next.blocks || o <= 0 {
-		return 0
+func anchorRow(m virtualMapping, o, sliver float64) (int, bool) {
+	if o <= 0 {
+		return 0, false
 	}
-	i := old.rowAt(o + sliver)
-	if i >= old.count || old.top(i) >= o+old.viewport {
+	i := m.rowAt(o + sliver)
+	if i >= m.count || m.top(i) >= o+m.viewport {
 		if i--; i < 0 {
-			return 0
+			return 0, false
 		}
 	}
-	i = max(0, min(i, next.count-1))
-	return next.before(i) - old.before(i)
+	return i, true
+}
+
+// blockAnchor is the anchor a view chose from the blocks before its change. The
+// commit reuses it for the measured heights, which would otherwise pick another
+// row in the estimated geometry.
+type blockAnchor struct {
+	row  int
+	lost float64 // virtual pixels the estimated content was too short for
+	ok   bool
+}
+
+// anchor returns the anchor of the change remap makes at layout scroll s.
+func (remap virtualRemap) anchor(s float64) blockAnchor {
+	old, next := remap.old, remap.next
+	if old.row <= 0 || old.blocks == next.blocks || next.count == 0 {
+		return blockAnchor{}
+	}
+	o := old.offset(s)
+	i, ok := anchorRow(old, o, remap.sliver(s))
+	if !ok {
+		return blockAnchor{}
+	}
+	i = min(i, next.count-1)
+	want := o + next.before(i) - old.before(i)
+	return blockAnchor{row: i, lost: want - next.offset(next.scroll(want)), ok: true}
 }
 
 // virtualItems is what a virtual body builds: rows [first, last) and the

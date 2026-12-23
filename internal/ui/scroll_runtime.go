@@ -76,7 +76,8 @@ func (r *runtime) setScroll(id string, v layout.Size) {
 
 // remapVirtualScroll changes coordinates without restarting the motion clock.
 // The view remaps its snapshot separately; here we use the latest live state.
-func (r *runtime) remapVirtualScroll(id string, remap virtualRemap) {
+// The offset and the position keep anchor; destinations have their own.
+func (r *runtime) remapVirtualScroll(id string, remap virtualRemap, anchor blockAnchor) {
 	cur, ok := r.state.scroll[id]
 	if !ok {
 		return
@@ -87,14 +88,18 @@ func (r *runtime) remapVirtualScroll(id string, remap virtualRemap) {
 		// and the motion keeps the position it is rounded from, so that
 		// repeated changes do not add up their rounding.
 		a = r.scrollAxesFor(id)
-		cur.H = r.snapScroll(remap.offset(r.subPixel(id, cur.H)))
+		cur.H = r.snapScroll(remap.pinned(r.subPixel(id, cur.H), anchor))
 	} else {
 		cur.H = remap.offset(cur.H)
 	}
 	r.state.scroll[id] = cur
 	if a != nil {
 		m := &a.y
-		pos, target := remap.offset(m.pos), remap.offset(m.Target())
+		pos := remap.pinned(m.pos, anchor)
+		target := pos
+		if m.Target() != m.pos {
+			target = remap.offset(m.Target())
+		}
 		factor := remap.old.slope(m.pos, m.vel) / remap.next.slope(pos, m.vel)
 		m.pos, m.target = pos, target
 		m.vel *= factor

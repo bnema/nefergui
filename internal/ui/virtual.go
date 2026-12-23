@@ -159,6 +159,16 @@ func (m virtualMapping) sliver(s float64) float64 {
 
 type virtualRemap struct{ old, next virtualMapping }
 
+func (m virtualRemap) sliver(s float64) float64 { return max(m.old.sliver(s), m.next.sliver(s)) }
+
+// pinned is offset for a remap that keeps the anchor a.
+func (m virtualRemap) pinned(s float64, a blockAnchor) float64 {
+	if !a.ok || a.row >= m.next.count {
+		return m.offset(s)
+	}
+	return m.next.scroll(m.old.offset(s) + a.lost + m.next.before(a.row) - m.old.before(a.row))
+}
+
 func (m virtualRemap) changed() bool {
 	return m.old.row > 0 && m.old != m.next && (m.old.blocks != m.next.blocks || m.old.capped() || m.next.capped())
 }
@@ -168,8 +178,13 @@ func (m virtualRemap) offset(s float64) float64 {
 		return s
 	}
 	o := m.old.offset(s)
-	sliver := max(m.old.sliver(s), m.next.sliver(s))
-	return m.next.scroll(o + anchorShift(m.old, m.next, o, sliver))
+	if m.old.blocks != m.next.blocks {
+		if i, ok := anchorRow(m.old, o, m.sliver(s)); ok {
+			i = max(0, min(i, m.next.count-1))
+			o += m.next.before(i) - m.old.before(i)
+		}
+	}
+	return m.next.scroll(o)
 }
 
 // virtualRef records a virtual body built this frame, so the post-layout
@@ -183,7 +198,8 @@ type virtualRef struct {
 	lo, hi      int // built blocks
 	lead        int // row a key brought into view this frame, or -1
 	remap       virtualRemap
-	offset      float64 // layout scroll to commit before layout, when moved
+	anchor      blockAnchor // of the change of blocks this view made
+	offset      float64     // layout scroll to commit before layout, when moved
 	moved       bool
 }
 
@@ -232,7 +248,7 @@ func (r *runtime) commitVirtualScrolls(refs []virtualRef) (undo []virtualScrollU
 			}
 			r.setScroll(id, prev)
 		} else {
-			r.remapVirtualScroll(id, v.remap)
+			r.remapVirtualScroll(id, v.remap, blockAnchor{})
 		}
 		if d := &r.state.barDrag; d.bar.id == id && d.bar.vertical {
 			// Sample the final offset after layout clamps it.
@@ -271,7 +287,7 @@ func (r *runtime) remapVirtualViewports(f *Frame, out *layout.Output, undo []vir
 			u.motion = *u.axes
 		}
 		undo = append(undo, u)
-		r.remapVirtualScroll(id, remap)
+		r.remapVirtualScroll(id, remap, v.anchor)
 		v.scroll.vm = next
 		if v.lead >= 0 && remap.old.blocks != next.blocks {
 			// Measured heights must not push the lead out of view.
@@ -360,7 +376,7 @@ func virtualScrollTo(m virtualMapping, s float64, i int) float64 {
 // and the row range for layout scroll s. moved asks the runtime to commit s
 // before layout. Rows are appended to content by the caller with
 // childIndexed. VirtualList uses it; Table reuses it for its body.
-func (scroll Node) virtualBody(s float64, moved bool, lead int, remap virtualRemap) (content Node, items virtualItems) {
+func (scroll Node) virtualBody(s float64, moved bool, lead int, remap virtualRemap, anchor blockAnchor) (content Node, items virtualItems) {
 	f := scroll.frame
 	count, rowHeight := remap.next.count, remap.next.row
 	_, items, gap := remap.next.window(s)
@@ -379,7 +395,7 @@ func (scroll Node) virtualBody(s float64, moved bool, lead int, remap virtualRem
 	if debugDiagnostics && last-first > virtualRowsWarn && resultByID(f.layout.Tree, idKey(scroll.element.identity)) != nil {
 		f.diagnostics = append(f.diagnostics, fmt.Sprintf("virtual list viewport unbounded: %d rows built in one frame; give it a definite height", last-first))
 	}
-	f.virtuals = append(f.virtuals, virtualRef{scroll: scroll.element, count: count, rowHeight: rowHeight, first: first, last: last, lo: items.lo, hi: items.hi, lead: lead, offset: s, moved: moved, remap: remap})
+	f.virtuals = append(f.virtuals, virtualRef{scroll: scroll.element, count: count, rowHeight: rowHeight, first: first, last: last, lo: items.lo, hi: items.hi, lead: lead, anchor: anchor, offset: s, moved: moved, remap: remap})
 	return content, items
 }
 
@@ -813,6 +829,7 @@ func (box Node) indexRows(count int, rowHeight float64, sel *IndexSelection) Row
 		f.owner.mu.Unlock()
 	}
 	s := remap.offset(from)
+	anchor := remap.anchor(from)
 	moved, shown := false, -1
 	for _, in := range box.element.events { // in arrival order
 		switch {
@@ -858,7 +875,10 @@ func (box Node) indexRows(count int, rowHeight float64, sel *IndexSelection) Row
 			}
 		}
 	}
-	content, items := box.virtualBody(s, moved, shown, remap)
+	if moved {
+		anchor = blockAnchor{} // a key chose where to look
+	}
+	content, items := box.virtualBody(s, moved, shown, remap, anchor)
 	rows.content, rows.first, rows.last, rows.lo, rows.hi = content, items.first, items.last, items.lo, items.hi
 	if b := remap.next.blocks; b != nil {
 		if k := keptBlock(f, box.element, b); k >= 0 && (k < rows.lo || k >= rows.hi) {
