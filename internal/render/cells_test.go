@@ -409,6 +409,44 @@ func TestPrepareCellsGeometry(t *testing.T) {
 	}
 }
 
+// Rows scrolled out of the clip, above or below, are not rasterized; partly
+// visible ones are drawn.
+func TestPrepareCellsSkipsRowsOutsideClip(t *testing.T) {
+	f := cellFont(t)
+	h := float64(f.Metrics(16).Height)
+	p, err := NewPreparer(1024, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &layout.CellGrid{Cols: 1, Rows: 6, Cells: make([]layout.Cell, 6)}
+	for i := range g.Cells {
+		g.Cells[i] = layout.Cell{Rune: rune('A' + i), Fg: cellWhite, Bg: cellRed}
+	}
+	// From the middle of row 2 to the middle of row 3.
+	clip := layout.Rect{X: 0, Y: 20 + 2.5*h, W: 100, H: h}
+	commands := []layout.Command{{Op: "clip-push", Rect: clip}, cellCommand(f, g)[0], {Op: "clip-pop"}}
+	frame, err := p.Prepare(commands, 1, 8000, 8000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instances, _ := ListInstances(frame)
+	var rows []float32
+	glyphs := 0
+	for _, v := range instances {
+		if v.KindLayer[0] == 1 {
+			glyphs++
+		} else {
+			rows = append(rows, v.Bounds[1])
+		}
+	}
+	if want := []float32{float32(20 + 2*h), float32(20 + 3*h)}; !slices.Equal(rows, want) {
+		t.Errorf("backgrounds at %v, want %v", rows, want)
+	}
+	if glyphs != 2 || p.cellRasters != 2 {
+		t.Errorf("%d glyphs drawn and %d rasterized, want 2", glyphs, p.cellRasters)
+	}
+}
+
 // sameMask compares the atlas pixels two glyph instances show.
 func sameMask(a, b *Preparer, x, y vkdevice.Instance) bool {
 	pixels := func(p *Preparer, v vkdevice.Instance) (out []byte) {

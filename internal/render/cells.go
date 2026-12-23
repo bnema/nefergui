@@ -158,7 +158,7 @@ func (p *Preparer) cellRow(out *cellRow, row []layout.Cell, top float64, at *cel
 	complete = true
 	out.back, out.front, out.pages = out.back[:0], out.front[:0], 0
 	w, h := float64(m.Width), float64(m.Height)
-	if top >= at.clip.Y+at.clip.H {
+	if top >= at.clip.Y+at.clip.H || top+h <= at.clip.Y {
 		return complete, nil
 	}
 	for x := 0; x < len(row); {
