@@ -21,16 +21,18 @@ type blockList struct {
 	sel     IndexSelection
 	blocks  []Block
 	heights map[string]float64
-	edit    string // key of the block holding a textarea
-	value   string
-	sheet   []ContainerOption
-	rows    Rows // of the last frame, for its plain fields
-	built   []string
-	to      int // ScrollTo request, or -1
-	top     int // TopRow of the last frame
-	pressed int
-	hit     TextHit
-	hitAt   *[2]float64
+	// blockStyle styles the vlblock elements.
+	blockStyle string
+	edit       string // key of the block holding a textarea
+	value      string
+	sheet      []ContainerOption
+	rows       Rows // of the last frame, for its plain fields
+	built      []string
+	to         int // ScrollTo request, or -1
+	top        int // TopRow of the last frame
+	pressed    int
+	hit        TextHit
+	hitAt      *[2]float64
 }
 
 func newBlockList(t *testing.T, count int, blocks []Block, heights map[string]float64) *blockList {
@@ -56,7 +58,11 @@ func (h *blockList) view(f *Frame) {
 	}
 	after := func(i int) {
 		for _, b := range rows.BlocksAfter(i) {
-			node, ok := rows.Block(b.Key)
+			var styles []ContainerOption
+			if h.blockStyle != "" {
+				styles = append(styles, Inline(h.blockStyle))
+			}
+			node, ok := rows.Block(b.Key, styles...)
 			if !ok {
 				panic("BlocksAfter returned a block that is not to be built: " + b.Key)
 			}
@@ -161,7 +167,7 @@ func TestBlocksPlacement(t *testing.T) {
 }
 
 func TestBlocksAnchor(t *testing.T) {
-	base := []Block{{After: 10, Key: "above", Estimate: 40}, {After: 103, Key: "inside", Estimate: 40}, {After: 400, Key: "below", Estimate: 40}}
+	base := []Block{{After: 98, Key: "above", Estimate: 40}, {After: 103, Key: "inside", Estimate: 40}, {After: 400, Key: "below", Estimate: 40}}
 	for _, tc := range []struct {
 		name   string
 		change func(h *blockList)
@@ -198,6 +204,21 @@ func TestBlocksAnchor(t *testing.T) {
 			h.settle()
 			assert.Equal(t, 0.0, h.y(t, 100))
 			assert.Equal(t, before+tc.row105, h.y(t, 105))
+		})
+	}
+	// An offset snapped to device pixels can leave a sliver of the previous item
+	// above the first visible row: it is not the anchor.
+	for _, tc := range []struct{ scale, height float64 }{{1, 40.3}, {1, 40.5}, {1, 39.7}, {2, 40.2}, {1.5, 40.3}} {
+		t.Run(fmt.Sprintf("scale %g height %g", tc.scale, tc.height), func(t *testing.T) {
+			first := Block{After: 10, Key: "a", Estimate: 1}
+			h := newBlockList(t, 1000, []Block{first}, map[string]float64{"a": tc.height, "new": 100})
+			h.r.scale = tc.scale
+			h.settle()
+			h.scrollTo(100)
+			before := h.y(t, 101)
+			h.blocks = []Block{first, {After: 99, Key: "new", Estimate: 100}}
+			h.settle()
+			assert.InDelta(t, before, h.y(t, 101), 0.5/tc.scale+0.01)
 		})
 	}
 }

@@ -51,7 +51,12 @@ type blockState struct {
 	reveal    int
 	revealAt  float64
 	revealing bool
+	retries   int // of that reveal, at most revealRetries
 }
+
+// revealRetries bounds the frames one keyboard reveal asks for while heights
+// keep changing.
+const revealRetries = 3
 
 func (b *virtualBlocks) height(k int) float64 { return b.sum[k+1] - b.sum[k] }
 
@@ -176,12 +181,14 @@ func (m virtualMapping) rowAt(o float64) int {
 // anchorShift is how far the first visible row of old, at virtual offset o,
 // moves in next because of blocks. Without a visible row, because a block
 // covers the viewport, the row above that block is the anchor; inside the
-// block before the first row, and at the very top, nothing moves.
-func anchorShift(old, next virtualMapping, o float64) float64 {
+// block before the first row, and at the very top, nothing moves. A sliver of
+// a row no taller than sliver is not visible: it is the rounding of an offset
+// snapped to device pixels.
+func anchorShift(old, next virtualMapping, o, sliver float64) float64 {
 	if old.blocks == next.blocks || o <= 0 {
 		return 0
 	}
-	i := old.rowAt(o)
+	i := old.rowAt(o + sliver)
 	if i >= old.count || old.top(i) >= o+old.viewport {
 		if i--; i < 0 {
 			return 0
@@ -265,14 +272,14 @@ func measureBlocks(list *element, cur *virtualBlocks, content []*element, n *lay
 			continue
 		}
 		res := childResult(n, e, &next)
-		if res == nil {
-			continue
-		}
 		k, ok := cur.index[e.key]
 		if !ok {
 			continue
 		}
-		h := res.Border.H + res.Margin.Top + res.Margin.Bottom
+		h := 0.0 // a hidden block takes no room
+		if res != nil {
+			h = res.Border.H + res.Margin.Top + res.Margin.Bottom
+		}
 		if !sameHeight(cur.height(k), h) {
 			changed = true
 		}

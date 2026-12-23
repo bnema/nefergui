@@ -64,6 +64,7 @@ type Frame struct {
 	now           time.Time       // frame clock, read once at the start of Build
 	wake          time.Time       // earliest wakeAt request; zero when none
 	width, height float64
+	scale         float64 // device pixels per layout pixel
 }
 
 // Node is an ephemeral handle into the current frame. Do not retain it between frames.

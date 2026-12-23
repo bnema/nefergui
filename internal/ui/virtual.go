@@ -129,6 +129,7 @@ type virtualMapping struct {
 	count         int
 	row, viewport float64
 	blocks        *virtualBlocks // nil without blocks
+	pixel         float64        // device pixel in layout pixels, set with blocks
 }
 
 func (m virtualMapping) capped() bool {
@@ -150,6 +151,12 @@ func (m virtualMapping) slope(s, direction float64) float64 {
 	return 1
 }
 
+// sliver is the virtual height half a device pixel of snapping can leave of the
+// item above an offset at layout scroll s.
+func (m virtualMapping) sliver(s float64) float64 {
+	return 0.5*m.pixel*m.slope(s, 1) + 1e-3
+}
+
 type virtualRemap struct{ old, next virtualMapping }
 
 func (m virtualRemap) changed() bool {
@@ -161,7 +168,8 @@ func (m virtualRemap) offset(s float64) float64 {
 		return s
 	}
 	o := m.old.offset(s)
-	return m.next.scroll(o + anchorShift(m.old, m.next, o))
+	sliver := max(m.old.sliver(s), m.next.sliver(s))
+	return m.next.scroll(o + anchorShift(m.old, m.next, o, sliver))
 }
 
 // virtualRef records a virtual body built this frame, so the post-layout
@@ -272,9 +280,11 @@ func (r *runtime) remapVirtualViewports(f *Frame, out *layout.Output, undo []vir
 				cur.H = to
 				r.setScroll(id, cur)
 			}
-			b := v.scroll.bstate
-			b.reveal, b.revealAt, b.revealing = v.lead, r.state.scroll[id].H, true
-			resized = true
+			if b := v.scroll.bstate; b.retries < revealRetries {
+				b.reveal, b.revealAt, b.revealing = v.lead, r.state.scroll[id].H, true
+				b.retries++
+				resized = true
+			}
 		}
 		s := r.state.scroll[id].H
 		content := v.scroll.children[0]
@@ -568,7 +578,7 @@ func (r Rows) TopRow() int {
 	s := r.box.frame.scrollDest(idKey(r.box.element.identity), r.remap)
 	o := r.remap.next.offset(s)
 	if r.remap.next.blocks != nil {
-		return min(r.count-1, r.remap.next.rowAt(o))
+		return min(r.count-1, r.remap.next.rowAt(o+r.remap.next.sliver(s)))
 	}
 	return min(r.count-1, max(0, int(math.Floor(o/r.rowHeight+1e-6))))
 }
@@ -579,7 +589,13 @@ func (r Rows) ScrollTo(i int) {
 	if !r.box.valid() {
 		return
 	}
-	r.request(r.remap.next.scroll(r.remap.next.top(max(0, min(i, r.count)))))
+	i = max(0, min(i, r.count))
+	r.request(r.remap.next.scroll(r.remap.next.top(i)))
+	if r.remap.next.blocks != nil {
+		// The heights above i are estimates: the motion follows the row.
+		reqs := r.box.frame.scrollReqs
+		reqs[len(reqs)-1].row, reqs[len(reqs)-1].aim = i, true
+	}
 }
 
 // ScrollBy animates the list by dy pixels of rows and blocks (virtual space,
@@ -781,13 +797,22 @@ func (box Node) indexRows(count int, rowHeight float64, sel *IndexSelection) Row
 				box.element.bstate = &blockState{}
 			}
 			remap.next.blocks = box.element.bstate.build(f, input, count)
+			if remap.next.blocks != nil && f.scale > 0 {
+				remap.next.pixel = 1 / f.scale
+			}
 		} else if box.element.bstate != nil {
 			box.element.bstate.current = nil
 		}
 		box.element.blocks = nil // borrowed for the frame
 	}
 	rows.remap = remap
-	s := remap.offset(f.state.scroll[id].H)
+	from := f.state.scroll[id].H
+	if f.owner != nil && remap.changed() && (remap.old.blocks != nil || remap.next.blocks != nil) {
+		f.owner.mu.Lock()
+		from = f.owner.subPixel(id, from) // as the commit will
+		f.owner.mu.Unlock()
+	}
+	s := remap.offset(from)
 	moved, shown := false, -1
 	for _, in := range box.element.events { // in arrival order
 		switch {
@@ -813,6 +838,9 @@ func (box Node) indexRows(count int, rowHeight float64, sel *IndexSelection) Row
 				applyIndexSelect(sel, op, target)
 				if l, _ := sel.Lead(); l != lead || !hasLead {
 					shown = l
+					if box.element.bstate != nil {
+						box.element.bstate.retries = 0
+					}
 					if next := virtualScrollTo(remap.next, s, l); next != s {
 						s, moved = next, true
 					}

@@ -59,6 +59,10 @@ type scrollMotion struct {
 	mode         scrollMode
 	last         time.Time
 
+	// aiming follows row aimRow of a list with blocks, see followScrollAims.
+	aiming          bool
+	aimRow, retries int
+
 	ring  [scrollVelSamples]velSample
 	head  int // next write index
 	count int
@@ -82,6 +86,7 @@ func (m *scrollMotion) Cancel() {
 	m.target = m.pos
 	m.mode = scrollIdle
 	m.count = 0
+	m.aiming = false
 }
 
 // rescaleFling preserves surface speed without moving the content offset.
@@ -112,6 +117,7 @@ func (m *scrollMotion) Target() float64 {
 // ScrollBy animates toward Target()+delta, keeping the current velocity.
 // A delta against the current direction starts from the current position.
 func (m *scrollMotion) ScrollBy(delta float64, now time.Time) {
+	m.aiming = false
 	m.advance(now, math.Inf(-1), math.Inf(1))
 	base := m.Target()
 	if (base-m.pos)*delta < 0 {
@@ -127,6 +133,7 @@ func (m *scrollMotion) ScrollBy(delta float64, now time.Time) {
 
 // ScrollTo animates toward p, keeping the current velocity.
 func (m *scrollMotion) ScrollTo(p float64, now time.Time) {
+	m.aiming = false
 	m.advance(now, math.Inf(-1), math.Inf(1))
 	if m.mode != scrollAnimate && m.mode != scrollFling {
 		m.vel = 0
@@ -151,6 +158,7 @@ func (m *scrollMotion) MoveBy(delta float64, now time.Time) {
 		m.mode = scrollDirect
 		m.count = 0
 	}
+	m.aiming = false
 	m.vel = 0
 	m.pos += delta
 	m.target = m.pos

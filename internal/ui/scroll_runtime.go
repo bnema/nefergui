@@ -81,14 +81,18 @@ func (r *runtime) remapVirtualScroll(id string, remap virtualRemap) {
 	if !ok {
 		return
 	}
-	cur.H = remap.offset(cur.H)
+	a := r.state.motion[id]
 	if remap.old.blocks != nil || remap.next.blocks != nil {
-		// Measured heights are fractional, and an offset that is not on a
-		// device pixel would stop the next animated scroll.
-		cur.H = r.snapScroll(cur.H)
+		// Measured heights are fractional. The offset stays on a device pixel,
+		// and the motion keeps the position it is rounded from, so that
+		// repeated changes do not add up their rounding.
+		a = r.scrollAxesFor(id)
+		cur.H = r.snapScroll(remap.offset(r.subPixel(id, cur.H)))
+	} else {
+		cur.H = remap.offset(cur.H)
 	}
 	r.state.scroll[id] = cur
-	if a := r.state.motion[id]; a != nil {
+	if a != nil {
 		m := &a.y
 		pos, target := remap.offset(m.pos), remap.offset(m.Target())
 		factor := remap.old.slope(m.pos, m.vel) / remap.next.slope(pos, m.vel)
@@ -107,10 +111,19 @@ func (r *runtime) remapVirtualScroll(id string, remap virtualRemap) {
 	}
 }
 
+// subPixel is the position the snapped Y offset cur of scroller id was rounded
+// from, or cur. Call it with r.mu held.
+func (r *runtime) subPixel(id string, cur float64) float64 {
+	if a := r.state.motion[id]; a != nil && r.snapScroll(a.y.pos) == cur {
+		return a.y.pos
+	}
+	return cur
+}
+
 // cancelScrolls stops the motion of every scroller containing e.
 func (r *runtime) cancelScrolls(e *element) {
 	for ; e != nil; e = e.parent {
-		if a := r.state.motion[idKey(e.identity)]; a != nil && a.active() {
+		if a := r.state.motion[idKey(e.identity)]; a != nil && (a.active() || a.y.aiming) {
 			a.x.Cancel()
 			a.y.Cancel()
 		}
@@ -395,6 +408,8 @@ type scrollRequest struct {
 	id     string
 	target float64 // layout scroll on Y
 	jump   bool    // set the offset now, without animation (DragScroll)
+	row    int     // with aim, the row of a list with blocks to bring to the top
+	aim    bool
 }
 
 // scrollDest returns the Y layout scroll scroller id will rest at: a request
@@ -426,6 +441,7 @@ func (r *runtime) applyScrollRequests(reqs []scrollRequest, now time.Time) bool 
 		}
 		a := r.scrollAxesFor(q.id)
 		if !a.y.Active() && r.snapScroll(a.y.Pos()) == r.snapScroll(q.target) {
+			a.y.aimRow, a.y.aiming, a.y.retries = q.row, q.aim, 0
 			continue // already there: no motion, no wake
 		}
 		if r.state.scroll == nil {
@@ -435,12 +451,59 @@ func (r *runtime) applyScrollRequests(reqs []scrollRequest, now time.Time) bool 
 			r.state.scroll[q.id] = layout.Size{}
 		}
 		a.y.ScrollTo(q.target, now)
+		a.y.aimRow, a.y.aiming, a.y.retries = q.row, q.aim, 0
 		if n := r.outputIndex.find(r.output.Tree, q.id); n != nil {
 			r.stepAxes(q.id, a, now, scrollMax(n)) // settles a target past the end
 		}
 		if a.y.Active() {
 			moving = true
 		}
+	}
+	return moving
+}
+
+// aimRetries bounds how often one ScrollTo starts again after settling.
+const aimRetries = 8
+
+// followScrollAims keeps the motion of each Rows.ScrollTo aimed at its row as
+// block heights are measured, and ends the request once it rests there with
+// everything it shows measured. Any other scroll ends it too (see
+// scrollMotion.Cancel). It reports whether a motion started again. Call it with
+// r.mu held, after applyScrollRequests.
+func (r *runtime) followScrollAims(refs []virtualRef, now time.Time) (moving bool) {
+	for _, v := range refs {
+		id := idKey(v.scroll.identity)
+		a := r.state.motion[id]
+		if a == nil || !a.y.aiming {
+			continue
+		}
+		n := resultByID(r.output.Tree, id)
+		m := v.scroll.vm
+		if n == nil || m.blocks == nil {
+			a.y.aiming = false
+			continue
+		}
+		want := math.Min(m.scroll(m.top(min(a.y.aimRow, m.count))), scrollMax(n).H)
+		if a.y.Active() {
+			a.y.mode, a.y.target = scrollAnimate, want
+			continue
+		}
+		cur := r.state.scroll[id].H
+		if math.Abs(r.snapScroll(want)-r.snapScroll(cur)) < 0.01 {
+			_, items, _ := m.window(cur)
+			if items.first >= v.first && items.last <= v.last && items.lo >= v.lo && items.hi <= v.hi {
+				a.y.aiming = false
+			}
+			continue // else the follow-up frame measures more
+		}
+		if a.y.retries >= aimRetries {
+			a.y.aiming = false
+			continue
+		}
+		a.y.retries++
+		a.y.mode, a.y.target, a.y.vel = scrollAnimate, want, 0
+		a.y.later(now)
+		moving = true
 	}
 	return moving
 }

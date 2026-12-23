@@ -197,7 +197,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		r.frameScroll[k] = v
 	}
 	state.scroll = r.frameScroll
-	width, height := r.width, r.height
+	width, height, scale := r.width, r.height, r.scale
 	r.mu.Unlock()
 	// Build in the arena that does not hold the committed tree, which this
 	// frame reads as previous. A frame that fails to commit leaves it as is.
@@ -210,7 +210,7 @@ func (r *runtime) Build(view func(*Frame)) bool {
 	clear(r.frame.splits)
 	scrollReqs := r.frame.scrollReqs[:0]
 	clear(r.frame.scrollReqs)
-	r.frame = Frame{virtuals: virtuals, splits: splits, scrollReqs: scrollReqs, keys: keys, arena: arena, layers: arena.layers[:0], width: width, height: height, menus: r.menus[:0], generation: gen, now: now, active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
+	r.frame = Frame{virtuals: virtuals, splits: splits, scrollReqs: scrollReqs, keys: keys, arena: arena, layers: arena.layers[:0], width: width, height: height, scale: scale, menus: r.menus[:0], generation: gen, now: now, active: true, events: events, previous: previous, styles: r.styles, state: state, edits: r.edits, clipboard: r.clipboard, ime: r.ime, layout: r.output, owner: r}
 	f := &r.frame
 	r.frameIndex.reset()
 	r.viewIndex.reset() // the layout arenas alternate: a root address may repeat with other contents
@@ -309,6 +309,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		f.wake = f.now // a split pane overflows the container it was laid out in
 	}
 	if r.applyScrollRequests(f.scrollReqs, f.now) {
+		scrolling = true
+	}
+	if r.output.Tree != nil && f.root != nil && r.followScrollAims(f.virtuals, f.now) {
 		scrolling = true
 	}
 	if scrolling {
@@ -457,7 +460,9 @@ func (r *runtime) Build(view func(*Frame)) bool {
 					a.x.SetPos(next.W)
 				}
 				if next.H != old.H {
+					aiming := a.y.aiming
 					a.y.SetPos(next.H)
+					a.y.aiming = aiming // the clamp is not the user's
 				}
 			}
 			r.state.scroll[key] = next
