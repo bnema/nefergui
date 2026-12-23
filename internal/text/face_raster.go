@@ -39,14 +39,23 @@ func (f *Face) rasterReady() bool {
 }
 
 // openRaster returns nil for a variable face.
-func (f *Face) openRaster() (*sfnt.Font, error) {
+func (f *Face) openRaster() (raster *sfnt.Font, err error) {
 	reader, err := f.catalog.source.Open(f.path)
 	if err != nil {
 		return nil, err
 	}
-	defer reader.Close()
+	defer f.closeFont(reader)
 	data, mapped := mapFont(reader)
-	if !mapped {
+	if mapped {
+		defer func() {
+			if raster != nil {
+				return // it draws from the mapping
+			}
+			if unmapErr := unmapFont(data); unmapErr != nil {
+				f.catalog.Diagnostics = append(f.catalog.Diagnostics, fmt.Errorf("font %s unmap: %w", f.path, unmapErr))
+			}
+		}()
+	} else {
 		if data, err = io.ReadAll(io.LimitReader(reader, maxFontBytes+1)); err != nil {
 			return nil, err
 		}
@@ -70,6 +79,14 @@ func (f *Face) openRaster() (*sfnt.Font, error) {
 	}
 	f.extents, f.hasExtents = lineExtents(loaders[f.index])
 	return collection.Font(f.index)
+}
+
+// closeFont closes a font reader, keeping the error as a diagnostic: what was
+// read or mapped from it stays usable.
+func (f *Face) closeFont(reader io.Closer) {
+	if err := reader.Close(); err != nil {
+		f.catalog.Diagnostics = append(f.catalog.Diagnostics, fmt.Errorf("font %s close: %w", f.path, err))
+	}
 }
 
 // glyphIndex returns the glyph of r in a face that is rasterReady.

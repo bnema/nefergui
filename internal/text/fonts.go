@@ -607,9 +607,7 @@ func (f *Face) ready() bool {
 		return false
 	}
 	data, err := io.ReadAll(io.LimitReader(reader, maxFontBytes+1))
-	if closeErr := reader.Close(); closeErr != nil {
-		f.catalog.Diagnostics = append(f.catalog.Diagnostics, fmt.Errorf("font %s close: %w", f.path, closeErr))
-	}
+	f.closeFont(reader)
 	if err == nil && len(data) > maxFontBytes {
 		err = fmt.Errorf("font exceeds %d byte limit", maxFontBytes)
 	}
