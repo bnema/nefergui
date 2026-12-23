@@ -348,6 +348,67 @@ func instanceBounds(frame Frame) (out [][4]float32) {
 	return out
 }
 
+// Wide characters, line decorations and a partly visible grid.
+func TestPrepareCellsGeometry(t *testing.T) {
+	f := cellFont(t)
+	m := f.Metrics(16)
+	w, h, base := float32(m.Width), float32(m.Height), float32(m.Baseline)
+	const line, x, y = 1, 10, 20
+	red := func(r rune, attrs layout.CellAttrs) layout.Cell {
+		return layout.Cell{Rune: r, Attrs: attrs, Fg: cellWhite, Bg: cellRed}
+	}
+	underline := func(col float32) [4]float32 { return [4]float32{x + col*w, y + base + line, w, line} }
+	strike := func(col float32) [4]float32 {
+		return [4]float32{x + col*w, y + float32(math.Round(float64(base)*0.68)), w, line}
+	}
+	for _, tt := range []struct {
+		name  string
+		cells []layout.Cell // one row
+		clip  *layout.Rect
+		want  [][4]float32 // backgrounds and lines, not glyphs
+	}{
+		{name: "wide cell", cells: []layout.Cell{red(0x4e00, 0), red(0, 0)}, want: [][4]float32{{x, y, 2 * w, h}}},
+		{name: "underlined wide cell", cells: []layout.Cell{red(0x4e00, layout.CellUnderline), red(0, layout.CellUnderline)},
+			want: [][4]float32{{x, y, 2 * w, h}, underline(0), underline(1)}},
+		{name: "underline and strikethrough", cells: []layout.Cell{{Attrs: layout.CellUnderline | layout.CellStrikethrough, Fg: cellWhite}},
+			want: [][4]float32{underline(0), strike(0)}},
+		// The bounds stay those of the cell; the instance clip cuts them.
+		{name: "partly visible", cells: []layout.Cell{red(' ', 0), {}, red(' ', 0)}, clip: &layout.Rect{X: x, Y: y, W: float64(w) * 1.5, H: float64(h) / 2},
+			want: [][4]float32{{x, y, w, h}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p, err := NewPreparer(1024, 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			commands := cellCommand(f, &layout.CellGrid{Cols: len(tt.cells), Rows: 1, Cells: tt.cells})
+			if tt.clip != nil {
+				commands = []layout.Command{{Op: "clip-push", Rect: *tt.clip}, commands[0], {Op: "clip-pop"}}
+			}
+			frame, err := p.Prepare(commands, 1, 8000, 8000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			instances, _ := ListInstances(frame)
+			var got [][4]float32
+			for _, v := range instances {
+				if v.KindLayer[0] != 1 {
+					got = append(got, v.Bounds)
+				}
+				if tt.clip != nil {
+					r := physical(*tt.clip, 1) // whole physical pixels
+					if want := [4]float32{float32(r.X), float32(r.Y), float32(r.W), float32(r.H)}; v.Clip != want {
+						t.Errorf("clip = %v, want %v", v.Clip, want)
+					}
+				}
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("quads = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 // sameMask compares the atlas pixels two glyph instances show.
 func sameMask(a, b *Preparer, x, y vkdevice.Instance) bool {
 	pixels := func(p *Preparer, v vkdevice.Instance) (out []byte) {
