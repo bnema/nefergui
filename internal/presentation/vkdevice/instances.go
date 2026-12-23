@@ -37,13 +37,17 @@ func (f *Frame) uploadInstances(instances []Instance) error {
 	}
 	size := vulkan.DeviceSize(len(instances)) * vulkan.DeviceSize(unsafe.Sizeof(Instance{}))
 	if f.instances == nil || len(instances) > f.instances.capacity {
+		capacity := len(instances)
 		// record calls this only after Ready; the old buffer cannot be in GPU use.
 		if f.instances != nil {
 			f.instances.Close()
+			// Scrolling grows frames little by little: an eighth more keeps
+			// the next ones from replacing GPU memory each time.
+			capacity += capacity / 8
 		}
 		f.instances = &instanceBuffer{device: f.device}
 		b := f.instances
-		ci := vulkan.BufferCreateInfo{SType: vulkan.StructureTypeBufferCreateInfo, Size: size, Usage: vulkan.BufferUsageVertexBufferBit, SharingMode: vulkan.SharingModeExclusive}
+		ci := vulkan.BufferCreateInfo{SType: vulkan.StructureTypeBufferCreateInfo, Size: vulkan.DeviceSize(capacity) * vulkan.DeviceSize(unsafe.Sizeof(Instance{})), Usage: vulkan.BufferUsageVertexBufferBit, SharingMode: vulkan.SharingModeExclusive}
 		if err := vulkan.Check(f.device.Dispatch.CreateBuffer(f.device.Logical, &ci, nil, &b.Buffer)); err != nil {
 			return err
 		}
@@ -69,7 +73,7 @@ func (f *Frame) uploadInstances(instances []Instance) error {
 		if err := vulkan.Check(f.device.Dispatch.BindBufferMemory(f.device.Logical, b.Buffer, b.Memory, 0)); err != nil {
 			return err
 		}
-		b.capacity = len(instances)
+		b.capacity = capacity
 	}
 	ptr := &f.scratch.mapped
 	if err := vulkan.Check(f.device.Dispatch.MapMemory(f.device.Logical, f.instances.Memory, 0, size, 0, ptr)); err != nil {
