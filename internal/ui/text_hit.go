@@ -156,13 +156,14 @@ func (q textQuery) hit(scope *element, x, y float64) (TextHit, bool) {
 	var piece *element
 	var pieceResult *layout.Result
 	best = math.Inf(1)
+	bestRight := 0.0 // of the best piece, before its cut
 	q.pieces(scope, func(e *element, n *layout.Result) {
 		top, bottom := lineBand(n, mid)
 		if mid < top || mid >= bottom {
 			return
 		}
 		left, right := pieceSpan(e, n, mid)
-		hidden := 0.0
+		hidden, end := 0.0, right
 		if n.Cut { // only the part right of the pinned box shows
 			if right <= n.CutX {
 				hidden = 0.25 // visible text wins a tie
@@ -179,8 +180,9 @@ func (q textQuery) hit(scope *element, x, y float64) (TextHit, bool) {
 			d = x - right + 0.5
 		}
 		d += hidden
-		if d < best {
-			best, piece, pieceResult = d, e, n
+		// Cut pieces can tie at the edge: the one reaching furthest is nearest.
+		if d < best || d == best && n.Cut && end > bestRight {
+			best, bestRight, piece, pieceResult = d, end, e, n
 		}
 	})
 	if piece == nil {

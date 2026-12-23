@@ -18,6 +18,7 @@ vlrow>row{flex-shrink:0;width:40px} vlrow>text{flex-shrink:0;white-space:nowrap;
 type pinnedHarness struct {
 	*hscrollHarness
 	pinned, numbered bool
+	pieces           []string // texts of row 0, instead of the long one
 }
 
 func newPinned(t *testing.T, sheet string, pinned, numbered bool) *pinnedHarness {
@@ -41,6 +42,14 @@ func (h *pinnedHarness) view(f *Frame) {
 		gutter := row.Row(Pinned(h.pinned))
 		if h.numbered {
 			gutter.Spans("12", nil, TextOffset(100))
+		}
+		if i == 0 && h.pieces != nil {
+			base := 0
+			for _, s := range h.pieces {
+				row.Spans(s, nil, TextOffset(base))
+				base += len(s)
+			}
+			continue
 		}
 		row.Spans(strings.Repeat("word ", 30), nil, TextOffset(0))
 	}
@@ -122,6 +131,35 @@ func TestPinnedHitAndTextAt(t *testing.T) {
 				require.Equal(t, want, h.hit.Caret)
 				require.Positive(t, want)
 			}
+		})
+	}
+}
+
+// Two cuts can open at once; a run slotted before that node goes outside both.
+func TestPaintIndexNestedCuts(t *testing.T) {
+	r := newRuntime()
+	root := &element{identity: &identity{path: "root"}}
+	out := &layout.Output{Display: []layout.Command{
+		{Op: "clip-push"}, {Op: "clip-push"}, {Op: "rect", ID: "root"}, {Op: "clip-pop"}, {Op: "clip-pop"},
+	}}
+	r.indexPaint(root, out)
+	require.Equal(t, 0, r.paintIndex["root"].first)
+}
+
+// With every piece of a row hidden, TextAt clamps to the end of the last one.
+func TestPinnedTextAtAllHidden(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		x    float64
+	}{{"under the pinned box", 12}, {"right of the edge", 100}} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newPinned(t, pinnedSheet, true, false)
+			h.pieces = []string{"ab", "cd", "ef"}
+			h.at.x, h.at.y = tc.x, 10
+			h.build()
+			h.offsetBy(150)
+			require.True(t, h.ok)
+			require.Equal(t, 6, h.hit.Caret)
 		})
 	}
 }
