@@ -222,6 +222,54 @@ func TestPrepareCellsTextAfterRemovedGrid(t *testing.T) {
 	}
 }
 
+// An unchanged grid larger than the atlas does not rasterize its refused
+// characters again, and draws them once it has room.
+func TestPrepareCellsFullAtlasStopsRasterizing(t *testing.T) {
+	p, err := NewPreparer(128, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := cjkEngine(t)
+	g := cjkGrid(20, 10, 0x4e00)
+	commands := []layout.Command{cjkCommand(e, g, "grid", 800, 600)}
+	rasters := func() int {
+		t.Helper()
+		before := p.cellRasters
+		preparedText(t, p, 1, 0, 1, commands...)
+		return p.cellRasters - before
+	}
+	first := rasters()
+	if held := len(instanceGlyphs(t, p, commands)); held == 0 || held >= len(g.Cells)/2 || first > held+1 {
+		t.Fatalf("%d rasterized for %d drawn characters", first, held)
+	}
+	rasters() // the pages the first frame filled are now kept
+	for i := range 5 {
+		if n := rasters(); n != 0 {
+			t.Fatalf("frame %d: %d characters rasterized again", i, n)
+		}
+	}
+	// A change retries, at the cost of the one refusal.
+	g.Cells[len(g.Cells)-1].Rune = 0x5000
+	if n := rasters(); n > 1 {
+		t.Fatalf("%d rasterized after a change", n)
+	}
+}
+
+func instanceGlyphs(t *testing.T, p *Preparer, commands []layout.Command) (out [][4]float32) {
+	t.Helper()
+	frame, err := p.Prepare(commands, 1, 8000, 8000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instances, _ := ListInstances(frame)
+	for _, v := range instances {
+		if v.KindLayer[0] == 1 {
+			out = append(out, v.Bounds)
+		}
+	}
+	return out
+}
+
 // Text that does not fit in the atlas by itself still fails, with a grid too.
 func TestPrepareCellsKeepsTextAtlasErrors(t *testing.T) {
 	p, err := NewPreparer(64, 2)

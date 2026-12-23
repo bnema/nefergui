@@ -59,6 +59,11 @@ type Preparer struct {
 	// limited to all but one, which stays for text; a single page is shared,
 	// grids getting what text leaves of it.
 	cellPages uint64
+	// cellFull is set once the atlas refused a character in this frame: no
+	// other one is rasterized until the next.
+	cellFull bool
+	// cellRasters counts the characters grids rasterized.
+	cellRasters int
 }
 
 // NewPreparer bounds the grayscale glyph atlas. Call Prepare synchronously with
@@ -194,7 +199,7 @@ func (p *Preparer) PrepareInto(quads []Quad, commands []layout.Command, scale fl
 	}
 	p.Atlas.BeginFrame()
 	p.frame++
-	p.cellPages = 0
+	p.cellPages, p.cellFull = 0, false
 	defer p.dropGrids()
 	// Bound the initial reservation; larger visible frames grow through
 	// append after culling.

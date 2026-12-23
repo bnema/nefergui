@@ -286,7 +286,7 @@ func TestPrepareCellsKeepsRowOfOversizedGlyph(t *testing.T) {
 		if _, err := p.Prepare(cellCommand(cellFont(t), g), 1, 8000, 8000); err != nil {
 			t.Fatal(err)
 		}
-		if !p.grids[cellKey{grid: g}].rows[0].valid {
+		if p.grids[cellKey{grid: g}].rows[0].missing {
 			t.Errorf("%q: the row will be rebuilt every frame", r)
 		}
 	}

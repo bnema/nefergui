@@ -29,6 +29,7 @@ type cellCache struct {
 	place     cellPlace
 	evictions uint64 // of the atlas when the rows were last checked
 	frame     uint64 // last frame that drew the grid
+	tried     cellRoom
 	cells     []layout.Cell
 	rows      []cellRow
 }
@@ -47,7 +48,15 @@ type cellPlace struct {
 type cellRow struct {
 	back, front []vkdevice.Instance // backgrounds; glyphs and line decorations
 	pages       uint64              // atlas pages of the glyphs
-	valid       bool                // false also while the full atlas misses a glyph
+	valid       bool                // the quads match the cells and may be drawn
+	missing     bool                // the full atlas refused some glyphs
+}
+
+// cellRoom is what decides whether the atlas has room for new characters: an
+// unchanged row that misses some is only rebuilt when it differs.
+type cellRoom struct {
+	evictions    uint64
+	used, claims uint64 // pages used by the frame, and by its grids
 }
 
 // cells appends the quads of a grid: all backgrounds first, then the glyphs and
@@ -108,13 +117,16 @@ func (p *Preparer) cells(quads []Quad, id string, c *layout.CellPaint, box layou
 		}
 	}
 	line := math.Max(1, math.Round(size/14))
+	room := cellRoom{p.Atlas.Evictions(), p.Atlas.Used(), p.cellPages}
+	retry := room != cache.tried
+	cache.tried = room
 	for y := range cache.rows {
-		if row := &cache.rows[y]; !row.valid {
+		if row := &cache.rows[y]; !row.valid || row.missing && retry {
 			complete, err := p.cellRow(row, cache.cells[y*g.Cols:(y+1)*g.Cols], origin.Y+float64(y*m.Height), &place, m, line)
 			if err != nil {
 				return nil, err
 			}
-			row.valid = complete
+			row.valid, row.missing = true, !complete
 		}
 	}
 	cache.evictions, cache.frame = p.Atlas.Evictions(), p.frame
@@ -259,7 +271,9 @@ func (p *Preparer) cellInsert(key text.Key, mask text.Mask) (place text.Placemen
 	place, err := p.Atlas.InsertIn(key, mask, allowed)
 	if err != nil {
 		size := mask.Alpha.Rect.Size()
-		return text.Placement{Page: -1}, max(size.X, size.Y)+2 <= p.Atlas.Size // with padding
+		full = max(size.X, size.Y)+2 <= p.Atlas.Size // with padding
+		p.cellFull = p.cellFull || full
+		return text.Placement{Page: -1}, full
 	}
 	if place.Page >= 0 {
 		p.claimPages(1 << place.Page)
@@ -282,6 +296,10 @@ func (p *Preparer) cellGlyph(f *text.CellFont, cell *layout.Cell, size float64) 
 	if place, ok := p.cellLookup(key); ok {
 		return place, false, nil
 	}
+	if p.cellFull {
+		return text.Placement{Page: -1}, true, nil
+	}
+	p.cellRasters++
 	mask, err := text.Rasterize(g.Face, key)
 	if err != nil {
 		mask = text.Mask{Alpha: image.NewAlpha(image.Rectangle{})}
