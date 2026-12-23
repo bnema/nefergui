@@ -162,6 +162,9 @@ type Node struct {
 	// negative values are 0.
 	FixedW, FixedH       float64
 	HasFixedW, HasFixedH bool
+	// MinW, when positive, is a minimum border-box width set from code. The
+	// node still fills its parent when that is wider.
+	MinW float64
 	// Spans, on a Text node, color rune ranges of Content. They must be
 	// sorted and must not overlap; text outside every span keeps the style
 	// color, and a cluster takes the color of its first rune. Paint emits one
@@ -961,6 +964,9 @@ func (c context) place(n *Node, x, y, availableW, availableH float64, forcedW, f
 		w = boxBound(w, s.MinWidth, s.MaxWidth, availableW, insetW, borderBox)
 	}
 	w = safe(math.Max(w, insetW))
+	if n.MinW > w {
+		w = safe(n.MinW)
+	}
 	contentW := safe(w - insetW)
 	measureW := contentW
 	if n.Kind == Text && n.NoWrap && n.EditorScroll {

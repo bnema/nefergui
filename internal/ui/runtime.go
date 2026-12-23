@@ -277,9 +277,10 @@ func (r *runtime) Build(view func(*Frame)) bool {
 		if viewportChanged {
 			f.wake = f.now
 		}
+		widened := widenVirtualLists(f.virtuals, &out)
 		caret := r.scrollCaret(f.root, &out)
 		highlight := r.scrollHighlights(f.menus, &out)
-		if revealed := r.scrollReveals(f.reveals, &out); caret || highlight || revealed || viewportChanged {
+		if revealed := r.scrollReveals(f.reveals, &out); caret || highlight || revealed || viewportChanged || widened {
 			input = r.layoutTree(f.root)
 			out, err = layout.Layout(input, opts)
 			if err != nil {
