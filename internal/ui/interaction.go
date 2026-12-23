@@ -1050,7 +1050,7 @@ func (r *runtime) apply(in platformInput) {
 						changed = true
 					}
 				case "return", "kp_enter":
-					if e.typ == "textarea" {
+					if e.typ == "textarea" && !in.Ctrl {
 						if !r.composing(e.identity) {
 							r.pending = append(r.pending, inputEvent{Target: e.identity, Kind: "text", Text: "\n"})
 							changed = true
