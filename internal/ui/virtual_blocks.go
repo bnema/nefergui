@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 
+	"bnema.dev/nefergui/internal/css"
 	"bnema.dev/nefergui/internal/layout"
 )
 
@@ -248,6 +249,30 @@ func (m virtualMapping) window(s float64) (o float64, v virtualItems, spacer flo
 		spacer = math.Max(0, s+m.start(v)-o)
 	}
 	return o, v, spacer
+}
+
+// percentHeights reports a percentage height, which a block cannot have: the
+// list's content is as tall as its blocks, so the block would grow with itself.
+func percentHeights(s *css.Style) bool {
+	return s.Height.Unit == "%" || s.MinHeight.Unit == "%" || s.MaxHeight.Unit == "%" || s.FlexBasis.Unit == "%"
+}
+
+// withoutPercentHeights is a copy of s where those count as unset.
+func withoutPercentHeights(s *css.Style) *css.Style {
+	c := *s
+	if c.Height.Unit == "%" {
+		c.Height = css.Length{Unit: "auto"}
+	}
+	if c.MinHeight.Unit == "%" {
+		c.MinHeight = css.Length{}
+	}
+	if c.MaxHeight.Unit == "%" {
+		c.MaxHeight = css.Length{}
+	}
+	if c.FlexBasis.Unit == "%" {
+		c.FlexBasis = css.Length{Unit: "auto"}
+	}
+	return &c
 }
 
 // keptBlock is the block holding the keyboard focus in the list box, or -1.

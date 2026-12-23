@@ -171,9 +171,8 @@ type Node struct {
 	PinRows, Pinned bool
 	// BlockScroller marks a virtual body scroller with blocks. A ViewportW
 	// descendant is as wide as its content box, less the own margins, and does
-	// not move with its horizontal scroll. Its percentage height, min-height,
-	// max-height and flex-basis count as unset: the body is as tall as the
-	// blocks in it.
+	// not move with its horizontal scroll. The body is as tall as the blocks in
+	// it, so the caller must not give one a percentage height.
 	BlockScroller, ViewportW bool
 	// OffFlow lays the node of a block or flex column container out past its bottom, where
 	// the container's scroller clips it: it takes no room and adds no size.
@@ -611,22 +610,7 @@ func newContext(options Options) context {
 
 func style(n *Node) css.Style {
 	if n.Style != nil {
-		s := *n.Style
-		if n.ViewportW {
-			if s.Height.Unit == "%" {
-				s.Height = css.Length{Unit: "auto"}
-			}
-			if s.MinHeight.Unit == "%" {
-				s.MinHeight = css.Length{}
-			}
-			if s.MaxHeight.Unit == "%" {
-				s.MaxHeight = css.Length{}
-			}
-			if s.FlexBasis.Unit == "%" {
-				s.FlexBasis = css.Length{Unit: "auto"}
-			}
-		}
-		return s
+		return *n.Style
 	}
 	return css.Style{Display: css.KeywordBlock, OverflowX: css.KeywordVisible, OverflowY: css.KeywordVisible, FlexShrink: 1}
 }

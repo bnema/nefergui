@@ -171,6 +171,9 @@ func (r *runtime) layoutTree(e *element) *layout.Node {
 	n.MinW = e.minW
 	n.BlockScroller = e.typ == "virtuallist" && e.bstate != nil
 	n.ViewportW, n.OffFlow = e.typ == "vlblock", e.parked
+	if n.ViewportW && n.Style != nil && percentHeights(n.Style) {
+		n.Style = withoutPercentHeights(n.Style)
+	}
 	n.PinRows, n.Pinned = scrollsRowsX(e), e.pinned
 	n.Anchor, n.HasAnchor = e.anchor, e.hasAnchor
 	n.NoHit = e.layerKind == layerTooltip
