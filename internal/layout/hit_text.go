@@ -76,20 +76,7 @@ func HitText(r *Result, s string, align css.Keyword, x, y float64) (cell, caret 
 		gs := run.Glyphs
 		for i := 0; i < len(gs); {
 			c := gs[i].Cluster
-			low, high := math.Inf(1), math.Inf(-1)
-			j := i
-			for ; j < len(gs) && gs[j].Cluster == c; j++ {
-				low = math.Min(low, gs[j].X)
-				high = math.Max(high, gs[j].X+gs[j].Advance)
-			}
-			// The cluster's runes end at the next cluster in logical order:
-			// the following group in LTR, the preceding one in RTL.
-			next := run.End
-			if runRTL && i > 0 {
-				next = gs[i-1].Cluster
-			} else if !runRTL && j < len(gs) {
-				next = gs[j].Cluster
-			}
+			j, low, high, next := clusterAt(run, i)
 			i = j
 			low, high = low+origin, high+origin
 			if x >= high {
@@ -115,6 +102,77 @@ func HitText(r *Result, s string, align css.Keyword, x, y float64) (cell, caret 
 		}
 	}
 	return edge(true) // x in a gap after the last glyph
+}
+
+// clusterAt describes the glyph cluster of run starting at glyph i: the
+// index past it, its x extent from the line origin, and the rune after it.
+// The cluster's runes end at the next cluster in logical order: the following
+// group in LTR, the preceding one in RTL.
+func clusterAt(run *text.Run, i int) (j int, low, high float64, next int) {
+	gs := run.Glyphs
+	low, high = math.Inf(1), math.Inf(-1)
+	for j = i; j < len(gs) && gs[j].Cluster == gs[i].Cluster; j++ {
+		low = math.Min(low, gs[j].X)
+		high = math.Max(high, gs[j].X+gs[j].Advance)
+	}
+	next = run.End
+	if rtl := run.Direction == di.DirectionRTL; rtl && i > 0 {
+		next = gs[i-1].Cluster
+	} else if !rtl && j < len(gs) {
+		next = gs[j].Cluster
+	}
+	return j, low, high, next
+}
+
+// CharSpan is the x extent, in the same space as r's boxes, of the character
+// at byte offset of s, the text r was laid out from. At or past the end of
+// the text both are the x of the caret after its last character. It is the
+// counterpart of HitText and does not allocate.
+func CharSpan(r *Result, s string, align css.Keyword, offset int) (left, right float64) {
+	if r == nil || len(r.Lines) == 0 {
+		return 0, 0
+	}
+	offset = max(0, min(offset, len(s)))
+	for offset > 0 && offset < len(s) && !utf8.RuneStart(s[offset]) {
+		offset--
+	}
+	k := utf8.RuneCountInString(s[:offset])
+	li := 0
+	for ; li < len(r.Lines)-1; li++ {
+		if _, end := lineRunes(&r.Lines[li]); k < end {
+			break
+		}
+	}
+	line := &r.Lines[li]
+	origin := LineOrigin(r, align, line)
+	cur := runeCursor{s: s}
+	for ri := range line.Runs {
+		run := &line.Runs[ri]
+		for i := 0; i < len(run.Glyphs); {
+			c := run.Glyphs[i].Cluster
+			j, low, high, next := clusterAt(run, i)
+			i = j
+			if k < c || k >= next {
+				continue
+			}
+			bases := cur.countBases(c, next)
+			under := 0
+			for under+1 < bases && cur.nthBase(c, next, under+1) <= k {
+				under++
+			}
+			if run.Direction == di.DirectionRTL {
+				under = bases - 1 - under
+			}
+			part := (high - low) / float64(bases)
+			left = origin + low + float64(under)*part
+			return left, left + part
+		}
+	}
+	end := origin + line.Width
+	if line.Direction == di.DirectionRTL {
+		end = origin
+	}
+	return end, end
 }
 
 // lineRunes is the rune range [start, end] covered by line's runs.
