@@ -122,9 +122,8 @@ func quadCapacity(commands []layout.Command) int {
 // reach of its pen position: testing that before the atlas lookup makes clipped
 // text, like the hidden rows of a long scrolled menu, cost a few compares per
 // glyph.
-func inReach(x, y, size, advance, scale float64, clip layout.Rect) bool {
-	reach := glyphReach * size * scale
-	return !(y+reach <= clip.Y || y-reach >= clip.Y+clip.H || x+reach+advance*scale <= clip.X || x-reach >= clip.X+clip.W)
+func inReach(x, y, reach, advance float64, clip layout.Rect) bool {
+	return !(y+reach <= clip.Y || y-reach >= clip.Y+clip.H || x+reach+advance <= clip.X || x-reach >= clip.X+clip.W)
 }
 
 // textGlyph returns the atlas placement of a glyph of ordinary text.
@@ -158,9 +157,10 @@ func (p *Preparer) reserveText(commands []layout.Command, scale float64, clip la
 				if run.Face == nil || run.FaceID != run.Face.ID || run.Size <= 0 {
 					continue
 				}
+				reach := glyphReach * run.Size * scale
 				for _, glyph := range run.Glyphs {
 					x, y := glyph.X*scale, glyph.Y*scale
-					if !inReach(x, y, run.Size, glyph.Advance, scale, clip) {
+					if !inReach(x, y, reach, glyph.Advance*scale, clip) {
 						continue
 					}
 					key, err := text.GlyphKey(run.Face, font.GID(glyph.ID), run.Size*scale, x, run.Face.Variations)
@@ -255,9 +255,10 @@ func (p *Preparer) prepare(quads []Quad, commands []layout.Command, scale float6
 				if run.Face == nil || run.FaceID != run.Face.ID || run.Size <= 0 {
 					return Frame{}, fmt.Errorf("render: missing or mismatched face for %q", cmd.ID)
 				}
+				reach := glyphReach * run.Size * scale
 				for _, glyph := range run.Glyphs {
 					x, y := glyph.X*scale, glyph.Y*scale
-					if !inReach(x, y, run.Size, glyph.Advance, scale, clip) {
+					if !inReach(x, y, reach, glyph.Advance*scale, clip) {
 						continue
 					}
 					key, err := text.GlyphKey(run.Face, font.GID(glyph.ID), run.Size*scale, x, run.Face.Variations)
