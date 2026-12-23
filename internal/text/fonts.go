@@ -331,6 +331,10 @@ type Face struct {
 	// it was tried, cmap staying nil when it could not be read.
 	cmap     font.Cmap
 	cmapRead bool
+	// extents are the line metrics of a face drawn from Raster alone, in font
+	// units, hasExtents reporting that the font has them.
+	extents    font.FontExtents
+	hasExtents bool
 }
 
 // variationHash returns VariationHash(f.Variations), cached by WithVariations
@@ -603,9 +607,7 @@ func (f *Face) ready() bool {
 		return false
 	}
 	data, err := io.ReadAll(io.LimitReader(reader, maxFontBytes+1))
-	if closeErr := reader.Close(); closeErr != nil {
-		f.catalog.Diagnostics = append(f.catalog.Diagnostics, fmt.Errorf("font %s close: %w", f.path, closeErr))
-	}
+	f.closeFont(reader)
 	if err == nil && len(data) > maxFontBytes {
 		err = fmt.Errorf("font exceeds %d byte limit", maxFontBytes)
 	}

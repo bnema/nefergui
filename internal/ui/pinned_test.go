@@ -18,7 +18,8 @@ vlrow>row{flex-shrink:0;width:40px} vlrow>text{flex-shrink:0;white-space:nowrap;
 type pinnedHarness struct {
 	*hscrollHarness
 	pinned, numbered bool
-	pieces           []string // texts of row 0, instead of the long one
+	pieces           []string  // texts of row 0, instead of the long one
+	grid             *CellGrid // drawn in each row instead of the text
 }
 
 func newPinned(t *testing.T, sheet string, pinned, numbered bool) *pinnedHarness {
@@ -42,6 +43,10 @@ func (h *pinnedHarness) view(f *Frame) {
 		gutter := row.Row(Pinned(h.pinned))
 		if h.numbered {
 			gutter.Spans("12", nil, TextOffset(100))
+		}
+		if h.grid != nil {
+			row.Cells(h.grid)
+			continue
 		}
 		if i == 0 && h.pieces != nil {
 			base := 0
@@ -172,6 +177,42 @@ func TestDeferredPaintOfCutNodeIsClipped(t *testing.T) {
 	require.Equal(t, "clip-push", r.paintCmds[0].Op)
 	require.Equal(t, layout.CutClip(n), r.paintCmds[0].Rect)
 	require.Equal(t, "clip-pop", r.paintCmds[2].Op)
+}
+
+// A grid beside a pinned box is painted inside the pinned cut clip, with or
+// without paint of its own.
+func TestPinnedCellsClip(t *testing.T) {
+	const sheet = pinnedSheet + ` vlrow>cells{flex-shrink:0;width:300px;height:20px}`
+	for _, tc := range []struct{ name, sheet string }{
+		{"grid only", sheet},
+		{"with background", sheet + ` vlrow>cells{background:#00ff00}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newPinned(t, tc.sheet, true, true)
+			h.grid = &CellGrid{Cols: 1, Rows: 1, Cells: []Cell{{Rune: 'x'}}}
+			h.build()
+			h.offsetBy(100)
+			_, body := h.parts()
+			require.True(t, body.Cut)
+			// The innermost cut clip still open at the grid's command.
+			var clips []layout.Command
+			grids := 0
+			for _, c := range h.r.output.Display {
+				switch {
+				case c.Op == "clip-push":
+					clips = append(clips, c)
+				case c.Op == "clip-pop":
+					clips = clips[:len(clips)-1]
+				case c.Op == "cells" && c.ID == body.ID:
+					grids++
+					require.NotEmpty(t, clips)
+					require.Empty(t, clips[len(clips)-1].ID, "not a cut clip")
+					require.Equal(t, layout.CutClip(body), clips[len(clips)-1].Rect)
+				}
+			}
+			require.Equal(t, 1, grids)
+		})
+	}
 }
 
 func TestPinnedWiderThanViewport(t *testing.T) {

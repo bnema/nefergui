@@ -67,7 +67,7 @@ func (b *ListBuffer) Release() {
 // drawn reports whether the operation draws an instance.
 func drawn(op string) bool {
 	switch op {
-	case "rect", "selection", "caret", "preedit-underline", "preedit-caret", "glyph", "border", "outline", "shadow", "image":
+	case "rect", "selection", "caret", "preedit-underline", "preedit-caret", "glyph", "border", "outline", "shadow", "image", "cells":
 		return true
 	}
 	return false
@@ -86,7 +86,11 @@ func listBatches(frame Frame, out []vkdevice.Instance, batches []vkdevice.Batch,
 		if !drawn(op) {
 			continue
 		}
-		drawCount++
+		if op == "cells" {
+			drawCount += len(*frame.Quads[i].Cells)
+		} else {
+			drawCount++
+		}
 		if op == "image" {
 			batchCount++
 			open = false
@@ -112,6 +116,14 @@ func listBatches(frame Frame, out []vkdevice.Instance, batches []vkdevice.Batch,
 		q := &frame.Quads[i]
 		if !drawn(q.Op) {
 			stats.Skipped[q.Op]++
+			continue
+		}
+		if q.Op == "cells" {
+			if len(batches) == 0 || batches[len(batches)-1].Source != nil {
+				batches = append(batches, vkdevice.Batch{First: uint32(len(out))})
+			}
+			batches[len(batches)-1].Count += uint32(len(*q.Cells))
+			out = append(out, *q.Cells...)
 			continue
 		}
 		if q.Op == "image" {

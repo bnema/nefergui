@@ -56,6 +56,7 @@ type Frame struct {
 	virtuals      []virtualRef    // virtual lists built this frame, checked after layout
 	splits        []splitRef      // split panes built this frame, checked after layout
 	scrollReqs    []scrollRequest // Rows scroll calls, applied at commit
+	cells         []cellRef       // Cells calls of this frame, checked after layout
 	hasFocusReq   bool            // an element was built with RequestFocus(true)
 	keys          []KeyPress      // unconsumed key presses, see Keys
 	dialogs       int             // Dialog calls so far; unkeyed dialog index
@@ -114,6 +115,7 @@ type element struct {
 	password      bool
 	imageSize     layout.Size
 	image         image.Image
+	grid          *CellGrid // cells: borrowed until the next view call
 	level         int
 	rect          layout.Rect // absolute geometry, see Node.Rect
 	hasRect       bool

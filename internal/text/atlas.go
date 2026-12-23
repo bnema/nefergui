@@ -27,6 +27,9 @@ type atlasPage struct {
 	generation uint64
 }
 
+// ErrAtlasFull reports that every page is in use by the current frame.
+var ErrAtlasFull = errors.New("atlas full: all pages used this frame")
+
 // Atlas owns fixed-size monochrome pages. One pixel padding isolates bilinear samples.
 // It is not concurrent-safe; call BeginFrame before inserting a new frame and drain Uploads
 // before displaying that frame. An active page is never evicted within the same frame.
@@ -40,6 +43,7 @@ type Atlas struct {
 	entries        map[Key]atlasEntry
 	frame          uint64
 	dirty          map[int]image.Rectangle
+	evictions      uint64
 	empty          int // cached empty-glyph entries, bounded by maxEmptyGlyphs
 }
 
@@ -54,6 +58,47 @@ func NewAtlas(size, maxPages int) (*Atlas, error) {
 	return &Atlas{Size: size, MaxPages: maxPages, entries: map[Key]atlasEntry{}, dirty: map[int]image.Rectangle{}, frame: 1}, nil
 }
 func (a *Atlas) BeginFrame() { a.frame++ }
+
+// Evictions counts the pages evicted so far. A placement stays valid while it
+// does not change, or while Touch keeps its page in use.
+func (a *Atlas) Evictions() uint64 { return a.evictions }
+
+// Used is the bit set of the pages the current frame uses.
+func (a *Atlas) Used() (pages uint64) {
+	for i := range a.pages {
+		if a.pages[i].generation == a.frame {
+			pages |= 1 << i
+		}
+	}
+	return pages
+}
+
+// Peek is Lookup without marking the page as used.
+func (a *Atlas) Peek(k Key) (Placement, bool) {
+	e, ok := a.entries[k]
+	return e.placement, ok
+}
+
+// Clear empties every page, which counts as an eviction: placements handed out
+// before are invalid.
+func (a *Atlas) Clear() {
+	for i := range a.pages {
+		a.pages[i] = atlasPage{pixels: make([]byte, a.Size*a.Size)}
+		a.markDirty(i, image.Rect(0, 0, a.Size, a.Size))
+		a.evictions++
+	}
+	clear(a.entries)
+	a.empty = 0
+}
+
+// Touch marks the pages of a bit set as used by the current frame.
+func (a *Atlas) Touch(pages uint64) {
+	for i := range a.pages {
+		if pages&(1<<i) != 0 {
+			a.pages[i].generation = a.frame
+		}
+	}
+}
 
 // PagesUsed reports the number of allocated atlas pages.
 func (a *Atlas) PagesUsed() int { return len(a.pages) }
@@ -108,10 +153,18 @@ func (a *Atlas) Lookup(k Key) (Placement, bool) {
 	return e.placement, true
 }
 func (a *Atlas) Insert(k Key, m Mask) (Placement, error) {
+	return a.InsertIn(k, m, ^uint64(0))
+}
+
+// InsertIn is Insert returning a placement on a page of the bit set pages: a
+// glyph cached elsewhere is copied there, and the old copy stays valid for
+// those that hold it.
+func (a *Atlas) InsertIn(k Key, m Mask, pages uint64) (Placement, error) {
 	if m.Alpha == nil || m.Alpha.Rect.Min != image.Pt(0, 0) || m.Alpha.Stride < m.Alpha.Rect.Dx() || len(m.Alpha.Pix) < m.Alpha.Stride*m.Alpha.Rect.Dy() {
 		return Placement{}, errors.New("invalid mask")
 	}
-	if p, ok := a.Lookup(k); ok {
+	if p, ok := a.Peek(k); ok && (p.Page < 0 || pages&(1<<p.Page) != 0) {
+		p, _ = a.Lookup(k)
 		return p, nil
 	}
 	w, h := m.Alpha.Rect.Dx(), m.Alpha.Rect.Dy()
@@ -137,6 +190,9 @@ func (a *Atlas) Insert(k Key, m Mask) (Placement, error) {
 	chosen := -1
 	var x, y int
 	for i := range a.pages {
+		if pages&(1<<i) == 0 {
+			continue
+		}
 		if xx, yy, ok := a.position(&a.pages[i], w+2, h+2); ok {
 			chosen = i
 			x = xx
@@ -145,20 +201,21 @@ func (a *Atlas) Insert(k Key, m Mask) (Placement, error) {
 		}
 	}
 	if chosen < 0 {
-		if len(a.pages) < a.MaxPages {
+		if len(a.pages) < a.MaxPages && pages&(1<<len(a.pages)) != 0 {
 			chosen = len(a.pages)
 			a.pages = append(a.pages, atlasPage{pixels: make([]byte, a.Size*a.Size)})
 		} else {
 			oldest := uint64(^uint64(0))
 			for i, p := range a.pages {
-				if p.generation < a.frame && p.generation < oldest {
+				if pages&(1<<i) != 0 && p.generation < a.frame && p.generation < oldest {
 					oldest = p.generation
 					chosen = i
 				}
 			}
 			if chosen < 0 {
-				return Placement{}, errors.New("atlas full: all pages used this frame")
+				return Placement{}, ErrAtlasFull
 			}
+			a.evictions++
 			for key, e := range a.entries {
 				if e.placement.Page == chosen {
 					delete(a.entries, key)
