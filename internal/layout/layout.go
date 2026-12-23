@@ -169,6 +169,13 @@ type Node struct {
 	// horizontally, a Pinned first child of one of its flex rows stays in
 	// place and the row's later children are cut at its right edge.
 	PinRows, Pinned bool
+	// BlockScroller marks a virtual body scroller with blocks. A ViewportW
+	// descendant is as wide as its content box, less the own margins, and does
+	// not move with its horizontal scroll.
+	BlockScroller, ViewportW bool
+	// OffFlow lays the node of a block or flex column container out past its bottom, where
+	// the container's scroller clips it: it takes no room and adds no size.
+	OffFlow bool
 	// Spans, on a Text node, color rune ranges of Content. They must be
 	// sorted and must not overlap; text outside every span keeps the style
 	// color, and a cluster takes the color of its first rune. Paint emits one
@@ -578,9 +585,10 @@ func (c context) display(root *Node, tree *Result) []Command {
 }
 
 type context struct {
-	options Options
-	arena   *Arena  // storage for results and display; never nil
-	tree    *Result // placed root, set before layers for anchor lookup
+	viewportW float64 // content width of the nearest BlockScroller
+	options   Options
+	arena     *Arena  // storage for results and display; never nil
+	tree      *Result // placed root, set before layers for anchor lookup
 }
 
 // newContext recycles options.Arena, or uses a fresh one.
@@ -718,7 +726,7 @@ func (c context) measureChildren(n *Node, st css.Style, w float64, depth int) (S
 		items = c.arena.flexItems.take(len(n.Children))
 	}
 	for _, child := range n.Children {
-		if child == nil || child.Kind == Layer || style(child).Display == css.KeywordNone {
+		if child == nil || child.Kind == Layer || child.OffFlow || style(child).Display == css.KeywordNone {
 			continue
 		}
 		if n.Kind == Stack && child.HasRect {
@@ -950,7 +958,9 @@ func (c context) place(n *Node, x, y, availableW, availableH float64, forcedW, f
 	h, explicitH := length(s.Height, availableH)
 	borderBox := s.BoxSizing == css.KeywordBorderBox
 	// Forced flex lengths are border-box; authored dimensions and constraints use box-sizing.
-	if forcedW != nil {
+	if n.ViewportW && c.viewportW > 0 {
+		w, explicitW = safe(c.viewportW-margin.horizontal()), true
+	} else if forcedW != nil {
 		w, explicitW = *forcedW, true
 	} else if n.HasFixedW {
 		w, explicitW = safe(n.FixedW), true
@@ -1017,6 +1027,9 @@ func (c context) place(n *Node, x, y, availableW, availableH float64, forcedW, f
 	r := c.arena.results.one(Result{ID: n.ID, Kind: n.Kind, Border: Rect{coord(x + margin.Left), coord(y + margin.Top), w, h}, Margin: margin, Padding: padding, BorderWidths: border, Lines: lines, NoHit: n.NoHit})
 	r.Content = Rect{coord(r.Border.X + border.Left + padding.Left), coord(r.Border.Y + border.Top + padding.Top), contentW, safe(h - insetH)}
 	r.ContentSize = Size{measured.W, measured.H}
+	if n.BlockScroller {
+		c.viewportW = contentW
+	}
 	// Block and stack auto heights depend on their children's envelopes.
 	flex := s.Display == css.KeywordFlex && n.Kind != Layer
 	if flex {
@@ -1068,6 +1081,9 @@ func (c context) place(n *Node, x, y, availableW, availableH float64, forcedW, f
 		if n.PinRows && r.ScrollX > 0 {
 			pinRows(n, r)
 		}
+		if n.BlockScroller && r.ScrollX > 0 {
+			holdBlocks(n, r)
+		}
 	}
 	return r, nil
 }
@@ -1108,6 +1124,12 @@ func (c context) children(n *Node, r *Result, s css.Style, depth int) error {
 		stacked := n.Kind == Stack || n.Kind == Layer
 		anchored := n.Kind == Layer && ch.HasAnchor
 		absolute := stacked && ch.HasRect || anchored
+		if ch.OffFlow {
+			if err := c.placeOffFlow(n, r, ch, depth); err != nil {
+				return err
+			}
+			continue
+		}
 		var rect Rect
 		if anchored {
 			rect, err = c.anchor(ch, r)
@@ -1147,6 +1169,28 @@ func (c context) children(n *Node, r *Result, s css.Style, depth int) error {
 		}
 	}
 	return nil
+}
+
+// placeOffFlow places ch past the bottom of r, adding nothing to its sizes.
+// The result keeps ch's place among its siblings'.
+func (c context) placeOffFlow(n *Node, r *Result, ch *Node, depth int) error {
+	child, err := c.place(ch, r.Content.X, coord(r.Content.Y+r.Content.H+offFlowGap), r.Content.W, r.Content.H, nil, nil, depth+1)
+	if child == nil {
+		return err
+	}
+	at := 0 // results of the siblings before ch
+	for _, sibling := range n.Children {
+		if sibling == ch {
+			break
+		}
+		if at < len(r.Children) && sibling != nil && r.Children[at].ID == sibling.ID {
+			at++
+		}
+	}
+	r.Children = c.appendChild(r.Children, child, len(n.Children))
+	copy(r.Children[at+1:], r.Children[at:])
+	r.Children[at] = child
+	return err
 }
 
 // anchor returns the absolute border box of ch, an anchored child of layer r.
@@ -1438,7 +1482,7 @@ func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int
 			}
 			continue
 		}
-		if ch == nil || style(ch).Display == css.KeywordNone {
+		if ch == nil || ch.OffFlow || style(ch).Display == css.KeywordNone {
 			continue
 		}
 		st := style(ch)
@@ -1464,7 +1508,11 @@ func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int
 		}
 		// Measure at the width the item's content gets, as measureChildren
 		// does, so both paths size a nested row the same way.
-		measured, _, err := c.intrinsicDepth(ch, itemMeasureWidth(ch, st, r.Content.W, m.horizontal(), inW, row), 1)
+		available := r.Content.W
+		if ch.ViewportW && c.viewportW > 0 {
+			available = c.viewportW
+		}
+		measured, _, err := c.intrinsicDepth(ch, itemMeasureWidth(ch, st, available, m.horizontal(), inW, row), 1)
 		if err != nil {
 			return err
 		}
@@ -1513,6 +1561,9 @@ func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int
 		if hasCross {
 			it.cross = safe(fixedCross)
 			it.autoCross = false
+		}
+		if ch.ViewportW {
+			it.grow, it.shrink = 0, 0 // a block keeps its measured height
 		}
 		items = append(items, it)
 	}
@@ -1609,6 +1660,13 @@ func (c context) flex(n *Node, r *Result, s css.Style, definiteH bool, depth int
 			pos += main + it.marginMain + spacing
 		}
 		crossPos += lineCross + crossGap
+	}
+	for _, ch := range n.Children {
+		if ch != nil && ch.OffFlow {
+			if err := c.placeOffFlow(n, r, ch, depth); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

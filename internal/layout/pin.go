@@ -19,7 +19,7 @@ func pinRows(n *Node, r *Result) {
 		}
 		res := placed.Children[j]
 		j++
-		if len(row.Children) == 0 || len(res.Children) == 0 {
+		if row.ViewportW || len(row.Children) == 0 || len(res.Children) == 0 {
 			continue
 		}
 		first, pinned := row.Children[0], res.Children[0]
@@ -36,6 +36,29 @@ func pinRows(n *Node, r *Result) {
 		for _, sibling := range res.Children[1:] {
 			cut(sibling, edge)
 		}
+	}
+}
+
+// offFlowGap separates an OffFlow node from its container, so that no
+// viewport over the container reaches it.
+const offFlowGap = 1 << 16
+
+// holdBlocks moves the ViewportW children of a horizontally scrolled virtual
+// body back to their unscrolled x. It does not allocate.
+func holdBlocks(n *Node, r *Result) {
+	if len(n.Children) == 0 || len(r.Children) == 0 {
+		return
+	}
+	body, placed := n.Children[0], r.Children[0]
+	j := 0
+	for _, child := range body.Children {
+		if child == nil || j >= len(placed.Children) || placed.Children[j].ID != child.ID {
+			continue
+		}
+		if child.ViewportW {
+			shift(placed.Children[j], r.ScrollX, 0)
+		}
+		j++
 	}
 }
 
