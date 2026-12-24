@@ -1,3 +1,4 @@
+// Deprecated: use bnema.dev/libnefer/gui.
 module bnema.dev/nefergui
 
 go 1.27

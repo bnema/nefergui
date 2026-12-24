@@ -1,5 +1,8 @@
 # NeferGUI
 
+> [!IMPORTANT]
+> **Deprecated: use [`bnema.dev/libnefer/gui`](https://git.bnema.dev/libnefer).** The renderer, its test helpers and the examples are in `bnema.dev/libnefer/gui`. The package that hosts it on a Wayland surface is `bnema.dev/libnefer/gui/host`. This module gets no more changes; its published versions stay available.
+
 A pure-Go GUI renderer for Linux: build your view from the current model, style it with CSS, and draw it with Vulkan into DMA-BUF buffers. Controls return events during the view call. No cgo required.
 
 NeferGUI imports no Wayland library. Your application owns the Wayland client (connection, surface, linux-dmabuf feedback, buffer import, seat events) and drives a `Renderer`. [bnema.dev/neferclient](https://github.com/bnema/neferclient) is a client toolkit built for this, and its `bnema.dev/neferclient/gui` package hosts a `Renderer` on a neferclient surface: it builds the renderer from dmabuf feedback, presents frames and forwards input, the cursor and the input region.
